@@ -23,6 +23,8 @@ pub struct Plan {
     pub pasos: Vec<Paso>,
     /// Sesiones que no están instaladas (hay que instalarlas aparte, con contraseña).
     pub sesiones_faltan: Vec<&'static str>,
+    /// Carpetas omitidas por no estar junto a un .config: no se pueden verificar.
+    pub dudosas: Vec<String>,
 }
 
 /// Carpetas que nunca se copian aunque estén junto a la configuración.
@@ -41,6 +43,8 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
         .to_path_buf();
 
     let mut pasos = Vec::new();
+    let mut dudosas = Vec::new();
+    let con_config = raiz_config.file_name().map(|n| n == ".config").unwrap_or(false);
     let mut entradas: Vec<_> = fs::read_dir(&raiz_config)
         .map_err(|e| format!("no se pudo leer {}: {e}", raiz_config.display()))?
         .filter_map(Result::ok)
@@ -53,6 +57,10 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
         if IGNORAR.contains(&n.as_ref()) {
             continue;
         }
+        if !con_config && Some(nombre.as_os_str()) != primera.carpeta.file_name() {
+            dudosas.push(n.to_string());
+            continue;
+        }
         let destino = destino_config.join(&nombre);
         pasos.push(Paso { origen: e.path(), reemplaza: destino.exists(), destino });
     }
@@ -63,7 +71,7 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
             sesiones_faltan.push(d.nombre);
         }
     }
-    Ok(Plan { plataformas, raiz_config, pasos, sesiones_faltan })
+    Ok(Plan { plataformas, raiz_config, pasos, sesiones_faltan, dudosas })
 }
 
 fn copiar_dir(origen: &Path, destino: &Path) -> std::io::Result<()> {
@@ -80,6 +88,18 @@ fn copiar_dir(origen: &Path, destino: &Path) -> std::io::Result<()> {
         // Los enlaces simbólicos se omiten a propósito: podrían apuntar fuera del repositorio.
     }
     Ok(())
+}
+
+/// Añade a la instalación las carpetas dudosas que el usuario haya elegido por nombre.
+pub fn incluir(plan: &mut Plan, nombres: &[String], destino_config: &Path) {
+    for n in nombres {
+        if let Some(pos) = plan.dudosas.iter().position(|d| d == n) {
+            plan.dudosas.remove(pos);
+            let origen = plan.raiz_config.join(n);
+            let destino = destino_config.join(n);
+            plan.pasos.push(Paso { origen, reemplaza: destino.exists(), destino });
+        }
+    }
 }
 
 /// Aplica el plan. Lo que se reemplaza se MUEVE a `copia` (no se borra). Devuelve la copia.
@@ -144,6 +164,37 @@ mod pruebas {
         assert_eq!(nombres, vec!["sway", "waybar"]);
         assert!(plan.pasos[0].reemplaza && !plan.pasos[1].reemplaza);
         assert!(!cfg.join("waybar").exists(), "planificar no debe copiar");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn sin_carpeta_config_solo_instala_la_plataforma() {
+        let base = tmp("raiz");
+        let repo = base.join("repo");
+        fs::create_dir_all(repo.join("sway")).unwrap();
+        fs::write(repo.join("sway/config"), "x").unwrap();
+        fs::create_dir_all(repo.join("go")).unwrap();
+        let plan = planificar(&repo, &base.join("cfg")).unwrap();
+        let nombres: Vec<_> = plan.pasos.iter().map(|p| p.destino.file_name().unwrap().to_owned()).collect();
+        assert_eq!(nombres, vec!["sway"]);
+        assert_eq!(plan.dudosas, vec!["go".to_string()]);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn incluir_añade_solo_la_carpeta_elegida() {
+        let base = tmp("incluir");
+        let repo = base.join("repo");
+        fs::create_dir_all(repo.join("sway")).unwrap();
+        fs::write(repo.join("sway/config"), "x").unwrap();
+        fs::create_dir_all(repo.join("waybar")).unwrap();
+        fs::create_dir_all(repo.join("go")).unwrap();
+        let cfg = base.join("cfg");
+        let mut plan = planificar(&repo, &cfg).unwrap();
+        incluir(&mut plan, &["waybar".to_string()], &cfg);
+        let nombres: Vec<_> = plan.pasos.iter().map(|p| p.destino.file_name().unwrap().to_owned()).collect();
+        assert_eq!(nombres, vec!["sway", "waybar"]);
+        assert_eq!(plan.dudosas, vec!["go".to_string()]);
         fs::remove_dir_all(base).unwrap();
     }
 
