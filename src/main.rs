@@ -193,7 +193,21 @@ fn pagina_opciones() -> GBox {
     p
 }
 
+/// Aplica la hoja de estilos de Gea (src/estilo.css) a toda la pantalla.
+fn aplicar_estilo() {
+    let proveedor = gtk4::CssProvider::new();
+    proveedor.load_from_data(include_str!("estilo.css"));
+    if let Some(pantalla) = gtk4::gdk::Display::default() {
+        gtk4::style_context_add_provider_for_display(
+            &pantalla,
+            &proveedor,
+            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
+}
+
 fn construir(app: &Application) -> ApplicationWindow {
+    aplicar_estilo();
     let stack = Stack::new();
     stack.set_hexpand(true);
     stack.add_titled(&pagina_biblioteca(), Some("biblioteca"), "Biblioteca");
