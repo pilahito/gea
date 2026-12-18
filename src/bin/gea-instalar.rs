@@ -45,6 +45,9 @@ fn main() {
     for d in &plan.dudosas {
         println!("OMITIDA (sin .config, no verificada): {d}");
     }
+    for s in &plan.de_sistema {
+        println!("PANTALLA DE INICIO (requiere administrador, no se aplica): {s}");
+    }
     for s in &plan.sesiones_faltan {
         println!("AVISO: la sesión {s} no está instalada. Instálala aparte (necesita contraseña).");
     }

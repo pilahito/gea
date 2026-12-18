@@ -25,10 +25,15 @@ pub struct Plan {
     pub sesiones_faltan: Vec<&'static str>,
     /// Carpetas omitidas por no estar junto a un .config: no se pueden verificar.
     pub dudosas: Vec<String>,
+    /// Pantalla de inicio (greetd, sddm…): requiere administrador y nunca se aplica sola.
+    pub de_sistema: Vec<String>,
 }
 
 /// Carpetas que nunca se copian aunque estén junto a la configuración.
 const IGNORAR: &[&str] = &[".git", ".github", "screenshots", "assets", "preview", "docs"];
+
+/// Gestores de pantalla de inicio: sus carpetas están en /etc o /usr y necesitan administrador.
+const SISTEMA: &[&str] = &["greetd", "sddm", "lightdm", "gdm"];
 
 /// La raíz de configuración es la carpeta que contiene la de la plataforma (p. ej. `repo/.config`).
 pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
@@ -44,6 +49,7 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
 
     let mut pasos = Vec::new();
     let mut dudosas = Vec::new();
+    let mut de_sistema = Vec::new();
     let con_config = raiz_config.file_name().map(|n| n == ".config").unwrap_or(false);
     let mut entradas: Vec<_> = fs::read_dir(&raiz_config)
         .map_err(|e| format!("no se pudo leer {}: {e}", raiz_config.display()))?
@@ -55,6 +61,10 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
         let nombre = e.file_name();
         let n = nombre.to_string_lossy();
         if IGNORAR.contains(&n.as_ref()) {
+            continue;
+        }
+        if SISTEMA.contains(&n.as_ref()) {
+            de_sistema.push(n.to_string());
             continue;
         }
         if !con_config && Some(nombre.as_os_str()) != primera.carpeta.file_name() {
@@ -71,7 +81,7 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
             sesiones_faltan.push(d.nombre);
         }
     }
-    Ok(Plan { plataformas, raiz_config, pasos, sesiones_faltan, dudosas })
+    Ok(Plan { plataformas, raiz_config, pasos, sesiones_faltan, dudosas, de_sistema })
 }
 
 fn copiar_dir(origen: &Path, destino: &Path) -> std::io::Result<()> {
@@ -195,6 +205,19 @@ mod pruebas {
         let nombres: Vec<_> = plan.pasos.iter().map(|p| p.destino.file_name().unwrap().to_owned()).collect();
         assert_eq!(nombres, vec!["sway", "waybar"]);
         assert_eq!(plan.dudosas, vec!["go".to_string()]);
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn pantalla_de_inicio_nunca_se_instala_sola() {
+        let base = tmp("greet");
+        let repo = base.join("repo");
+        fs::create_dir_all(repo.join("sway")).unwrap();
+        fs::write(repo.join("sway/config"), "x").unwrap();
+        fs::create_dir_all(repo.join("greetd")).unwrap();
+        let plan = planificar(&repo, &base.join("cfg")).unwrap();
+        assert_eq!(plan.de_sistema, vec!["greetd".to_string()]);
+        assert!(plan.pasos.iter().all(|p| p.destino.file_name().unwrap().to_str() != Some("greetd")));
         fs::remove_dir_all(base).unwrap();
     }
 

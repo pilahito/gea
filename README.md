@@ -65,6 +65,7 @@ Herramientas de consola:
 2. Si el repositorio tiene una carpeta `.config`, copia sus carpetas. Si no la tiene, solo copia la carpeta de la plataforma y lista el resto como dudoso, para no tocar nada que no sea configuración.
 3. Antes de reemplazar algo en `~/.config`, lo mueve a una carpeta de copias.
 4. Con `--deshacer <copia>` devuelve lo que había.
+5. Las carpetas de la pantalla de inicio (greetd, sddm, lightdm, gdm) nunca se instalan solas. Gea las lista como «requiere administrador». Tú decides cómo aplicarlas, con tus propios permisos.
 
 Gea no ejecuta comandos con `sudo`. Las acciones que necesitan permisos de administrador se piden con el diálogo de Polkit.
 
