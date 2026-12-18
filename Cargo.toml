@@ -1,0 +1,11 @@
+[package]
+name = "gea"
+version = "0.1.0"
+edition = "2021"
+description = "Gea: capa de compatibilidad de dotfiles de Hyprland para TitanOS (Rust)"
+
+[dependencies]
+gtk4 = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }

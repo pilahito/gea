@@ -1,0 +1,174 @@
+//! Instalar los dotfiles de un repositorio en cualquier plataforma (Hyprland, Sway, Niri, i3…).
+//!
+//! No traduce nada entre compositores: copia las carpetas del propio repositorio a
+//! `~/.config`, haciendo antes copia de lo que ya existe. Por defecto solo SIMULA.
+
+use crate::plataforma::{self, Detectada};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paso {
+    pub origen: PathBuf,
+    pub destino: PathBuf,
+    /// Ya existe en el destino: se moverá a la copia de seguridad antes.
+    pub reemplaza: bool,
+}
+
+#[derive(Debug)]
+pub struct Plan {
+    pub plataformas: Vec<Detectada>,
+    /// Carpeta del repositorio que hace de `~/.config`.
+    pub raiz_config: PathBuf,
+    pub pasos: Vec<Paso>,
+    /// Sesiones que no están instaladas (hay que instalarlas aparte, con contraseña).
+    pub sesiones_faltan: Vec<&'static str>,
+}
+
+/// Carpetas que nunca se copian aunque estén junto a la configuración.
+const IGNORAR: &[&str] = &[".git", ".github", "screenshots", "assets", "preview", "docs"];
+
+/// La raíz de configuración es la carpeta que contiene la de la plataforma (p. ej. `repo/.config`).
+pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
+    let plataformas = plataforma::detectar_plataformas(repo);
+    let primera = plataformas
+        .first()
+        .ok_or("no se encontró configuración de ninguna plataforma conocida")?;
+    let raiz_config = primera
+        .carpeta
+        .parent()
+        .ok_or("la carpeta de la plataforma no tiene carpeta superior")?
+        .to_path_buf();
+
+    let mut pasos = Vec::new();
+    let mut entradas: Vec<_> = fs::read_dir(&raiz_config)
+        .map_err(|e| format!("no se pudo leer {}: {e}", raiz_config.display()))?
+        .filter_map(Result::ok)
+        .filter(|e| e.path().is_dir())
+        .collect();
+    entradas.sort_by_key(|e| e.file_name());
+    for e in entradas {
+        let nombre = e.file_name();
+        let n = nombre.to_string_lossy();
+        if IGNORAR.contains(&n.as_ref()) {
+            continue;
+        }
+        let destino = destino_config.join(&nombre);
+        pasos.push(Paso { origen: e.path(), reemplaza: destino.exists(), destino });
+    }
+
+    let mut sesiones_faltan = Vec::new();
+    for d in &plataformas {
+        if !plataforma::sesion_instalada(d.nombre) && !sesiones_faltan.contains(&d.nombre) {
+            sesiones_faltan.push(d.nombre);
+        }
+    }
+    Ok(Plan { plataformas, raiz_config, pasos, sesiones_faltan })
+}
+
+fn copiar_dir(origen: &Path, destino: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(destino)?;
+    for e in fs::read_dir(origen)? {
+        let e = e?;
+        let tipo = e.file_type()?;
+        let d = destino.join(e.file_name());
+        if tipo.is_dir() {
+            copiar_dir(&e.path(), &d)?;
+        } else if tipo.is_file() {
+            fs::copy(e.path(), &d)?;
+        }
+        // Los enlaces simbólicos se omiten a propósito: podrían apuntar fuera del repositorio.
+    }
+    Ok(())
+}
+
+/// Aplica el plan. Lo que se reemplaza se MUEVE a `copia` (no se borra). Devuelve la copia.
+pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
+    fs::create_dir_all(copia).map_err(|e| e.to_string())?;
+    for p in &plan.pasos {
+        if p.reemplaza {
+            let nombre = p.destino.file_name().ok_or("destino sin nombre")?;
+            fs::rename(&p.destino, copia.join(nombre))
+                .map_err(|e| format!("no se pudo guardar {}: {e}", p.destino.display()))?;
+        }
+        copiar_dir(&p.origen, &p.destino)
+            .map_err(|e| format!("no se pudo copiar {}: {e}", p.origen.display()))?;
+    }
+    Ok(copia.to_path_buf())
+}
+
+/// Deshace: quita lo copiado y devuelve a su sitio lo que había en la copia.
+pub fn deshacer(plan: &Plan, copia: &Path) -> Result<(), String> {
+    for p in &plan.pasos {
+        if p.destino.exists() {
+            fs::remove_dir_all(&p.destino).map_err(|e| e.to_string())?;
+        }
+        if p.reemplaza {
+            let nombre = p.destino.file_name().ok_or("destino sin nombre")?;
+            fs::rename(copia.join(nombre), &p.destino).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod pruebas {
+    use super::*;
+
+    fn tmp(nombre: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("gea-prueba-{nombre}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn repo_sway(base: &Path) -> PathBuf {
+        let repo = base.join("repo");
+        fs::create_dir_all(repo.join(".config/sway")).unwrap();
+        fs::write(repo.join(".config/sway/config"), "nuevo").unwrap();
+        fs::create_dir_all(repo.join(".config/waybar")).unwrap();
+        fs::write(repo.join(".config/waybar/config"), "barra").unwrap();
+        fs::create_dir_all(repo.join(".config/.git")).unwrap();
+        repo
+    }
+
+    #[test]
+    fn planifica_sway_sin_tocar_nada() {
+        let base = tmp("plan");
+        let repo = repo_sway(&base);
+        let cfg = base.join("home-config");
+        fs::create_dir_all(cfg.join("sway")).unwrap();
+        let plan = planificar(&repo, &cfg).unwrap();
+        assert_eq!(plan.plataformas[0].nombre, "Sway");
+        let nombres: Vec<_> = plan.pasos.iter().map(|p| p.destino.file_name().unwrap().to_owned()).collect();
+        assert_eq!(nombres, vec!["sway", "waybar"]);
+        assert!(plan.pasos[0].reemplaza && !plan.pasos[1].reemplaza);
+        assert!(!cfg.join("waybar").exists(), "planificar no debe copiar");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn aplicar_guarda_copia_y_deshacer_restaura() {
+        let base = tmp("aplicar");
+        let repo = repo_sway(&base);
+        let cfg = base.join("home-config");
+        fs::create_dir_all(cfg.join("sway")).unwrap();
+        fs::write(cfg.join("sway/config"), "viejo").unwrap();
+        let plan = planificar(&repo, &cfg).unwrap();
+        let copia = base.join("copia");
+        aplicar(&plan, &copia).unwrap();
+        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "nuevo");
+        assert_eq!(fs::read_to_string(copia.join("sway/config")).unwrap(), "viejo");
+        deshacer(&plan, &copia).unwrap();
+        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "viejo");
+        assert!(!cfg.join("waybar").exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn sin_plataforma_conocida_da_error() {
+        let base = tmp("vacio");
+        assert!(planificar(&base, &base.join("cfg")).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+}
