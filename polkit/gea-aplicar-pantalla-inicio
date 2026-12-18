@@ -1,0 +1,31 @@
+#!/bin/bash
+# Gea · aplica una carpeta de pantalla de inicio en /etc/greetd.
+# Lo ejecuta Polkit (pkexec) tras pedir la contraseña en su diálogo. Gea nunca ve la contraseña.
+set -eu
+
+ORIGEN="${1:-}"
+DESTINO=/etc/greetd
+
+if [ -z "$ORIGEN" ] || [ ! -d "$ORIGEN" ]; then
+  echo "origen no válido" >&2
+  exit 2
+fi
+
+ORIGEN_REAL=$(realpath -e -- "$ORIGEN")
+case "$ORIGEN_REAL" in
+  /home/*/.local/share/gea/repos/*) ;;
+  *) echo "el origen debe estar en la carpeta de repositorios de Gea" >&2; exit 3 ;;
+esac
+
+if find "$ORIGEN_REAL" -type l | grep -q .; then
+  echo "el origen contiene enlaces simbólicos; se rechaza" >&2
+  exit 4
+fi
+
+TS=$(date +%Y%m%d-%H%M%S)
+if [ -d "$DESTINO" ]; then
+  cp -a "$DESTINO" "$DESTINO.gea-copia-$TS"
+fi
+mkdir -p "$DESTINO"
+cp -a "$ORIGEN_REAL"/. "$DESTINO"/
+echo "aplicado en $DESTINO; copia anterior en $DESTINO.gea-copia-$TS"

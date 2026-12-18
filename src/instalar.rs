@@ -112,6 +112,25 @@ pub fn incluir(plan: &mut Plan, nombres: &[String], destino_config: &Path) {
     }
 }
 
+/// Cambia la pantalla de inicio pidiendo permiso a Polkit (pkexec). Gea nunca usa sudo.
+/// Requiere instalar antes el ayudante (ver polkit/INSTALAR.md).
+pub fn aplicar_pantalla_inicio(origen: &Path) -> Result<String, String> {
+    let ayudante = Path::new("/usr/lib/gea/gea-aplicar-pantalla-inicio");
+    if !ayudante.is_file() {
+        return Err("falta el ayudante de Polkit: instálalo como se indica en polkit/INSTALAR.md".into());
+    }
+    let salida = std::process::Command::new("pkexec")
+        .arg(ayudante)
+        .arg(origen)
+        .output()
+        .map_err(|e| format!("no se pudo ejecutar pkexec: {e}"))?;
+    if salida.status.success() {
+        Ok(String::from_utf8_lossy(&salida.stdout).trim().to_string())
+    } else {
+        Err(String::from_utf8_lossy(&salida.stderr).trim().to_string())
+    }
+}
+
 /// Aplica el plan. Lo que se reemplaza se MUEVE a `copia` (no se borra). Devuelve la copia.
 pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     fs::create_dir_all(copia).map_err(|e| e.to_string())?;
@@ -219,6 +238,13 @@ mod pruebas {
         assert_eq!(plan.de_sistema, vec!["greetd".to_string()]);
         assert!(plan.pasos.iter().all(|p| p.destino.file_name().unwrap().to_str() != Some("greetd")));
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn sin_ayudante_polkit_no_cambia_nada() {
+        if !Path::new("/usr/lib/gea/gea-aplicar-pantalla-inicio").exists() {
+            assert!(aplicar_pantalla_inicio(Path::new("/tmp")).is_err());
+        }
     }
 
     #[test]
