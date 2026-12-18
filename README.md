@@ -11,7 +11,7 @@ Funciona:
 - Instala por consola, con copia de seguridad y opción de deshacer.
 - Simula por defecto: no cambia nada hasta que añades `--aplicar`.
 - Detecta juegos abiertos y pospone los cambios mientras juegas.
-- Tiene una ventana GTK4 con sus páginas. Todavía no está verificada en pantalla.
+- Tiene una ventana GTK4 con sus páginas y la hoja de estilos aplicada. Todavía no está verificada en pantalla.
 
 Pendiente:
 - Botón "Instalar" en la ventana.
@@ -47,13 +47,53 @@ Comprobar que la ventana arranca, sin mostrarla:
 cargo run --bin gea -- --smoke
 ```
 
+Ejecutar las pruebas:
+
+```
+cargo test --lib
+```
+
 Herramientas de consola:
 - `gea-importar <url>`: añade un repositorio de GitHub y lo descarga.
 - `gea-instalar <id>`: simula la instalación. Añade `--carpetas waybar,kitty` para elegir carpetas concretas, `--aplicar` para instalar y `--deshacer <copia>` para volver atrás.
 - `gea-rotar`: simula el cambio de escritorio. Con `--aplicar` lo hace de verdad.
 - `gea-colores` y `gea-pausa`: utilidades de color y de detección de juegos.
 
+## Cómo funciona la instalación
+
+1. Gea busca la carpeta de configuración de la plataforma dentro del repositorio.
+2. Si el repositorio tiene una carpeta `.config`, copia sus carpetas. Si no la tiene, solo copia la carpeta de la plataforma y lista el resto como dudoso, para no tocar nada que no sea configuración.
+3. Antes de reemplazar algo en `~/.config`, lo mueve a una carpeta de copias.
+4. Con `--deshacer <copia>` devuelve lo que había.
+
 Gea no ejecuta comandos con `sudo`. Las acciones que necesitan permisos de administrador se piden con el diálogo de Polkit.
+
+## Dónde guarda sus datos
+
+En `~/.local/share/gea/`:
+- `biblioteca.json`: los repositorios que has añadido.
+- `repos/`: los repositorios descargados.
+- `copias/`: las copias de seguridad de cada instalación.
+
+## Estructura del código
+
+- `src/main.rs`: ventana GTK4 y sus páginas.
+- `src/estilo.css`: hoja de estilos de la interfaz, cargada desde `main.rs`.
+- `src/biblioteca.rs`: lista de repositorios guardada en disco.
+- `src/plataforma.rs`: detecta la plataforma de un repositorio.
+- `src/instalar.rs`: planifica, aplica y deshace la instalación.
+- `src/juego.rs`: detecta juegos abiertos, con Hyprland o mirando los procesos.
+- `src/pausa.rs`: detección de juegos mediante las ventanas de Hyprland.
+- `src/rotar.rs`: decide qué escritorio cambiar.
+- `src/descubrir.rs` y `src/busqueda.rs`: búsqueda de repositorios en GitHub.
+- `src/buscar.rs`: construye las consultas y ordena resultados.
+- `src/importar.rs`: descarga y analiza repositorios.
+- `src/compat.rs`: convierte configuración de Hyprland antiguo a Lua. Pendiente de probar con perfiles reales.
+- `src/color.rs`, `src/tema.rs`, `src/etiquetas.rs`: colores, temas y etiquetas de fondos.
+- `src/modelos.rs`: catálogo de modelos de reconocimiento de imágenes. Gea no incluye los pesos.
+- `src/idioma.rs`: traducción, desactivada por defecto.
+- `src/vista.rs`: estilo ventana o libro, y transiciones.
+- `src/fuentes.rs`: fuentes de fondos de pantalla y cómo se acceden.
 
 ## Licencia
 
