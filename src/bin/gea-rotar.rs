@@ -2,7 +2,6 @@
 //! Por defecto SIMULA. `--aplicar` ejecuta cambiar-perfil.sh (copia de seguridad incluida; el
 //! cambio se nota al volver a iniciar sesión). `--ignorar-juego` solo se admite simulando.
 use gea::biblioteca::{cargar, guardar, ruta_datos};
-use gea::pausa::{debe_pausar, leer_clientes};
 use gea::rotar::{decidir, Decision};
 use std::process::Command;
 
@@ -19,18 +18,8 @@ fn main() {
         eprintln!("{e}");
         std::process::exit(1)
     });
-    let hay_juego = if ignorar_juego {
-        false
-    } else {
-        match leer_clientes() {
-            Ok(c) => debe_pausar(&c, &[]),
-            // Si no se puede saber, se asume que hay juego: es lo seguro.
-            Err(e) => {
-                eprintln!("no se pudo leer las ventanas ({e}); se pospone por seguridad");
-                true
-            }
-        }
-    };
+    // Ventanas de Hyprland y procesos de juego: basta con que uno lo detecte.
+    let hay_juego = if ignorar_juego { false } else { gea::juego::hay_juego() };
     match decidir(&lib, hay_juego) {
         Decision::Pospuesto => println!("POSPUESTO: hay un juego o pantalla completa; no se cambia nada"),
         Decision::SinCandidatos => println!("SIN CANDIDATOS: ningún escritorio verificado con perfil; no se cambia nada"),
