@@ -143,18 +143,29 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         copiar_dir(&p.origen, &p.destino)
             .map_err(|e| format!("no se pudo copiar {}: {e}", p.origen.display()))?;
     }
+    let mut lineas = String::new();
+    for p in &plan.pasos {
+        let nombre = p.destino.file_name().ok_or("destino sin nombre")?.to_string_lossy().to_string();
+        let tipo = if p.reemplaza { "reemplazado" } else { "nuevo" };
+        lineas.push_str(&format!("{tipo} {nombre}\n"));
+    }
+    fs::write(copia.join("manifiesto.txt"), lineas).map_err(|e| e.to_string())?;
     Ok(copia.to_path_buf())
 }
 
-/// Deshace: quita lo copiado y devuelve a su sitio lo que había en la copia.
-pub fn deshacer(plan: &Plan, copia: &Path) -> Result<(), String> {
-    for p in &plan.pasos {
-        if p.destino.exists() {
-            fs::remove_dir_all(&p.destino).map_err(|e| e.to_string())?;
+/// Deshace usando el manifiesto que dejó `aplicar`: no recalcula nada, así no confunde
+/// carpetas nuevas con reemplazadas. Quita lo copiado y devuelve lo que había en la copia.
+pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
+    let texto = fs::read_to_string(copia.join("manifiesto.txt"))
+        .map_err(|e| format!("no hay manifiesto en la copia: {e}"))?;
+    for linea in texto.lines() {
+        let (tipo, nombre) = linea.split_once(' ').ok_or("manifiesto mal formado")?;
+        let destino = config.join(nombre);
+        if destino.exists() {
+            fs::remove_dir_all(&destino).map_err(|e| e.to_string())?;
         }
-        if p.reemplaza {
-            let nombre = p.destino.file_name().ok_or("destino sin nombre")?;
-            fs::rename(copia.join(nombre), &p.destino).map_err(|e| e.to_string())?;
+        if tipo == "reemplazado" {
+            fs::rename(copia.join(nombre), &destino).map_err(|e| e.to_string())?;
         }
     }
     Ok(())
@@ -259,7 +270,7 @@ mod pruebas {
         aplicar(&plan, &copia).unwrap();
         assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "nuevo");
         assert_eq!(fs::read_to_string(copia.join("sway/config")).unwrap(), "viejo");
-        deshacer(&plan, &copia).unwrap();
+        deshacer(&copia, &cfg).unwrap();
         assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "viejo");
         assert!(!cfg.join("waybar").exists());
         fs::remove_dir_all(base).unwrap();

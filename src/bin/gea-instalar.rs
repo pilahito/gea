@@ -57,7 +57,7 @@ fn main() {
             eprintln!("Falta la carpeta de copia");
             std::process::exit(2);
         };
-        match instalar::deshacer(&plan, &PathBuf::from(copia)) {
+        match instalar::deshacer(&PathBuf::from(copia), &config) {
             Ok(()) => println!("Deshecho."),
             Err(e) => eprintln!("Error al deshacer: {e}"),
         }
