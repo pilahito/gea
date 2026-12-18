@@ -115,3 +115,19 @@ entry {
   color: @gea_texto_secundario;
   opacity: 0.65;
 }
+
+/* Mejoras: barra lateral, listas y texto secundario. Clases comprobadas en GTK4 instalado. */
+stacksidebar {
+  background-color: @gea_superficie;
+  border-right: 1px solid @gea_borde;
+}
+
+.boxed-list {
+  background-color: @gea_superficie;
+  border: 1px solid @gea_borde;
+  border-radius: 10px;
+}
+
+label.dim-label {
+  color: @gea_texto_secundario;
+}
