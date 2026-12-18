@@ -11,6 +11,7 @@ pub mod importar;
 pub mod instalar;
 pub mod juego;
 pub mod modelos;
+pub mod motor;
 pub mod pausa;
 pub mod plataforma;
 pub mod rotar;

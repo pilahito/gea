@@ -8,6 +8,7 @@ Proyecto en fase temprana.
 
 Funciona:
 - Detecta la plataforma de un repositorio: Hyprland, Sway, Niri, river, i3, bspwm, awesome, Qtile y Openbox.
+- Detecta el motor de shell que usa: Quickshell, pleamar, EWW, AGS, Ignis y Waybar. Un repositorio que solo trae un shell (sin compositor) se puede instalar en cualquier compositor. Si el motor no está instalado, Gea avisa; instalarlo queda para ti, con tu gestor de paquetes.
 - Instala por consola, con copia de seguridad y opción de deshacer.
 - Simula por defecto: no cambia nada hasta que añades `--aplicar`.
 - Detecta juegos abiertos y pospone los cambios mientras juegas.
@@ -82,6 +83,7 @@ En `~/.local/share/gea/`:
 - `src/estilo.css`: hoja de estilos de la interfaz, cargada desde `main.rs`.
 - `src/biblioteca.rs`: lista de repositorios guardada en disco.
 - `src/plataforma.rs`: detecta la plataforma de un repositorio.
+- `src/motor.rs`: detecta el motor de shell (Quickshell, pleamar, EWW, AGS, Ignis, Waybar) y si está instalado.
 - `src/instalar.rs`: planifica, aplica y deshace la instalación.
 - `src/juego.rs`: detecta juegos abiertos, con Hyprland o mirando los procesos.
 - `src/pausa.rs`: detección de juegos mediante las ventanas de Hyprland.

@@ -36,7 +36,9 @@ fn main() {
         }
     }
     let nombres: Vec<_> = plan.plataformas.iter().map(|p| p.nombre).collect();
-    println!("Plataformas: {}", nombres.join(", "));
+    let motores: Vec<_> = plan.motores.iter().map(|m| m.nombre).collect();
+    println!("Plataformas: {}", if nombres.is_empty() { "ninguna (sirve en cualquier compositor)".to_string() } else { nombres.join(", ") });
+    println!("Motores de shell: {}", if motores.is_empty() { "ninguno".to_string() } else { motores.join(", ") });
     println!("Configuración del repositorio: {}", plan.raiz_config.display());
     for p in &plan.pasos {
         let marca = if p.reemplaza { "REEMPLAZA (se guarda copia)" } else { "nuevo" };
@@ -47,6 +49,9 @@ fn main() {
     }
     for s in &plan.de_sistema {
         println!("PANTALLA DE INICIO (requiere administrador, no se aplica): {s}");
+    }
+    for m in &plan.motores_faltan {
+        println!("AVISO: el motor {m} no está instalado. Instálalo con tu gestor de paquetes (necesita contraseña).");
     }
     for s in &plan.sesiones_faltan {
         println!("AVISO: la sesión {s} no está instalada. Instálala aparte (necesita contraseña).");

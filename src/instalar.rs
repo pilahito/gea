@@ -3,6 +3,7 @@
 //! No traduce nada entre compositores: copia las carpetas del propio repositorio a
 //! `~/.config`, haciendo antes copia de lo que ya existe. Por defecto solo SIMULA.
 
+use crate::motor;
 use crate::plataforma::{self, Detectada};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -27,6 +28,10 @@ pub struct Plan {
     pub dudosas: Vec<String>,
     /// Pantalla de inicio (greetd, sddm…): requiere administrador y nunca se aplica sola.
     pub de_sistema: Vec<String>,
+    /// Motores de shell que usa el repositorio (Quickshell, pleamar, EWW, AGS, Ignis, Waybar).
+    pub motores: Vec<motor::Detectado>,
+    /// Motores que el repositorio usa y no están instalados (se instalan aparte, con contraseña).
+    pub motores_faltan: Vec<&'static str>,
 }
 
 /// Carpetas que nunca se copian aunque estén junto a la configuración.
@@ -36,13 +41,17 @@ const IGNORAR: &[&str] = &[".git", ".github", "screenshots", "assets", "preview"
 const SISTEMA: &[&str] = &["greetd", "sddm", "lightdm", "gdm"];
 
 /// La raíz de configuración es la carpeta que contiene la de la plataforma (p. ej. `repo/.config`).
+/// Si el repositorio no trae compositor pero sí un motor de shell (un shell de Quickshell, por
+/// ejemplo), la raíz es la que contiene la carpeta del motor: funciona en cualquier compositor.
 pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
     let plataformas = plataforma::detectar_plataformas(repo);
-    let primera = plataformas
+    let motores = motor::detectar_motores(repo);
+    let principal = plataformas
         .first()
-        .ok_or("no se encontró configuración de ninguna plataforma conocida")?;
-    let raiz_config = primera
-        .carpeta
+        .map(|p| p.carpeta.clone())
+        .or_else(|| motores.first().map(|m| m.carpeta.clone()))
+        .ok_or("no se encontró configuración de ninguna plataforma ni motor de shell conocido")?;
+    let raiz_config = principal
         .parent()
         .ok_or("la carpeta de la plataforma no tiene carpeta superior")?
         .to_path_buf();
@@ -67,7 +76,7 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
             de_sistema.push(n.to_string());
             continue;
         }
-        if !con_config && Some(nombre.as_os_str()) != primera.carpeta.file_name() {
+        if !con_config && Some(nombre.as_os_str()) != principal.file_name() {
             dudosas.push(n.to_string());
             continue;
         }
@@ -81,7 +90,13 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
             sesiones_faltan.push(d.nombre);
         }
     }
-    Ok(Plan { plataformas, raiz_config, pasos, sesiones_faltan, dudosas, de_sistema })
+    let mut motores_faltan = Vec::new();
+    for m in &motores {
+        if !motor::motor_instalado(m.nombre) && !motores_faltan.contains(&m.nombre) {
+            motores_faltan.push(m.nombre);
+        }
+    }
+    Ok(Plan { plataformas, raiz_config, pasos, sesiones_faltan, dudosas, de_sistema, motores, motores_faltan })
 }
 
 fn copiar_dir(origen: &Path, destino: &Path) -> std::io::Result<()> {
@@ -273,6 +288,22 @@ mod pruebas {
         deshacer(&copia, &cfg).unwrap();
         assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "viejo");
         assert!(!cfg.join("waybar").exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn shell_de_quickshell_sin_compositor_se_puede_instalar() {
+        let base = tmp("qs");
+        let repo = base.join("repo");
+        fs::create_dir_all(repo.join(".config/quickshell")).unwrap();
+        fs::write(repo.join(".config/quickshell/shell.qml"), "x").unwrap();
+        let cfg = base.join("cfg");
+        let plan = planificar(&repo, &cfg).unwrap();
+        assert!(plan.plataformas.is_empty());
+        assert_eq!(plan.motores.len(), 1);
+        assert_eq!(plan.motores[0].nombre, "Quickshell");
+        assert_eq!(plan.pasos.len(), 1);
+        assert_eq!(plan.pasos[0].destino, cfg.join("quickshell"));
         fs::remove_dir_all(base).unwrap();
     }
 
