@@ -8,6 +8,7 @@ Proyecto en fase temprana.
 
 Funciona:
 - Detecta la plataforma de un repositorio: Hyprland, Sway, Niri, river, i3, bspwm, awesome, Qtile y Openbox.
+- `gea-shells`: lista los shells completos de la comunidad que funcionan en tu compositor, con el comando oficial para instalarlos, probarlos y quitarlos. Solo informa: no instala nada ni pide contraseña.
 - Detecta el motor de shell que usa: Quickshell, pleamar, EWW, AGS, Ignis y Waybar. Un repositorio que solo trae un shell (sin compositor) se puede instalar en cualquier compositor. Si el motor no está instalado, Gea avisa; instalarlo queda para ti, con tu gestor de paquetes.
 - Instala por consola, con copia de seguridad y opción de deshacer.
 - Simula por defecto: no cambia nada hasta que añades `--aplicar`.
@@ -83,6 +84,7 @@ En `~/.local/share/gea/`:
 - `src/estilo.css`: hoja de estilos de la interfaz, cargada desde `main.rs`.
 - `src/biblioteca.rs`: lista de repositorios guardada en disco.
 - `src/plataforma.rs`: detecta la plataforma de un repositorio.
+- `src/catalogo.rs`: catálogo de shells completos (Vitreus, end-4, Caelestia, DMS, Serpantinum) y detección del compositor actual.
 - `src/motor.rs`: detecta el motor de shell (Quickshell, pleamar, EWW, AGS, Ignis, Waybar) y si está instalado.
 - `src/instalar.rs`: planifica, aplica y deshace la instalación.
 - `src/juego.rs`: detecta juegos abiertos, con Hyprland o mirando los procesos.

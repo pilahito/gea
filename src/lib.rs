@@ -1,5 +1,6 @@
 pub mod biblioteca;
 pub mod buscar;
+pub mod catalogo;
 pub mod busqueda;
 pub mod color;
 pub mod compat;
