@@ -1,0 +1,133 @@
+/* Gea · Hoja de estilos GTK4 (Rust / gtk4-rs)
+ * Paleta oscura grafito + azul acero. Contraste WCAG >= 4,5:1 verificado.
+ */
+@define-color gea_fondo #000000;
+@define-color gea_superficie #000000;
+@define-color gea_superficie_alt #1A1A1A;
+@define-color gea_borde #FFFFFF;
+@define-color gea_texto #FFFFFF;
+@define-color gea_texto_secundario #E6E6E6;
+@define-color gea_acento #FFD700;
+@define-color gea_texto_sobre_acento #000000;
+@define-color gea_aviso #FFD700;
+@define-color gea_error #FF8A80;
+@define-color gea_exito #69F0AE;
+
+window, .gea-window {
+  background-color: @gea_fondo;
+  color: @gea_texto;
+  font-size: 14px;
+}
+
+headerbar {
+  background-color: @gea_superficie;
+  border-bottom: 1px solid @gea_borde;
+  padding: 8px 12px;
+}
+
+.gea-sidebar {
+  background-color: @gea_superficie;
+  border-right: 1px solid @gea_borde;
+  padding: 12px;
+}
+
+.gea-card {
+  background-color: @gea_superficie;
+  border: 1px solid @gea_borde;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+button {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background-color: @gea_superficie_alt;
+  color: @gea_texto;
+  border: 1px solid @gea_borde;
+}
+
+button.suggested-action {
+  background-color: @gea_acento;
+  color: @gea_texto_sobre_acento;
+  border-color: @gea_acento;
+  font-weight: 700;
+}
+
+button.destructive-action {
+  background-color: @gea_error;
+  color: @gea_texto_sobre_acento;
+  border-color: @gea_error;
+  font-weight: 700;
+}
+
+button:focus-visible, entry:focus-visible, switch:focus-visible, dropdown:focus-visible {
+  outline: 2px solid @gea_acento;
+  outline-offset: 2px;
+}
+
+entry {
+  min-height: 32px;
+  background-color: @gea_fondo;
+  color: @gea_texto;
+  border: 1px solid @gea_borde;
+  border-radius: 10px;
+  padding: 0 10px;
+}
+
+.gea-banner {
+  background-color: @gea_superficie_alt;
+  border: 1px solid @gea_borde;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.gea-banner-warn {
+  border-color: @gea_aviso;
+  color: @gea_aviso;
+}
+
+.gea-badge-ok {
+  color: @gea_exito;
+  border: 1px solid @gea_exito;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+.gea-badge-warn {
+  color: @gea_aviso;
+  border: 1px solid @gea_aviso;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+.gea-badge-err {
+  color: @gea_error;
+  border: 1px solid @gea_error;
+  border-radius: 999px;
+  padding: 2px 10px;
+  font-size: 12px;
+}
+
+.gea-disabled {
+  color: @gea_texto_secundario;
+  opacity: 0.65;
+}
+
+/* Mejoras: barra lateral, listas y texto secundario. Clases comprobadas en GTK4 instalado. */
+stacksidebar {
+  background-color: @gea_superficie;
+  border-right: 1px solid @gea_borde;
+}
+
+.boxed-list {
+  background-color: @gea_superficie;
+  border: 1px solid @gea_borde;
+  border-radius: 10px;
+}
+
+label.dim-label {
+  color: @gea_texto_secundario;
+}
