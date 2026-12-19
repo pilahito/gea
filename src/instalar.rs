@@ -211,47 +211,227 @@ pub fn aplicar_pantalla_inicio(origen: &Path) -> Result<String, String> {
     }
 }
 
-/// Aplica el plan. Lo que se reemplaza se MUEVE a `copia` (no se borra). Devuelve la copia.
+/// Solo admite un nombre de carpeta, nunca una ruta ni un destino de sistema.
+fn nombre_seguro(n: &str) -> bool {
+    !n.is_empty()
+        && n != "."
+        && n != ".."
+        && !n.contains(['/', '\\', '\n', '\r'])
+        && !SISTEMA.contains(&n)
+        && !IGNORAR.contains(&n)
+}
+fn existe(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok()
+}
+fn dir_real(p: &Path) -> bool {
+    fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+}
+
+/// Prepara todos los archivos antes de mover una configuración activa. Si falla el cambio,
+/// retrocede los movimientos completados. La copia debe ser una carpeta nueva.
 pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
-    fs::create_dir_all(copia).map_err(|e| e.to_string())?;
-    for p in &plan.pasos {
-        if p.reemplaza {
-            let nombre = p.destino.file_name().ok_or("destino sin nombre")?;
-            fs::rename(&p.destino, copia.join(nombre))
-                .map_err(|e| format!("no se pudo guardar {}: {e}", p.destino.display()))?;
-        }
-        copiar_dir(&p.origen, &p.destino)
-            .map_err(|e| format!("no se pudo copiar {}: {e}", p.origen.display()))?;
+    if plan.pasos.is_empty() {
+        return Err("No has seleccionado carpetas".into());
     }
+    let config = plan.pasos[0].destino.parent().ok_or("destino sin padre")?;
+    let mut nombres = std::collections::HashSet::new();
     let mut lineas = String::new();
     for p in &plan.pasos {
-        let nombre = p
+        let n = p
             .destino
             .file_name()
-            .ok_or("destino sin nombre")?
-            .to_string_lossy()
-            .to_string();
-        let tipo = if p.reemplaza { "reemplazado" } else { "nuevo" };
-        lineas.push_str(&format!("{tipo} {nombre}\n"));
+            .and_then(|n| n.to_str())
+            .ok_or("nombre inválido")?;
+        if p.destino.parent() != Some(config)
+            || !nombre_seguro(n)
+            || !nombres.insert(n)
+            || !dir_real(&p.origen)
+        {
+            return Err(format!("Plan inválido: {}", p.destino.display()));
+        }
+        if p.reemplaza != existe(&p.destino) || (p.reemplaza && !dir_real(&p.destino)) {
+            return Err(format!(
+                "Destino cambiado o no es directorio real: {}. Revisa de nuevo el plan.",
+                p.destino.display()
+            ));
+        }
+        lineas.push_str(&format!(
+            "{} {n}\n",
+            if p.reemplaza { "reemplazado" } else { "nuevo" }
+        ));
     }
-    fs::write(copia.join("manifiesto.txt"), lineas).map_err(|e| e.to_string())?;
+    fs::create_dir_all(config).map_err(|e| e.to_string())?;
+    let padre_copia = copia.parent().ok_or("copia sin padre")?;
+    fs::create_dir_all(padre_copia).map_err(|e| e.to_string())?;
+    if existe(copia) {
+        return Err("La copia ya existe: no se sobrescribirá".into());
+    }
+    let sello = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_nanos();
+    let temporal = config.join(format!(".gea-transaccion-{}-{sello}", std::process::id()));
+    fs::create_dir(&temporal).map_err(|e| e.to_string())?;
+    // La preparación no toca los destinos reales.
+    for p in &plan.pasos {
+        let n = p.destino.file_name().unwrap();
+        if let Err(e) = copiar_dir(&p.origen, &temporal.join(n)) {
+            let _ = fs::remove_dir_all(&temporal);
+            return Err(format!("No se pudo preparar {}: {e}", p.origen.display()));
+        }
+    }
+    if let Err(e) = fs::create_dir(copia) {
+        let _ = fs::remove_dir_all(&temporal);
+        return Err(e.to_string());
+    }
+    if let Err(e) = fs::write(
+        copia.join("destino.txt"),
+        config.to_string_lossy().as_bytes(),
+    ) {
+        let _ = fs::remove_dir_all(&temporal);
+        return Err(e.to_string());
+    }
+    if let Err(e) = fs::write(copia.join("manifiesto-pendiente.txt"), &lineas) {
+        let _ = fs::remove_dir_all(&temporal);
+        return Err(e.to_string());
+    }
+    let mut completados = Vec::new();
+    let mut movido_actual = None;
+    let resultado = (|| -> Result<(), String> {
+        for (i, p) in plan.pasos.iter().enumerate() {
+            let n = p.destino.file_name().unwrap();
+            if p.reemplaza != existe(&p.destino) || (p.reemplaza && !dir_real(&p.destino)) {
+                return Err(format!("El destino cambió: {}", p.destino.display()));
+            }
+            if p.reemplaza {
+                fs::rename(&p.destino, copia.join(n))
+                    .map_err(|e| format!("No se pudo respaldar {}: {e}", p.destino.display()))?;
+                movido_actual = Some(i);
+            }
+            fs::rename(temporal.join(n), &p.destino)
+                .map_err(|e| format!("No se pudo activar {}: {e}", p.destino.display()))?;
+            completados.push(i);
+            movido_actual = None;
+        }
+        fs::rename(
+            copia.join("manifiesto-pendiente.txt"),
+            copia.join("manifiesto.txt"),
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if let Err(e) = resultado {
+        let mut fallos = Vec::new();
+        if let Some(i) = movido_actual {
+            let p = &plan.pasos[i];
+            if let Err(x) = fs::rename(copia.join(p.destino.file_name().unwrap()), &p.destino) {
+                fallos.push(x.to_string());
+            }
+        }
+        for i in completados.into_iter().rev() {
+            let p = &plan.pasos[i];
+            let n = p.destino.file_name().unwrap();
+            if let Err(x) = fs::rename(&p.destino, temporal.join(n)) {
+                fallos.push(x.to_string());
+                continue;
+            }
+            if p.reemplaza {
+                if let Err(x) = fs::rename(copia.join(n), &p.destino) {
+                    fallos.push(x.to_string());
+                }
+            }
+        }
+        if fallos.is_empty() {
+            let _ = fs::remove_dir_all(&temporal);
+            return Err(format!("{e}. Se revirtieron los cambios."));
+        }
+        return Err(format!(
+            "{e}. Reversión incompleta: {}. Conserva {} y {}",
+            fallos.join("; "),
+            copia.display(),
+            temporal.display()
+        ));
+    }
+    let _ = fs::remove_dir_all(&temporal);
     Ok(copia.to_path_buf())
 }
 
-/// Deshace usando el manifiesto que dejó `aplicar`: no recalcula nada, así no confunde
-/// carpetas nuevas con reemplazadas. Quita lo copiado y devuelve lo que había en la copia.
+/// Valida todo el manifiesto antes de retirar una carpeta. Conserva lo retirado dentro de la
+/// copia, en vez de borrarlo. Una copia restaurada no se puede consumir dos veces.
 pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
     let texto = fs::read_to_string(copia.join("manifiesto.txt"))
-        .map_err(|e| format!("no hay manifiesto en la copia: {e}"))?;
+        .map_err(|e| format!("No hay manifiesto completo: {e}"))?;
+    let mut filas = Vec::new();
+    let mut nombres = std::collections::HashSet::new();
     for linea in texto.lines() {
         let (tipo, nombre) = linea.split_once(' ').ok_or("manifiesto mal formado")?;
+        if !matches!(tipo, "reemplazado" | "nuevo")
+            || !nombre_seguro(nombre)
+            || !nombres.insert(nombre)
+        {
+            return Err("manifiesto no válido".into());
+        }
         let destino = config.join(nombre);
-        if destino.exists() {
-            fs::remove_dir_all(&destino).map_err(|e| e.to_string())?;
+        if (existe(&destino) && !dir_real(&destino))
+            || (tipo == "reemplazado" && !dir_real(&copia.join(nombre)))
+        {
+            return Err(format!("Copia o destino no válido: {nombre}"));
         }
-        if tipo == "reemplazado" {
-            fs::rename(copia.join(nombre), &destino).map_err(|e| e.to_string())?;
+        filas.push((tipo, nombre));
+    }
+    if filas.is_empty() {
+        return Err("Manifiesto vacío".into());
+    }
+    let retirados = copia.join(".gea-retirados");
+    fs::create_dir(&retirados).map_err(|e| format!("No se puede reservar restauración: {e}"))?;
+    let mut cambios: Vec<(&str, &str, bool, bool)> = Vec::new();
+    let resultado = (|| -> Result<(), String> {
+        for (tipo, nombre) in filas {
+            let destino = config.join(nombre);
+            let activo = existe(&destino);
+            if activo {
+                fs::rename(&destino, retirados.join(nombre)).map_err(|e| e.to_string())?;
+            }
+            cambios.push((tipo, nombre, activo, false));
+            if tipo == "reemplazado" {
+                fs::rename(copia.join(nombre), &destino).map_err(|e| e.to_string())?;
+                cambios.last_mut().unwrap().3 = true;
+            }
         }
+        fs::rename(
+            copia.join("manifiesto.txt"),
+            copia.join("manifiesto-restaurado.txt"),
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if let Err(e) = resultado {
+        let mut fallos = Vec::new();
+        for (_, n, activo, restaurado) in cambios.into_iter().rev() {
+            let d = config.join(n);
+            if restaurado {
+                if let Err(x) = fs::rename(&d, copia.join(n)) {
+                    fallos.push(x.to_string());
+                    continue;
+                }
+            }
+            if activo {
+                if let Err(x) = fs::rename(retirados.join(n), &d) {
+                    fallos.push(x.to_string());
+                }
+            }
+        }
+        if fallos.is_empty() {
+            let _ = fs::remove_dir(&retirados);
+        }
+        return Err(format!(
+            "Restauración fallida: {e}. {}",
+            if fallos.is_empty() {
+                "Cambios revertidos".into()
+            } else {
+                format!("Reversión incompleta: {}", fallos.join("; "))
+            }
+        ));
     }
     Ok(())
 }
@@ -275,6 +455,67 @@ mod pruebas {
         fs::write(repo.join(".config/waybar/config"), "barra").unwrap();
         fs::create_dir_all(repo.join(".config/.git")).unwrap();
         repo
+    }
+
+    #[test]
+    fn un_destino_cambiado_no_se_sobrescribe() {
+        let base = tmp("stale");
+        let repo = repo_sway(&base);
+        let cfg = base.join("cfg");
+        let plan = planificar(&repo, &cfg).unwrap();
+        fs::create_dir_all(cfg.join("sway")).unwrap();
+        fs::write(cfg.join("sway/config"), "posterior").unwrap();
+        assert!(aplicar(&plan, &base.join("backup")).is_err());
+        assert_eq!(
+            fs::read_to_string(cfg.join("sway/config")).unwrap(),
+            "posterior"
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+    #[test]
+    fn manifiesto_malicioso_no_retira_carpetas() {
+        let base = tmp("malicioso");
+        let cfg = base.join("cfg");
+        fs::create_dir_all(cfg.join("sway")).unwrap();
+        let copia = base.join("backup");
+        fs::create_dir_all(&copia).unwrap();
+        fs::write(copia.join("manifiesto.txt"), "nuevo sway\nnuevo ../fuera\n").unwrap();
+        assert!(deshacer(&copia, &cfg).is_err());
+        assert!(cfg.join("sway").exists());
+        fs::remove_dir_all(base).unwrap();
+    }
+    #[test]
+    fn copia_existente_no_se_reutiliza() {
+        let base = tmp("copia-existente");
+        let repo = repo_sway(&base);
+        let cfg = base.join("cfg");
+        let plan = planificar(&repo, &cfg).unwrap();
+        let copia = base.join("copia");
+        fs::create_dir(&copia).unwrap();
+        fs::write(copia.join("intocable"), "original").unwrap();
+        assert!(aplicar(&plan, &copia).is_err());
+        assert!(!cfg.join("sway").exists());
+        assert_eq!(
+            fs::read_to_string(copia.join("intocable")).unwrap(),
+            "original"
+        );
+        fs::remove_dir_all(base).unwrap();
+    }
+    #[cfg(unix)]
+    #[test]
+    fn destino_enlace_no_se_sigue() {
+        let base = tmp("destino-enlace");
+        let repo = repo_sway(&base);
+        let cfg = base.join("cfg");
+        fs::create_dir_all(&cfg).unwrap();
+        let fuera = base.join("fuera");
+        fs::create_dir_all(&fuera).unwrap();
+        fs::write(fuera.join("config"), "fuera").unwrap();
+        std::os::unix::fs::symlink(&fuera, cfg.join("sway")).unwrap();
+        let plan = planificar(&repo, &cfg).unwrap();
+        assert!(aplicar(&plan, &base.join("backup")).is_err());
+        assert_eq!(fs::read_to_string(fuera.join("config")).unwrap(), "fuera");
+        fs::remove_dir_all(base).unwrap();
     }
 
     #[test]

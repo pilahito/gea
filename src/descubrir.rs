@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::collections::HashSet;
 use std::process::Command;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Candidato {
     pub id: String,
     pub nombre_completo: String,

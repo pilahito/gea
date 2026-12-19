@@ -38,7 +38,9 @@ pub fn parsear_url_github(url: &str) -> Result<(String, String), String> {
     let dueno = partes.next().unwrap_or("");
     let repo = partes.next().unwrap_or("").trim_end_matches(".git");
     let valido = |s: &str| {
-        !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
+        !s.is_empty()
+            && s.chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
     };
     if valido(dueno) && valido(repo) {
         Ok((dueno.to_string(), repo.to_string()))
@@ -103,11 +105,38 @@ pub fn cargar(ruta: &Path) -> Result<Biblioteca, String> {
 }
 
 pub fn guardar(ruta: &Path, b: &Biblioteca) -> Result<(), String> {
-    if let Some(p) = ruta.parent() {
-        fs::create_dir_all(p).map_err(|e| e.to_string())?;
+    guardar_json(ruta, b)
+}
+
+/// Escritura atómica: no deja truncado el catálogo si se interrumpe el proceso.
+pub fn guardar_json<T: Serialize>(ruta: &Path, valor: &T) -> Result<(), String> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static CONTADOR: AtomicU64 = AtomicU64::new(0);
+    let padre = ruta.parent().ok_or("sin directorio de datos")?;
+    fs::create_dir_all(padre).map_err(|e| e.to_string())?;
+    let temp = padre.join(format!(
+        ".gea-{}-{}.tmp",
+        std::process::id(),
+        CONTADOR.fetch_add(1, Ordering::Relaxed)
+    ));
+    let resultado = (|| -> Result<(), String> {
+        let mut f = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|e| e.to_string())?;
+        let t = serde_json::to_vec_pretty(valor).map_err(|e| e.to_string())?;
+        f.write_all(&t)
+            .and_then(|_| f.sync_all())
+            .map_err(|e| e.to_string())?;
+        fs::rename(&temp, ruta).map_err(|e| e.to_string())?;
+        Ok(())
+    })();
+    if resultado.is_err() {
+        let _ = fs::remove_file(temp);
     }
-    let t = serde_json::to_string_pretty(b).map_err(|e| e.to_string())?;
-    fs::write(ruta, t).map_err(|e| e.to_string())
+    resultado
 }
 
 #[cfg(test)]

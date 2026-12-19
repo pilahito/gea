@@ -4,22 +4,26 @@ Gestor de escritorios para Linux, escrito en Rust con GTK4. Gea instala los dotf
 
 ## Estado
 
-Proyecto en fase temprana.
+Proyecto en desarrollo. La interfaz incluye una biblioteca persistente, exploración por categorías, importación, control de ventanas y apariencia.
 
-Funciona:
-- Detecta la plataforma de un repositorio: Hyprland, Sway, Niri, river, i3, bspwm, awesome, Qtile y Openbox.
-- `gea-shells`: lista los shells completos de la comunidad que funcionan en tu compositor, con el comando oficial para instalarlos, probarlos y quitarlos. Solo informa: no instala nada ni pide contraseña.
-- Detecta el motor de shell que usa: Quickshell, pleamar, EWW, AGS, Ignis y Waybar. Un repositorio que solo trae un shell (sin compositor) se puede instalar en cualquier compositor. Si el motor no está instalado, Gea avisa; instalarlo queda para ti, con tu gestor de paquetes.
-- Instala por consola, con copia de seguridad y opción de deshacer.
-- Simula por defecto: no cambia nada hasta que añades `--aplicar`.
-- Detecta juegos abiertos y pospone los cambios mientras juegas.
-- Tiene una ventana GTK4 con sus páginas y la hoja de estilos aplicada. Todavía no está verificada en pantalla.
+### Explorar y guardar
 
-Pendiente:
-- Botón "Instalar" en la ventana.
-- Guardado de ajustes.
-- Descarga de modelos de reconocimiento de imágenes.
-- Pruebas con más escritorios reales.
+- Barridas de GitHub en 20 categorías: Hyprland, Niri, Sway, X11, KDE, GNOME, otros escritorios, shells, widgets, GTK, Qt, iconos, cursores, docks, lanzadores, fondos, bloqueo, entrada, terminal y fuentes.
+- Las búsquedas se reparten entre categorías y páginas, evitando repositorios duplicados. Se conservan hasta 1.500 resultados en el catálogo local. Se respeta una pausa entre barridas.
+- Puedes guardar favoritos sin descargar, descargar posteriormente, ver las capturas incluidas en el repositorio y revisar idioma, plataforma, dependencias y licencia declarada. La licencia declarada no equivale a una revisión legal ni a una garantía de que sea software libre.
+- La vista Explorar intenta actualizar el catálogo cuando se abre y han pasado seis horas desde la última barrida. También admite barridas manuales y por categoría.
+- Reddit se abre como fuente comunitaria externa; la búsqueda automática de Reddit necesita una integración autorizada con su API.
+- No se ejecutan scripts de instalación de terceros al buscar, guardar o descargar.
+
+### Aplicar y recuperar
+
+- La biblioteca permite revisar destinos y seleccionar carpetas antes de confirmar la instalación. Una dependencia detectada como ausente bloquea la aplicación.
+- Los temas GTK, iconos y cursores reconocidos se pueden instalar en directorios de datos del usuario; su activación debe hacerse por separado.
+- Las configuraciones de formatos desconocidos requieren selección explícita; se rechazan enlaces simbólicos en rutas de instalación.
+- Se preparan los archivos antes de modificar el destino, se guarda una copia de lo sustituido y se intenta revertir una instalación fallida. Hay una opción de restaurar copias. No es una transacción resistente a un apagado imprevisto.
+- La interfaz permite elegir paletas persistentes, incluyendo el tema del sistema; los botones de la ventana propia siguen la paleta. No modifica las decoraciones de terceros.
+
+Pendiente: adaptadores de instalación para más tipos de complementos, autorización de Reddit, instalación de dependencias con Polkit, integración real con docks de terceros, adaptación automática de paletas y pruebas en más escritorios.
 
 Gea no traduce la configuración de un escritorio a otro. Cada uno usa su propio lenguaje.
 
@@ -56,6 +60,7 @@ cargo test --lib
 ```
 
 Herramientas de consola:
+- `gea-barrer [categoría]`: actualiza el catálogo sin instalar nada (por ejemplo `gea-barrer docks`).
 - `gea-importar <url>`: añade un repositorio de GitHub y lo descarga.
 - `gea-instalar <id>`: simula la instalación. Añade `--carpetas waybar,kitty` para elegir carpetas concretas, `--aplicar` para instalar y `--deshacer <copia>` para volver atrás.
 - `gea-rotar`: simula el cambio de escritorio. Con `--aplicar` lo hace de verdad.
@@ -69,12 +74,16 @@ Herramientas de consola:
 4. Con `--deshacer <copia>` devuelve lo que había.
 5. Las carpetas de la pantalla de inicio (greetd, sddm, lightdm, gdm) nunca se instalan solas. Gea las lista como «requiere administrador». Tú decides cómo aplicarlas, con tus propios permisos.
 
-Gea no ejecuta comandos con `sudo`. Las acciones que necesitan permisos de administrador se piden con el diálogo de Polkit.
+Gea no ejecuta comandos con `sudo` en la nueva biblioteca. La integración de acciones privilegiadas con Polkit aún está pendiente de validación; no se ejecutan ni se reinicia el sistema automáticamente.
 
 ## Dónde guarda sus datos
 
 En `~/.local/share/gea/`:
 - `biblioteca.json`: los repositorios que has añadido.
+- `explorador.json`: catálogo y progreso de las barridas.
+- La apariencia se guarda también de forma persistente.
+
+Se respetan las ubicaciones XDG cuando se definen.
 - `repos/`: los repositorios descargados.
 - `copias/`: las copias de seguridad de cada instalación.
 
@@ -82,6 +91,10 @@ En `~/.local/share/gea/`:
 
 - `src/main.rs`: ventana GTK4 y sus páginas.
 - `src/estilo.css`: hoja de estilos de la interfaz, cargada desde `main.rs`.
+- `src/explorador.rs`: catálogo persistente y barridas rotativas.
+- `src/galeria.rs`: guardar, descargar, favoritos y capturas locales.
+- `src/complementos.rs`: detección de temas, cursores e iconos.
+- `src/ui_tienda.rs`, `src/ui_apariencia.rs`: biblioteca, exploración y paletas.
 - `src/biblioteca.rs`: lista de repositorios guardada en disco.
 - `src/plataforma.rs`: detecta la plataforma de un repositorio.
 - `src/catalogo.rs`: catálogo de shells completos (Vitreus, end-4, Caelestia, DMS, Serpantinum) y detección del compositor actual.

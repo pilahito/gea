@@ -1,17 +1,16 @@
 //! Gea: interfaz GTK4. Cinco pantallas con datos reales de la biblioteca, el buscador y el
 //! catálogo de modelos. `--smoke` construye la ventana sin mostrarla (comprobación rápida).
 
+mod ui_apariencia;
+mod ui_tienda;
+
 use gea::biblioteca;
-use gea::buscar::Tipo;
-use gea::busqueda::Busqueda;
-use gea::descubrir;
 use gea::modelos;
 use gtk4::prelude::*;
 use gtk4::{
-    glib, Application, ApplicationWindow, Box as GBox, Button, DropDown, Label, ListBox,
-    ListBoxRow, Orientation, ScrolledWindow, SelectionMode, Stack, StackSidebar, Switch,
+    glib, Application, ApplicationWindow, Box as GBox, Button, Label, ListBox, ListBoxRow,
+    Orientation, ScrolledWindow, SelectionMode, Stack, StackSidebar, Switch,
 };
-use std::cell::RefCell;
 use std::rc::Rc;
 
 fn etiqueta(texto: &str) -> Label {
@@ -65,86 +64,6 @@ fn con_scroll(hijo: &impl IsA<gtk4::Widget>) -> ScrolledWindow {
     ScrolledWindow::builder().child(hijo).vexpand(true).build()
 }
 
-fn pagina_biblioteca() -> GBox {
-    let p = pagina("Biblioteca de escritorios");
-    let lib = biblioteca::cargar(&biblioteca::ruta_datos()).unwrap_or_default();
-    let lb = lista();
-    if lib.entradas.is_empty() {
-        lb.append(&fila("Aún no hay escritorios. Añade uno en Descubrir."));
-    }
-    for e in &lib.entradas {
-        let estado = if e.verificado {
-            "Verificado"
-        } else {
-            "No verificado"
-        };
-        let fav = if e.favorito { "★ " } else { "" };
-        lb.append(&fila(&format!("{fav}{} · {estado}", e.nombre)));
-    }
-    p.append(&con_scroll(&lb));
-    p
-}
-
-fn pagina_descubrir() -> GBox {
-    let p = pagina("Descubrir");
-    let fila_control = GBox::new(Orientation::Horizontal, 8);
-    let tipo = DropDown::from_strings(&["Dotfiles", "Widgets", "Fondos"]);
-    let recargar = Button::with_label("Recargar");
-    fila_control.append(&tipo);
-    fila_control.append(&recargar);
-    p.append(&fila_control);
-
-    let estado = etiqueta("Pulsa Recargar para buscar en GitHub.");
-    let resultados = lista();
-    p.append(&estado);
-    p.append(&con_scroll(&resultados));
-
-    // Búsqueda activa: se conserva entre pulsaciones para traer la página siguiente.
-    let activa: Rc<RefCell<Option<(Tipo, Busqueda)>>> = Rc::new(RefCell::new(None));
-
-    recargar.connect_clicked(move |_| {
-        let tipo_elegido = match tipo.selected() {
-            1 => Tipo::Widgets,
-            2 => Tipo::Fondos,
-            _ => Tipo::Dotfiles,
-        };
-        let mut activa_ref = activa.borrow_mut();
-        let reiniciar = activa_ref
-            .as_ref()
-            .map(|(t, _)| *t != tipo_elegido)
-            .unwrap_or(true);
-        if reiniciar {
-            match Busqueda::nuevo(tipo_elegido, None, None, None) {
-                Ok(b) => *activa_ref = Some((tipo_elegido, b)),
-                Err(e) => {
-                    estado.set_label(&format!("No se pudo preparar la búsqueda: {e}"));
-                    return;
-                }
-            }
-        }
-        let lib = biblioteca::cargar(&biblioteca::ruta_datos()).unwrap_or_default();
-        let (_, busqueda) = activa_ref.as_mut().expect("búsqueda preparada arriba");
-        // Petición de red en el hilo principal: MVP. Pasará a un hilo aparte más adelante.
-        match busqueda.recargar(&lib, descubrir::buscar_con_curl) {
-            Ok(nuevos) if nuevos.is_empty() => {
-                estado.set_label("No hay más resultados nuevos para esta búsqueda.")
-            }
-            Ok(nuevos) => {
-                estado.set_label(&format!("{} resultados nuevos.", nuevos.len()));
-                for c in nuevos {
-                    let lic = c.licencia.clone().unwrap_or_else(|| "sin licencia".into());
-                    resultados.append(&fila(&format!(
-                        "{} · ★{} · {} · {}",
-                        c.nombre_completo, c.estrellas, lic, c.descripcion
-                    )));
-                }
-            }
-            Err(e) => estado.set_label(&format!("Error al buscar: {e}")),
-        }
-    });
-    p
-}
-
 fn pagina_rotacion() -> GBox {
     let p = pagina("Rotación de escritorios");
     p.append(&fila_suelta("Rotar escritorio al iniciar sesión", false));
@@ -185,7 +104,7 @@ fn pagina_widgets() -> GBox {
 }
 
 fn pagina_opciones() -> GBox {
-    let p = pagina("Opciones avanzadas");
+    let p = pagina("Configuración");
     p.append(&etiqueta(
         "Modelos de reconocimiento de imágenes. Cada uno tiene su propia licencia. \
          Nada se descarga hasta que confirmes.",
@@ -346,33 +265,41 @@ fn pagina_ventanas() -> GBox {
     p
 }
 
-/// Aplica la hoja de estilos de Gea (src/estilo.css) a toda la pantalla.
-fn aplicar_estilo() {
-    let proveedor = gtk4::CssProvider::new();
-    proveedor.load_from_data(include_str!("estilo.css"));
-    if let Some(pantalla) = gtk4::gdk::Display::default() {
-        gtk4::style_context_add_provider_for_display(
-            &pantalla,
-            &proveedor,
-            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-    }
-}
-
 fn construir(app: &Application) -> ApplicationWindow {
-    aplicar_estilo();
+    let (_proveedor, apariencia) = ui_apariencia::crear();
     let stack = Stack::new();
     stack.set_hexpand(true);
-    stack.add_titled(&pagina_biblioteca(), Some("biblioteca"), "Biblioteca");
-    stack.add_titled(&pagina_descubrir(), Some("descubrir"), "Descubrir");
+    stack.set_transition_type(gtk4::StackTransitionType::Crossfade);
+    stack.set_transition_duration(160);
+    stack.add_titled(
+        &ui_tienda::biblioteca_ui(),
+        Some("biblioteca"),
+        "Mi biblioteca",
+    );
+    stack.add_titled(&ui_tienda::explorar_ui(), Some("descubrir"), "Explorar");
     stack.add_titled(&pagina_importar(), Some("importar"), "Importar dotfiles");
     stack.add_titled(&pagina_ventanas(), Some("ventanas"), "Ventanas");
     stack.add_titled(&pagina_rotacion(), Some("rotacion"), "Rotación");
     stack.add_titled(&pagina_widgets(), Some("widgets"), "Widgets");
-    stack.add_titled(&pagina_opciones(), Some("opciones"), "Opciones avanzadas");
+    stack.add_titled(&pagina_opciones(), Some("opciones"), "Configuración");
 
-    let barra = StackSidebar::new();
-    barra.set_stack(&stack);
+    stack.add_titled(&apariencia, Some("apariencia"), "Apariencia");
+    if std::env::args().any(|a| a == "--explorar") {
+        stack.set_visible_child_name("descubrir");
+    }
+    let barra = GBox::new(Orientation::Vertical, 0);
+    barra.add_css_class("gea-navigation");
+    barra.set_width_request(196);
+    let marca = etiqueta("GEA");
+    marca.add_css_class("gea-brand");
+    barra.append(&marca);
+    let menu = StackSidebar::new();
+    menu.set_stack(&stack);
+    menu.set_vexpand(true);
+    barra.append(&menu);
+    let sistema = etiqueta("Linux · escritorio personal");
+    sistema.add_css_class("gea-sidebar-foot");
+    barra.append(&sistema);
 
     let raiz = GBox::new(Orientation::Horizontal, 0);
     raiz.append(&barra);
@@ -408,8 +335,8 @@ fn construir(app: &Application) -> ApplicationWindow {
         .application(app)
         .title("Gea")
         .decorated(false)
-        .default_width(1060)
-        .default_height(680)
+        .default_width(1160)
+        .default_height(740)
         .child(&contenedor)
         .build();
     let w = ventana.downgrade();
@@ -449,7 +376,13 @@ fn construir(app: &Application) -> ApplicationWindow {
 
 fn main() -> glib::ExitCode {
     let smoke = std::env::args().any(|a| a == "--smoke");
+    let preview = std::env::args().any(|a| a == "--preview");
     let app = Application::builder()
+        .flags(if smoke || preview {
+            gtk4::gio::ApplicationFlags::NON_UNIQUE
+        } else {
+            gtk4::gio::ApplicationFlags::empty()
+        })
         .application_id("io.pilahito.Gea")
         .build();
     app.connect_activate(move |app| {

@@ -21,3 +21,7 @@ pub mod vista;
 
 pub mod ventanas;
 pub mod inspeccion;
+
+pub mod explorador;
+pub mod galeria;
+pub mod complementos;

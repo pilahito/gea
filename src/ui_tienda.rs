@@ -1,0 +1,717 @@
+//! Widget nativo GTK4 para la biblioteca y el catálogo, con trabajo de red fuera del hilo GTK.
+use gea::{biblioteca, explorador, galeria, instalar};
+use gtk4::{
+    glib, prelude::*, Box as GBox, Button, CheckButton, DropDown, Entry, FlowBox, Label,
+    Orientation, ScrolledWindow,
+};
+use std::{
+    cell::{Cell, RefCell},
+    path::PathBuf,
+    rc::Rc,
+};
+
+fn texto(t: &str) -> Label {
+    Label::builder().label(t).xalign(0.).wrap(true).build()
+}
+fn secundario(t: &str) -> Label {
+    let l = texto(t);
+    l.add_css_class("dim-label");
+    l
+}
+fn boton(t: &str) -> Button {
+    Button::with_label(t)
+}
+fn pagina(t: &str, subtitulo: &str) -> GBox {
+    let p = GBox::new(Orientation::Vertical, 14);
+    p.set_margin_top(24);
+    p.set_margin_bottom(18);
+    p.set_margin_start(24);
+    p.set_margin_end(24);
+    let titulo = texto(t);
+    titulo.add_css_class("gea-page-title");
+    p.append(&titulo);
+    p.append(&secundario(subtitulo));
+    p
+}
+fn grilla() -> FlowBox {
+    let g = FlowBox::new();
+    g.set_selection_mode(gtk4::SelectionMode::None);
+    g.set_homogeneous(true);
+    g.set_min_children_per_line(1);
+    g.set_max_children_per_line(2);
+    g.set_column_spacing(12);
+    g.set_row_spacing(12);
+    g.set_valign(gtk4::Align::Start);
+    g
+}
+fn desplazar(g: &impl IsA<gtk4::Widget>) -> ScrolledWindow {
+    ScrolledWindow::builder()
+        .child(g)
+        .vexpand(true)
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .build()
+}
+fn caja_tarjeta() -> GBox {
+    let c = GBox::new(Orientation::Vertical, 9);
+    c.add_css_class("gea-card");
+    c.set_hexpand(true);
+    c
+}
+fn cabecera(c: &GBox, icono: &str, nombre: &str, detalle: &str) {
+    let r = GBox::new(Orientation::Horizontal, 12);
+    let i = gtk4::Image::from_icon_name(icono);
+    i.set_pixel_size(28);
+    i.add_css_class("gea-card-icon");
+    r.append(&i);
+    let caja = GBox::new(Orientation::Vertical, 3);
+    caja.set_hexpand(true);
+    let nombre = texto(nombre);
+    nombre.add_css_class("gea-card-title");
+    nombre.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+    nombre.set_wrap(false);
+    caja.append(&nombre);
+    caja.append(&secundario(detalle));
+    r.append(&caja);
+    c.append(&r);
+}
+fn limpiar(g: &FlowBox) {
+    while let Some(h) = g.first_child() {
+        g.remove(&h);
+    }
+}
+fn fondo<T: Send + 'static>(
+    trabajo: impl FnOnce() -> T + Send + 'static,
+    fin: impl FnOnce(T) + 'static,
+) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(trabajo());
+    });
+    let mut fin = Some(fin);
+    glib::timeout_add_local(std::time::Duration::from_millis(100), move || {
+        match rx.try_recv() {
+            Ok(r) => {
+                if let Some(f) = fin.take() {
+                    f(r);
+                }
+                glib::ControlFlow::Break
+            }
+            Err(std::sync::mpsc::TryRecvError::Empty) => glib::ControlFlow::Continue,
+            Err(_) => glib::ControlFlow::Break,
+        }
+    });
+}
+fn config() -> Result<PathBuf, String> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
+        .ok_or("No se conoce el directorio de configuración".into())
+}
+fn mensaje(padre: &Button, titulo: &str, detalle: &str) {
+    let d = gtk4::MessageDialog::builder()
+        .modal(true)
+        .text(titulo)
+        .secondary_text(detalle)
+        .buttons(gtk4::ButtonsType::Close)
+        .build();
+    if let Some(w) = padre.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+        d.set_transient_for(Some(&w));
+    }
+    d.connect_response(|d, _| d.close());
+    d.present();
+}
+
+/// El flujo exige selección de rutas, lectura del plan y una aceptación explícita. Nada de sudo.
+fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
+    let origen = match galeria::repo(e) {
+        Ok(p) => p,
+        Err(x) => {
+            mensaje(boton, "No se puede analizar", &x);
+            return;
+        }
+    };
+    let destino = match config() {
+        Ok(p) => p,
+        Err(x) => {
+            mensaje(boton, "No se puede analizar", &x);
+            return;
+        }
+    };
+    let mut plan = match instalar::planificar(&origen, &destino).or_else(|e| {
+        gea::complementos::datos_usuario()
+            .and_then(|d| gea::complementos::planificar(&origen, &d))
+            .map_err(|x| format!("{e}. {x}"))
+    }) {
+        Ok(p) => p,
+        Err(x) => {
+            mensaje(boton, "Perfil no reconocido", &x);
+            return;
+        }
+    };
+    let d = gtk4::Dialog::builder()
+        .title(format!("Aplicar · {}", e.nombre))
+        .modal(true)
+        .default_width(670)
+        .default_height(610)
+        .build();
+    if let Some(w) = boton.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+        d.set_transient_for(Some(&w));
+    }
+    d.add_button("Cancelar", gtk4::ResponseType::Cancel);
+    let aplicar = d.add_button("Aplicar selección", gtk4::ResponseType::Apply);
+    aplicar.add_css_class("suggested-action");
+    aplicar.set_sensitive(false);
+    let contenido = GBox::new(Orientation::Vertical, 12);
+    contenido.set_margin_top(18);
+    contenido.set_margin_bottom(18);
+    contenido.set_margin_start(20);
+    contenido.set_margin_end(20);
+    contenido.append(&texto("Selecciona únicamente las carpetas que quieras activar. Las anteriores se guardarán en una copia; no se ejecutarán instaladores ni se pedirá sudo para archivos de usuario."));
+    let bloqueado = !plan.sesiones_faltan.is_empty() || !plan.motores_faltan.is_empty();
+    if bloqueado {
+        let l = texto(&format!(
+            "Dependencias no detectadas: {}. Instálalas por separado antes de aplicar.",
+            plan.sesiones_faltan
+                .iter()
+                .chain(plan.motores_faltan.iter())
+                .copied()
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        l.add_css_class("gea-banner-warn");
+        contenido.append(&l);
+    }
+    let mut opciones = vec![];
+    for p in &plan.pasos {
+        let n = p
+            .destino
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let c = CheckButton::with_label(&format!(
+            "{} → {} {}",
+            n,
+            p.destino.display(),
+            if p.reemplaza {
+                "(reemplaza; se guarda copia)"
+            } else {
+                "(nuevo)"
+            }
+        ));
+        contenido.append(&c);
+        opciones.push((n, c));
+    }
+    for n in &plan.dudosas {
+        let c = CheckButton::with_label(&format!(
+            "{n} → {} (no reconocido; {})",
+            destino.join(n).display(),
+            if std::fs::symlink_metadata(destino.join(n)).is_ok() {
+                "reemplaza"
+            } else {
+                "nuevo"
+            }
+        ));
+        contenido.append(&c);
+        opciones.push((n.clone(), c));
+    }
+    if !plan.de_sistema.is_empty() {
+        contenido.append(&secundario(&format!(
+            "Fuera del plan (administrador): {}",
+            plan.de_sistema.join(", ")
+        )));
+    }
+    let acepta=CheckButton::with_label("He revisado el origen y acepto que sus ajustes podrían ejecutar comandos al iniciar sesión.");
+    contenido.append(&acepta);
+    let dudas = plan.dudosas.clone();
+    instalar::incluir(&mut plan, &dudas, &destino);
+    let estado =
+        secundario("No se seguirá ningún enlace simbólico. No se reiniciará automáticamente.");
+    contenido.append(&estado);
+    d.content_area().append(&desplazar(&contenido));
+    let opciones = Rc::new(opciones);
+    let validar: Rc<dyn Fn()> = Rc::new({
+        let a = aplicar.clone();
+        let acepta = acepta.clone();
+        let o = opciones.clone();
+        move || {
+            a.set_sensitive(
+                !bloqueado && acepta.is_active() && o.iter().any(|(_, c)| c.is_active()),
+            )
+        }
+    });
+    for (_, c) in opciones.iter() {
+        let v = validar.clone();
+        c.connect_toggled(move |_| v());
+    }
+    let v = validar.clone();
+    acepta.connect_toggled(move |_| v());
+    // La cancelación no toca archivos. Recalcular y comparar el plan tras la revisión.
+    let confirmado = Rc::new(Cell::new(false));
+    let plan = Rc::new(RefCell::new(Some(plan)));
+    let estado2 = estado.clone();
+    d.connect_response(move |d,r|{
+        if confirmado.get(){return;}if r!=gtk4::ResponseType::Apply{d.close();return;}
+        if bloqueado||!acepta.is_active(){return;}
+        let elegidas:Vec<String>=opciones.iter().filter(|(_,c)|c.is_active()).map(|(n,_)|n.clone()).collect();if elegidas.is_empty(){return;}
+        let Some(mut plan)=plan.borrow_mut().take()else{return};plan.pasos.retain(|p|elegidas.iter().any(|n|p.destino.file_name().is_some_and(|x|x==n.as_str())));
+        let base=match biblioteca::ruta_datos().parent(){Some(p)=>p.to_path_buf(),None=>return};let sello=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();let copia=base.join("copias").join(format!("perfil-{sello}"));
+        confirmado.set(true);aplicar.set_sensitive(false);d.set_deletable(false);if let Some(w)=d.widget_for_response(gtk4::ResponseType::Cancel){w.set_sensitive(false);}estado2.set_label("Preparando copia y aplicando…");for (_,c) in opciones.iter(){c.set_sensitive(false);}acepta.set_sensitive(false);
+        let d=d.clone();let estado=estado2.clone();fondo(move||{if gea::juego::hay_juego(){return Err("Hay un juego abierto o no se pudo comprobar. No se cambió nada.".into());}instalar::aplicar(&plan,&copia)},move|r|{
+            estado.set_label(&match r{Ok(p)=>format!("Aplicado. Copia: {}. Cierra sesión y vuelve a entrar si el perfil lo necesita; reinicia solo si lo requiere el sistema. Puedes restaurarlo desde Biblioteca.",p.display()),Err(e)=>format!("No se completó: {e}")});
+            // Permitir cerrar una vez terminado.
+            d.set_deletable(true);if let Some(w)=d.widget_for_response(gtk4::ResponseType::Cancel){w.set_sensitive(true);}d.add_button("Cerrar",gtk4::ResponseType::Close);d.connect_response(|d,r|if r==gtk4::ResponseType::Close||r==gtk4::ResponseType::Cancel{d.close()});
+        });
+    });
+    d.present();
+}
+
+fn descargar_en(b: &Button, url: String, estado: Label, fin: Rc<dyn Fn()>) {
+    b.set_sensitive(false);
+    estado.set_label("Descargando repositorio (sin ejecutar archivos)…");
+    let b = b.clone();
+    fondo(
+        move || galeria::descargar(&url),
+        move |r| {
+            estado.set_label(&match r {
+                Ok(e) => format!("{} guardado y descargado", e.nombre),
+                Err(e) => format!("Descarga fallida: {e}"),
+            });
+            b.set_sensitive(true);
+            fin();
+        },
+    );
+}
+
+pub fn biblioteca_ui() -> GBox {
+    let p = pagina(
+        "Mi biblioteca",
+        "Guarda perfiles y complementos para tenerlos disponibles otro día.",
+    );
+    let controles = GBox::new(Orientation::Horizontal, 8);
+    let buscar = Entry::builder()
+        .placeholder_text("Buscar en mi biblioteca")
+        .hexpand(true)
+        .build();
+    let actualizar = boton("Actualizar");
+    let restaurar = boton("Copias de seguridad");
+    controles.append(&buscar);
+    controles.append(&actualizar);
+    controles.append(&restaurar);
+    p.append(&controles);
+    let estado = secundario("");
+    p.append(&estado);
+    let g = grilla();
+    p.append(&desplazar(&g));
+    let refrescar: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    let r: Rc<dyn Fn()> = Rc::new({
+        let g = g.clone();
+        let estado = estado.clone();
+        let buscar = buscar.clone();
+        let debil = Rc::downgrade(&refrescar);
+        move || {
+            limpiar(&g);
+            let l = match biblioteca::cargar(&biblioteca::ruta_datos()) {
+                Ok(l) => l,
+                Err(e) => {
+                    estado.set_label(&e);
+                    return;
+                }
+            };
+            let filtro = buscar.text().to_lowercase();
+            let total = l.entradas.len();
+            let descargadas = l.entradas.iter().filter(|e| galeria::descargado(e)).count();
+            estado.set_label(&format!("{total} guardados · {descargadas} descargados"));
+            if total == 0 {
+                let c = caja_tarjeta();
+                cabecera(
+                    &c,
+                    "folder-download-symbolic",
+                    "Tu biblioteca está vacía",
+                    "Abre Explorar y guarda los proyectos que te interesen.",
+                );
+                g.insert(&c, -1);
+            }
+            for e in l.entradas.into_iter().filter(|e| {
+                format!("{} {}", e.nombre, e.url)
+                    .to_lowercase()
+                    .contains(&filtro)
+            }) {
+                let c = caja_tarjeta();
+                let disponible = galeria::descargado(&e);
+                cabecera(
+                    &c,
+                    if disponible {
+                        "folder-symbolic"
+                    } else {
+                        "folder-download-symbolic"
+                    },
+                    &e.nombre,
+                    if disponible {
+                        "Descargado · sin activar"
+                    } else {
+                        "Guardado · disponible para descargar"
+                    },
+                );
+                // Solamente imágenes reales de repositorios descargados, no miniaturas inventadas.
+                if disponible {
+                    if let Ok(ruta) = galeria::repo(&e) {
+                        if let Some(img) = galeria::captura(&ruta) {
+                            let foto = gtk4::Picture::for_filename(img);
+                            foto.set_height_request(135);
+                            foto.set_can_shrink(true);
+                            c.append(&foto);
+                        }
+                    }
+                }
+                c.append(&gtk4::LinkButton::with_label(
+                    &e.url,
+                    "Ver repositorio original",
+                ));
+                let fila = GBox::new(Orientation::Horizontal, 6);
+                let fav = boton(if e.favorito { "★" } else { "☆" });
+                fav.set_tooltip_text(Some("Favorito"));
+                let id = e.id.clone();
+                let debil2 = debil.clone();
+                let estado2 = estado.clone();
+                fav.connect_clicked(move |_| {
+                    if let Err(x) = galeria::marcar_favorito(&id, !e.favorito) {
+                        estado2.set_label(&x);
+                    }
+                    if let Some(r) = debil2.upgrade().and_then(|r| r.borrow().clone()) {
+                        r();
+                    }
+                });
+                fila.append(&fav);
+                if disponible {
+                    let aplicar = boton("Revisar y aplicar");
+                    aplicar.add_css_class("suggested-action");
+                    let entrada = e.clone();
+                    aplicar.connect_clicked(move |b| plan_dialog(b, &entrada));
+                    fila.append(&aplicar);
+                } else {
+                    let descargar = boton("Descargar");
+                    descargar.add_css_class("suggested-action");
+                    let url = e.url.clone();
+                    let estado = estado.clone();
+                    let debil = debil.clone();
+                    descargar.connect_clicked(move |b| {
+                        let f = debil
+                            .upgrade()
+                            .and_then(|r| r.borrow().clone())
+                            .unwrap_or_else(|| Rc::new(|| {}));
+                        descargar_en(b, url.clone(), estado.clone(), f);
+                    });
+                    fila.append(&descargar);
+                }
+                c.append(&fila);
+                g.insert(&c, -1);
+            }
+        }
+    });
+    *refrescar.borrow_mut() = Some(r.clone());
+    let rr = r.clone();
+    buscar.connect_changed(move |_| rr());
+    let rr = r.clone();
+    actualizar.connect_clicked(move |_| rr());
+    let rr = r.clone();
+    let mantener = refrescar.clone();
+    p.connect_map(move |_| {
+        let _ = &mantener;
+        rr();
+    });
+    restaurar.connect_clicked(move |b| copias_dialog(b));
+    r();
+    p
+}
+fn copias_dialog(b: &Button) {
+    let base = biblioteca::ruta_datos().with_file_name("copias");
+    let d = gtk4::Dialog::builder()
+        .title("Copias de seguridad")
+        .modal(true)
+        .default_width(570)
+        .default_height(430)
+        .build();
+    if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+        d.set_transient_for(Some(&w));
+    }
+    d.add_button("Cerrar", gtk4::ResponseType::Close);
+    d.connect_response(|d, _| d.close());
+    let c = GBox::new(Orientation::Vertical, 10);
+    c.set_margin_top(16);
+    c.set_margin_bottom(16);
+    c.set_margin_start(16);
+    c.set_margin_end(16);
+    let estado = secundario("Escoge una copia completa. Los archivos retirados se conservarán.");
+    c.append(&estado);
+    if let Ok(rd) = std::fs::read_dir(base) {
+        for e in rd.filter_map(Result::ok) {
+            let copia = e.path();
+            if !copia.join("manifiesto.txt").is_file() {
+                continue;
+            }
+            let b = boton(&format!("Restaurar {}", e.file_name().to_string_lossy()));
+            let estado = estado.clone();
+            b.connect_clicked(move|b|{let confirm=gtk4::MessageDialog::builder().modal(true).message_type(gtk4::MessageType::Question).text("¿Restaurar esta copia?").secondary_text("Se retirarán las carpetas del perfil y se recuperará la configuración anterior.").buttons(gtk4::ButtonsType::YesNo).build();if let Some(w)=b.root().and_then(|r|r.downcast::<gtk4::Window>().ok()){confirm.set_transient_for(Some(&w));}let copia=copia.clone();let estado=estado.clone();confirm.connect_response(move|q,r|{q.close();if r==gtk4::ResponseType::Yes{let c=copia.clone();let estado=estado.clone();fondo(move||{if gea::juego::hay_juego(){return Err("No se restaurará durante un juego".into());}{
+        let cfg=config()?;let datos=gea::complementos::datos_usuario()?;
+        let permitidos=[cfg.clone(),datos.join("themes"),datos.join("icons")];
+        let destino=std::fs::read_to_string(c.join("destino.txt")).map(PathBuf::from).unwrap_or(cfg);
+        if !permitidos.contains(&destino){return Err("Destino de copia no permitido".into());}
+        instalar::deshacer(&c,&destino)
+    }},move|res|estado.set_label(&match res{Ok(())=>"Copia restaurada. Cierra sesión si es necesario.".into(),Err(e)=>e}));}});confirm.present();});
+            c.append(&b);
+        }
+    }
+    d.content_area().append(&desplazar(&c));
+    d.present();
+}
+
+pub fn explorar_ui() -> GBox {
+    let p = pagina(
+        "Explorar",
+        "Encuentra dotfiles, escritorios, temas y complementos de la comunidad.",
+    );
+    let fila = GBox::new(Orientation::Horizontal, 8);
+    let mut etiquetas = vec!["Todas las categorías"];
+    etiquetas.extend(explorador::CATEGORIAS.iter().map(|(_, n, _)| *n));
+    let categoria = DropDown::from_strings(&etiquetas);
+    let filtro = Entry::builder()
+        .placeholder_text("Buscar por nombre, tema…")
+        .hexpand(true)
+        .build();
+    let barrer = boton("Nueva barrida");
+    barrer.add_css_class("suggested-action");
+    fila.append(&categoria);
+    fila.append(&filtro);
+    fila.append(&barrer);
+    p.append(&fila);
+    let f2 = GBox::new(Orientation::Horizontal, 8);
+    let licencia = CheckButton::with_label("Solo licencia declarada");
+    licencia.set_active(true);
+    f2.append(&licencia);
+    f2.append(&gtk4::LinkButton::with_label(
+        "https://www.reddit.com/r/unixporn/",
+        "Descubrir en Reddit",
+    ));
+    p.append(&f2);
+    let estado = secundario("");
+    p.append(&estado);
+    let g = grilla();
+    p.append(&desplazar(&g));
+    let pagina = Rc::new(Cell::new(0usize));
+    let navegacion = GBox::new(Orientation::Horizontal, 8);
+    let anterior = boton("Anterior");
+    let siguiente = boton("Siguiente");
+    let contador = secundario("");
+    contador.set_hexpand(true);
+    navegacion.append(&anterior);
+    navegacion.append(&contador);
+    navegacion.append(&siguiente);
+    p.append(&navegacion);
+    let pintar: Rc<dyn Fn()> = Rc::new({
+        let g = g.clone();
+        let categoria = categoria.clone();
+        let filtro = filtro.clone();
+        let licencia = licencia.clone();
+        let contador = contador.clone();
+        let anterior = anterior.clone();
+        let siguiente = siguiente.clone();
+        let pagina = pagina.clone();
+        let estado = estado.clone();
+        move || {
+            limpiar(&g);
+            let e = match explorador::cargar(&explorador::ruta()) {
+                Ok(e) => e,
+                Err(e) => {
+                    estado.set_label(&e);
+                    return;
+                }
+            };
+            let k = explorador::CATEGORIAS
+                .get(categoria.selected().wrapping_sub(1) as usize)
+                .map(|(k, _, _)| *k);
+            let texto_filtro = filtro.text().to_lowercase();
+            let mut fichas = e
+                .fichas
+                .values()
+                .filter(|f| {
+                    k.is_none_or(|k| f.categorias.iter().any(|c| c == k))
+                        && (!licencia.is_active()
+                            || f.candidato
+                                .licencia
+                                .as_ref()
+                                .is_some_and(|l| l != "NOASSERTION" && l != "OTHER"))
+                        && format!(
+                            "{} {}",
+                            f.candidato.nombre_completo, f.candidato.descripcion
+                        )
+                        .to_lowercase()
+                        .contains(&texto_filtro)
+                })
+                .collect::<Vec<_>>();
+            fichas.sort_by_key(|f| std::cmp::Reverse(f.candidato.estrellas));
+            let total = fichas.len();
+            let actual = pagina.get().min(total.saturating_sub(1) / 20);
+            pagina.set(actual);
+            contador.set_label(&format!(
+                "{total} resultados · página {} de {}",
+                actual + 1,
+                total.div_ceil(20).max(1)
+            ));
+            anterior.set_sensitive(actual > 0);
+            siguiente.set_sensitive((actual + 1) * 20 < total);
+            if total == 0 {
+                let c = caja_tarjeta();
+                cabecera(
+                    &c,
+                    "system-search-symbolic",
+                    "No hay resultados todavía",
+                    "Inicia una barrida en esta categoría o cambia los filtros.",
+                );
+                g.insert(&c, -1);
+            }
+            for f in fichas.into_iter().skip(actual * 20).take(20) {
+                let c = caja_tarjeta();
+                let cand = &f.candidato;
+                let categoria = f
+                    .categorias
+                    .iter()
+                    .filter_map(|k| {
+                        explorador::CATEGORIAS
+                            .iter()
+                            .find(|(id, _, _)| id == k)
+                            .map(|(_, n, _)| *n)
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ");
+                cabecera(
+                    &c,
+                    "package-x-generic-symbolic",
+                    &cand.nombre_completo,
+                    &categoria,
+                );
+                let desc = texto(&cand.descripcion);
+                desc.set_lines(3);
+                desc.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                c.append(&desc);
+                c.append(&secundario(&format!(
+                    "★ {}  ·  {}",
+                    cand.estrellas,
+                    cand.licencia.as_deref().unwrap_or("Sin licencia declarada")
+                )));
+                let acciones = GBox::new(Orientation::Horizontal, 6);
+                let guardar = boton("Guardar");
+                let descargar = boton("Descargar");
+                descargar.add_css_class("suggested-action");
+                let url = cand.url.clone();
+                let estado2 = estado.clone();
+                guardar.connect_clicked(move |b| match galeria::guardar_url(&url, true) {
+                    Ok(_) => {
+                        b.set_label("Guardado");
+                        b.set_sensitive(false);
+                        estado2.set_label("Añadido a Mi biblioteca");
+                    }
+                    Err(e) => estado2.set_label(&e),
+                });
+                let url = cand.url.clone();
+                let estado2 = estado.clone();
+                descargar.connect_clicked(move |b| {
+                    descargar_en(b, url.clone(), estado2.clone(), Rc::new(|| {}))
+                });
+                acciones.append(&guardar);
+                acciones.append(&descargar);
+                c.append(&acciones);
+                c.append(&gtk4::LinkButton::with_label(&cand.url, "Ver proyecto"));
+                g.insert(&c, -1);
+            }
+        }
+    });
+    for campo in [&categoria] {
+        let p = pintar.clone();
+        let n = pagina.clone();
+        campo.connect_selected_notify(move |_| {
+            n.set(0);
+            p();
+        });
+    }
+    let r = pintar.clone();
+    let n = pagina.clone();
+    filtro.connect_changed(move |_| {
+        n.set(0);
+        r();
+    });
+    let r = pintar.clone();
+    let n = pagina.clone();
+    licencia.connect_toggled(move |_| {
+        n.set(0);
+        r();
+    });
+    let r = pintar.clone();
+    let n = pagina.clone();
+    anterior.connect_clicked(move |_| {
+        n.set(n.get().saturating_sub(1));
+        r();
+    });
+    let r = pintar.clone();
+    let n = pagina.clone();
+    siguiente.connect_clicked(move |_| {
+        n.set(n.get() + 1);
+        r();
+    });
+    let escanear: Rc<dyn Fn()> = Rc::new({
+        let b = barrer.clone();
+        let estado = estado.clone();
+        let categoria = categoria.clone();
+        let p = pintar.clone();
+        move || {
+            if !b.is_sensitive() {
+                return;
+            }
+            b.set_sensitive(false);
+            estado.set_label("Buscando proyectos en GitHub…");
+            let id = explorador::CATEGORIAS
+                .get(categoria.selected().wrapping_sub(1) as usize)
+                .map(|(k, _, _)| k.to_string());
+            let b = b.clone();
+            let estado = estado.clone();
+            let p = p.clone();
+            fondo(
+                move || {
+                    let ruta = explorador::ruta();
+                    let mut e = explorador::cargar(&ruta)?;
+                    let r = e.barrer(id.as_deref(), gea::descubrir::buscar_con_curl);
+                    explorador::guardar(&ruta, &e)?;
+                    Ok::<_, String>(r)
+                },
+                move |r| {
+                    b.set_sensitive(true);
+                    estado.set_label(&match r {
+                        Ok(r) => format!(
+                            "{} proyectos nuevos · {} búsquedas{}",
+                            r.nuevos,
+                            r.consultadas,
+                            r.aviso.map(|a| format!(" · {a}")).unwrap_or_default()
+                        ),
+                        Err(e) => e,
+                    });
+                    p();
+                },
+            );
+        }
+    });
+    let scan = escanear.clone();
+    barrer.connect_clicked(move |_| scan());
+    let primera = Cell::new(true);
+    let r = pintar.clone();
+    let scan = escanear.clone();
+    p.connect_map(move |_| {
+        r();
+        if primera.replace(false)
+            && explorador::cargar(&explorador::ruta()).is_ok_and(|e| e.requiere_actualizacion())
+        {
+            scan();
+        }
+    });
+    pintar();
+    p
+}

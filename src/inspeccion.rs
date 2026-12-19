@@ -82,21 +82,8 @@ pub fn informe(repo: &Path) -> Result<String, String> {
 }
 
 pub fn importar_url(url: &str) -> Result<String, String> {
-    let ruta = crate::biblioteca::ruta_datos();
-    let mut lib = crate::biblioteca::cargar(&ruta)?;
-    let (id, canonica) = {
-        let e = lib.anadir_url(url)?;
-        (e.id.clone(), e.url.clone())
-    };
-    let padre = ruta
-        .parent()
-        .ok_or("Ruta de biblioteca no válida")?
-        .join("repos");
-    fs::create_dir_all(&padre).map_err(|e| e.to_string())?;
-    let repo = padre.join(id);
-    crate::importar::clonar(&canonica, &repo)?;
-    crate::biblioteca::guardar(&ruta, &lib)?;
-    informe(&repo)
+    let entrada = crate::galeria::descargar(url)?;
+    informe(&crate::galeria::repo(&entrada)?)
 }
 
 #[cfg(test)]

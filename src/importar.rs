@@ -26,11 +26,16 @@ pub fn buscar_hypr(raiz: &Path) -> Option<PathBuf> {
         if prof >= 4 {
             continue;
         }
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         let mut subs: Vec<PathBuf> = rd
             .filter_map(|e| e.ok())
             .map(|e| e.path())
-            .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) && p.file_name().is_some_and(|n| n != ".git"))
+            .filter(|p| {
+                std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+                    && p.file_name().is_some_and(|n| n != ".git")
+            })
             .collect();
         subs.sort();
         cola.extend(subs.into_iter().map(|s| (s, prof + 1)));
@@ -42,8 +47,27 @@ pub fn clonar(url: &str, destino: &Path) -> Result<(), String> {
     if destino.exists() {
         return Err(format!("{} ya existe", destino.display()));
     }
+    let (dueno, repo) = crate::biblioteca::parsear_url_github(url)?;
+    let url = format!("https://github.com/{dueno}/{repo}");
     let s = Command::new("git")
-        .args(["clone", "--depth", "1", "-q", url])
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_HTTP_LOW_SPEED_LIMIT", "1000")
+        .env("GIT_HTTP_LOW_SPEED_TIME", "30")
+        .args([
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "protocol.file.allow=never",
+            "clone",
+            "--depth",
+            "1",
+            "--no-recurse-submodules",
+            "-q",
+            "--",
+            &url,
+        ])
         .arg(destino)
         .output()
         .map_err(|e| format!("no se pudo ejecutar git: {e}"))?;
@@ -57,9 +81,15 @@ pub fn clonar(url: &str, destino: &Path) -> Result<(), String> {
 /// Analiza un repositorio ya descargado. `validar_con_hyprland` ejecuta
 /// `Hyprland --verify-config` en un HOME de prueba (nunca la sesión real).
 pub fn analizar(raiz: &Path, validar_con_hyprland: bool) -> Informe {
-    let tiene_licencia = ["LICENSE", "LICENSE.md", "LICENSE.txt", "COPYING", "UNLICENSE"]
-        .iter()
-        .any(|f| raiz.join(f).is_file());
+    let tiene_licencia = [
+        "LICENSE",
+        "LICENSE.md",
+        "LICENSE.txt",
+        "COPYING",
+        "UNLICENSE",
+    ]
+    .iter()
+    .any(|f| raiz.join(f).is_file());
     let Some(hypr) = buscar_hypr(raiz) else {
         return Informe {
             ruta_hypr: None,
@@ -105,7 +135,11 @@ mod pruebas {
         let base = std::env::temp_dir().join(format!("gea-test-{}", std::process::id()));
         let hypr = base.join("dotfiles/.config/hypr");
         fs::create_dir_all(&hypr).unwrap();
-        fs::write(hypr.join("hyprland.conf"), "general {\n gaps_in = 5\n}\nbind = SUPER, Q, killactive\n").unwrap();
+        fs::write(
+            hypr.join("hyprland.conf"),
+            "general {\n gaps_in = 5\n}\nbind = SUPER, Q, killactive\n",
+        )
+        .unwrap();
         fs::write(base.join("LICENSE"), "MIT").unwrap();
         assert_eq!(buscar_hypr(&base).unwrap(), hypr);
         let inf = analizar(&base, false);
