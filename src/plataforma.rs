@@ -19,6 +19,11 @@ pub const PLATAFORMAS: &[(&str, &str, &str, &str)] = &[
     ("awesome", "awesome", "rc.lua", "awesome"),
     ("Qtile", "qtile", "config.py", "qtile"),
     ("Openbox", "openbox", "rc.xml", "openbox"),
+    ("labwc", "labwc", "rc.xml", "labwc"),
+    ("Wayfire", "wayfire", "wayfire.ini", "wayfire"),
+    ("Xfce","xfce4","xfconf/xfce-perchannel-xml/xfce4-panel.xml","xfce"),
+    ("LXQt","lxqt","session.conf","lxqt"),
+    ("LXQt","lxqt","panel.conf","lxqt"),
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +32,16 @@ pub struct Detectada {
     pub carpeta: PathBuf,
 }
 
+/// Archivos singulares que no se deben tratar como un directorio completo.
+pub const ARCHIVOS_CONFIG: &[(&str,&str)] = &[
+    ("Wayfire","wayfire.ini"),
+    ("KDE Plasma","kdeglobals"),("KDE Plasma","kwinrc"),("KDE Plasma","plasmarc"),
+    ("KDE Plasma","plasma-org.kde.plasma.desktop-appletsrc"),("KDE Plasma","kglobalshortcutsrc"),
+];
+pub fn archivo_config(n:&str)->bool{
+    ARCHIVOS_CONFIG.iter().any(|(_,f)|*f==n)||matches!(n,"starship.toml"|"alacritty.toml")
+}
+fn archivo_real(p:&Path)->bool{std::fs::symlink_metadata(p).is_ok_and(|m|m.is_file())}
 /// Busca carpetas de configuración conocidas (máx. 5 niveles, sin entrar en `.git`).
 pub fn detectar_plataformas(raiz: &Path) -> Vec<Detectada> {
     let mut halladas: Vec<Detectada> = Vec::new();
@@ -35,15 +50,19 @@ pub fn detectar_plataformas(raiz: &Path) -> Vec<Detectada> {
         let nombre_dir = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
         for (nombre, carpeta, marcador, _) in PLATAFORMAS {
             if nombre_dir == *carpeta
-                && dir.join(marcador).is_file()
+                && archivo_real(&dir.join(marcador))
                 && !halladas.iter().any(|h| h.nombre == *nombre && h.carpeta == dir)
             {
                 halladas.push(Detectada { nombre, carpeta: dir.clone() });
             }
         }
-        if prof >= 5 {
-            continue;
+        if nombre_dir==".config" {
+            for (nombre,archivo) in ARCHIVOS_CONFIG {
+                let ruta=dir.join(archivo);
+                if archivo_real(&ruta){halladas.push(Detectada{nombre,carpeta:ruta});}
+            }
         }
+        if prof >= 5 {continue;}
         let Ok(rd) = std::fs::read_dir(&dir) else { continue };
         let mut subs: Vec<PathBuf> = rd
             .filter_map(|e| e.ok())
@@ -58,12 +77,13 @@ pub fn detectar_plataformas(raiz: &Path) -> Vec<Detectada> {
 
 /// ¿Está instalada la sesión en este sistema? Mira los `.desktop` estándar de sesiones.
 pub fn sesion_instalada(nombre: &str) -> bool {
-    let Some((_, _, _, escritorio)) = PLATAFORMAS.iter().find(|p| p.0 == nombre) else {
-        return false;
-    };
+    let escritorio=if nombre=="KDE Plasma"{"plasma"}else if let Some((_,_,_,e))=PLATAFORMAS.iter().find(|p|p.0==nombre){e}else{return false};
     ["/usr/share/wayland-sessions", "/usr/share/xsessions"]
         .iter()
-        .any(|d| Path::new(d).join(format!("{escritorio}.desktop")).is_file())
+        .any(|d| Path::new(d).join(format!("{escritorio}.desktop")).is_file()
+            || (nombre=="KDE Plasma"&&Path::new(d).join("plasmax11.desktop").is_file())
+            || (nombre=="Xfce"&&Path::new(d).join("xfce4.desktop").is_file())
+            || (nombre=="LXQt"&&Path::new(d).join("lxqt-wayland.desktop").is_file()))
 }
 
 #[cfg(test)]
@@ -89,4 +109,14 @@ mod pruebas {
     fn plataforma_desconocida_no_figura_como_instalada() {
         assert!(!sesion_instalada("NoExisteEsteEscritorio"));
     }
+    #[test] fn reconoce_escritorios_y_archivos_sueltos(){
+        let p=std::env::temp_dir().join(format!("gea-plataformas-extra-{}",std::process::id()));
+        for (d,f) in [(".config/labwc","rc.xml"),(".config/lxqt","panel.conf"),(".config/xfce4/xfconf/xfce-perchannel-xml","xfce4-panel.xml"),(".config","wayfire.ini"),(".config","kwinrc")]{
+            std::fs::create_dir_all(p.join(d)).unwrap();std::fs::write(p.join(d).join(f),"fixture").unwrap();
+        }
+        let r=detectar_plataformas(&p);
+        for n in ["labwc","LXQt","Xfce","Wayfire","KDE Plasma"]{assert!(r.iter().any(|d|d.nombre==n),"{n}");}
+        std::fs::remove_dir_all(p).unwrap();
+    }
+
 }

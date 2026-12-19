@@ -405,6 +405,9 @@ pub fn biblioteca_ui() -> GBox {
                         descargar_en(b, url.clone(), estado.clone(), f);
                     });
                     fila.append(&descargar);
+                } else if gea::paquetes::id_flathub(&e.url).is_some() {
+                    let b=boton("Revisar instalación");let u=e.url.clone();let estado2=estado.clone();
+                    b.connect_clicked(move|b|flatpak_dialog(b,u.clone(),estado2.clone()));fila.append(&b);
                 }
                 c.append(&fila);
                 g.insert(&c, -1);
@@ -468,6 +471,41 @@ fn copias_dialog(b: &Button) {
     d.present();
 }
 
+fn flatpak_dialog(b:&Button,url:String,estado:Label){
+    b.set_sensitive(false);estado.set_label("Consultando referencia y permisos de Flathub…");
+    let b=b.clone();
+    fondo(move||gea::paquetes::revisar(&url),move|r|{
+        b.set_sensitive(true);
+        let plan=match r{Ok(p)=>p,Err(e)=>{estado.set_label(&e);return;}};
+        let d=gtk4::Dialog::builder().title("Revisar instalación Flatpak").modal(true).default_width(670).default_height(530).build();
+        if let Some(w)=b.root().and_then(|r|r.downcast::<gtk4::Window>().ok()){d.set_transient_for(Some(&w));}
+        d.add_button("Cancelar",gtk4::ResponseType::Cancel);
+        let aplicar=d.add_button("Instalar para mi usuario",gtk4::ResponseType::Apply);aplicar.add_css_class("suggested-action");aplicar.set_sensitive(false);
+        let c=GBox::new(Orientation::Vertical,12);
+        c.set_margin_top(18);c.set_margin_bottom(18);c.set_margin_start(20);c.set_margin_end(20);
+        c.append(&texto(&format!("{} · Flathub oficial
+{}
+Se descargarán la aplicación y sus dependencias. Sin sudo, sin iniciar la aplicación.",plan.id,plan.referencia)));
+        let v=gtk4::TextView::builder().editable(false).monospace(true).wrap_mode(gtk4::WrapMode::WordChar).build();
+        v.buffer().set_text(&plan.metadatos);c.append(&desplazar(&v));
+        let acepta=CheckButton::with_label("He revisado los permisos de la aplicación y autorizo su instalación.");
+        c.append(&acepta);
+        let a=aplicar.clone();acepta.connect_toggled(move|c|a.set_sensitive(c.is_active()));
+        d.content_area().append(&c);let estado=estado.clone();
+        let en_curso=Cell::new(false);
+        d.connect_response(move|d,r|{
+            if en_curso.get(){return}
+            if r!=gtk4::ResponseType::Apply{d.close();return;}
+            if !acepta.is_active(){return}
+            en_curso.set(true);
+            d.close();estado.set_label("Instalando mediante Flatpak…");
+            let plan=plan.clone();let estado=estado.clone();let boton=b.clone();boton.set_sensitive(false);
+            fondo(move||gea::paquetes::instalar(&plan),move|res|{boton.set_sensitive(true);estado.set_label(&res.unwrap_or_else(|e|e));});
+        });
+        d.present();
+    });
+}
+
 fn fuentes_dialog(b: &Button, actualizar: Rc<dyn Fn()>) {
     let d = gtk4::Dialog::builder()
         .title("Fuentes de la comunidad")
@@ -485,7 +523,7 @@ fn fuentes_dialog(b: &Button, actualizar: Rc<dyn Fn()>) {
     c.set_margin_bottom(18);
     c.set_margin_start(20);
     c.set_margin_end(20);
-    c.append(&texto("Barridas automáticas: GitHub, GitLab, Codeberg y AUR. Otras comunidades se pueden consultar directamente o aportar un catálogo JSON."));
+    c.append(&texto("Barridas automáticas: GitHub, GitLab, Codeberg, AUR, GNOME Extensions, KDE Store, Pling, Flathub y Lemmy. Reddit queda como enlace externo. También puedes importar un catálogo JSON."));
     for (nombre, url) in [
         ("KDE Store · temas y widgets", "https://store.kde.org/"),
         (
@@ -635,7 +673,11 @@ pub fn explorar_ui() -> GBox {
                         .contains(&texto_filtro)
                 })
                 .collect::<Vec<_>>();
-            fichas.sort_by_key(|f| std::cmp::Reverse(f.candidato.estrellas));
+            // Las descargas, votos y estrellas no son magnitudes comparables entre fuentes.
+            // Ordenar por popularidad solo cuando se elige una fuente concreta; en el catálogo
+            // general aparecen primero las fichas actualizadas recientemente.
+            if elegida.is_some(){fichas.sort_by_key(|f|std::cmp::Reverse(f.candidato.estrellas));}
+            else {fichas.sort_by_key(|f|std::cmp::Reverse(f.ultima_vez));}
             let total = fichas.len();
             let actual = pagina.get().min(total.saturating_sub(1) / 20);
             pagina.set(actual);
@@ -682,11 +724,7 @@ pub fn explorar_ui() -> GBox {
                 c.append(&desc);
                 c.append(&secundario(&format!(
                     "{} {}  ·  {}",
-                    if gea::origen::etiqueta(&cand.url) == "AUR" {
-                        "Votos"
-                    } else {
-                        "★"
-                    },
+                    gea::proveedores::fuente_url(&cand.url).map(|p|p.indicador()).unwrap_or("Popularidad no verificada"),
                     cand.estrellas,
                     cand.licencia.as_deref().unwrap_or("Sin licencia declarada")
                 )));
@@ -695,9 +733,9 @@ pub fn explorar_ui() -> GBox {
                 let descargar = boton("Descargar");
                 descargar.add_css_class("suggested-action");
                 let descargable = gea::origen::repositorio(&cand.url).is_ok();
-                if !descargable {
-                    descargar.set_label("Abrir publicación");
-                }
+                let flatpak=gea::paquetes::id_flathub(&cand.url).is_some();
+                if flatpak {descargar.set_label("Revisar instalación");}
+                else if !descargable {descargar.set_label("Abrir publicación");}
                 let url = cand.url.clone();
                 let estado2 = estado.clone();
                 guardar.connect_clicked(move |b| match galeria::guardar_url(&url, true) {
@@ -713,6 +751,8 @@ pub fn explorar_ui() -> GBox {
                 descargar.connect_clicked(move |b| {
                     if descargable {
                         descargar_en(b, url.clone(), estado2.clone(), Rc::new(|| {}));
+                    } else if flatpak {
+                        flatpak_dialog(b,url.clone(),estado2.clone());
                     } else {
                         let _ = gtk4::gio::AppInfo::launch_default_for_uri(
                             &url,

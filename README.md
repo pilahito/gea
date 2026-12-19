@@ -8,12 +8,12 @@ Proyecto en desarrollo. La interfaz incluye una biblioteca persistente, explorac
 
 ### Explorar y guardar
 
-- Barridas de GitHub, GitLab, Codeberg y AUR en 38 categorías: dotfiles, escritorios, shells, GTK/Qt, iconos, cursores, docks, bloqueo, entrada, mascotas y personajes, asistentes y chats IA, extensiones, animaciones, audio, fuentes, productividad, arranque y más.
+- Barridas de GitHub, GitLab, Codeberg, AUR, GNOME Extensions, KDE Store, Pling, Flathub y Lemmy en 39 categorías: dotfiles, escritorios, shells, GTK/Qt, iconos, cursores, docks, bloqueo, entrada, mascotas y personajes, asistentes y chats IA, extensiones, animaciones, audio, fuentes, productividad, arranque y más.
 - Las fuentes tienen adaptadores de consulta independientes, rotación, paginación y deduplicación. La caché renovable conserva hasta 6.000 fichas; nunca elimina los favoritos de la biblioteca. Pausa entre barridas de 60 s y pausa por proveedor de 15 min ante límites HTTP 429/403. Un fallo de una fuente no impide consultar las demás.
 - GitHub, GitLab y Codeberg permiten guardar y descargar repositorios públicos. AUR y otros enlaces se guardan como publicaciones externas; no se ejecutan PKGBUILD ni instaladores de terceros.
 - Puedes guardar favoritos sin descargar, descargar posteriormente, ver las capturas incluidas en el repositorio y revisar plataforma, dependencias y licencia declarada. La licencia declarada no equivale a una revisión legal ni a una garantía de que sea software libre.
 - La vista Explorar intenta actualizar el catálogo cuando se abre y han pasado seis horas desde la última barrida. También admite barridas manuales y por categoría y fuente. Las peticiones se realizan fuera del hilo GTK, y los filtros reutilizan la caché en memoria.
-- KDE Store, GNOME Extensions, Pling, Flathub, Reddit y Lemmy están disponibles como enlaces en «Fuentes e importar catálogo». Aún no se consultan automáticamente.
+- GNOME Extensions, KDE Store y Pling muestran publicaciones; Lemmy aporta inspiración de comunidades públicas. Flathub permite revisar e instalar aplicaciones por usuario únicamente desde el remoto oficial ya configurado. Reddit sigue disponible como enlace, pendiente de un acceso autorizado a su API.
 - Las comunidades de cualquier plataforma pueden compartir un catálogo JSON declarativo v1, importable desde la interfaz o CLI. No se descargan ni ejecutan los contenidos declarados.
 
 ### Catálogo comunitario abierto
@@ -43,11 +43,11 @@ Referencias de las APIs: [GitLab Projects](https://docs.gitlab.com/api/projects/
 - La biblioteca permite revisar destinos y seleccionar carpetas antes de confirmar la instalación. Una dependencia detectada como ausente bloquea la aplicación.
 - Los temas GTK, iconos, cursores y carpetas de fuentes reconocidos se pueden instalar en directorios de datos del usuario; su activación debe hacerse por separado.
 - El planificador también reconoce extensiones GNOME y widgets KDE Plasma con metadatos explícitos, comprueba los programas locales y la versión de GNOME, y bloquea sustituciones de complementos ejecutables existentes. No los activa. Validación con fixtures; faltan pruebas reales en GNOME y Plasma. Referencias: [GNOME Extensions](https://gjs.guide/extensions/overview/anatomy.html), [Plasma Widgets](https://develop.kde.org/docs/plasma/widget/setup/).
-- Las configuraciones de formatos desconocidos requieren selección explícita; se rechazan enlaces simbólicos en rutas de instalación.
+- Se reconocen también configuraciones de labwc, Wayfire, Xfce, LXQt, Plasma, Polybar, Rofi y Mako, incluidas rutas de archivo reconocidas; faltan pruebas reales en esos escritorios. Las configuraciones de formatos desconocidos requieren selección explícita; se rechazan enlaces simbólicos en rutas de instalación.
 - Se preparan los archivos antes de modificar el destino, se guarda una copia de lo sustituido y se intenta revertir una instalación fallida. Hay una opción de restaurar copias. No es una transacción resistente a un apagado imprevisto.
-- La interfaz permite elegir paletas persistentes, incluyendo el tema del sistema; los botones de la ventana propia siguen la paleta. No modifica las decoraciones de terceros.
+- La interfaz sigue automáticamente la paleta pública de Vitreus/Iris si está disponible, o el tema GTK como alternativa. Permite generar una paleta con contraste desde una imagen, un color o un palette.plm; los botones propios se adaptan. Se puede exportar un TOML nuevo compatible con Vitreus y seleccionarlo en Ajustes → Tema → Yours. No cambia decoraciones de terceros ni crea un segundo dock. Iris necesita un fondo válido seleccionado en Vitreus para recalcular automáticamente.
 
-Pendiente: adaptadores de instalación de mascotas, clientes IA, temas de arranque y otros complementos, APIs autorizadas de comunidades y tiendas adicionales, instalación de dependencias con Polkit, integración real con docks de terceros, adaptación automática de paletas y pruebas en más escritorios.
+Pendiente: adaptadores de instalación de mascotas, clientes IA, temas de arranque y otros complementos, APIs autorizadas de comunidades y tiendas adicionales, instalación de dependencias con Polkit, integración real con docks de terceros, adaptadores de control de ventanas por compositor y pruebas en más escritorios.
 
 Gea no traduce la configuración de un escritorio a otro. Cada uno usa su propio lenguaje.
 
@@ -85,8 +85,9 @@ cargo test --lib
 ```
 
 Herramientas de consola:
-- `gea-barrer [categoría] [--fuente github|gitlab|codeberg|aur]`: actualiza el catálogo sin instalar (por ejemplo `gea-barrer mascotas` o `gea-barrer ia --fuente github`).
+- `gea-barrer [categoría] [--fuente github|gitlab|codeberg|aur|gnome|kde|pling|flathub|lemmy]`: actualiza el catálogo sin instalar (por ejemplo `gea-barrer mascotas` o `gea-barrer ia --fuente github`).
 - `gea-barrer --importar-catalogo /ruta/catalogo.json`: incorpora metadatos de un catálogo comunitario.
+- `gea-revisar-flatpak <url de Flathub>`: revisión de identificador, remoto de usuario y permisos sin instalar.
 - `gea-importar <url>`: añade y descarga un repositorio público de GitHub, GitLab o Codeberg.
 - `gea-instalar <id>`: simula la instalación. Añade `--carpetas waybar,kitty` para elegir carpetas concretas, `--aplicar` para instalar y `--deshacer <copia>` para volver atrás.
 - `gea-rotar`: simula el cambio de escritorio. Con `--aplicar` lo hace de verdad.

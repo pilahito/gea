@@ -1,129 +1,126 @@
-//! Apariencia persistente, sin modificar los temas del sistema.
-use gtk4::{prelude::*, Box as GBox, CssProvider, DropDown, Label, Orientation};
-use serde::{Deserialize, Serialize};
-use std::{cell::RefCell, rc::Rc};
-#[derive(Clone, Debug, Serialize, Deserialize, Default)]
-struct Ajustes {
-    #[serde(default)]
-    tema: usize,
+//! Apariencia persistente. Gea puede seguir los colores que Vitreus ya publica, sin otro dock.
+use gea::paleta::{self,Paleta,Rgb};
+use gtk4::{prelude::*, Box as GBox,CssProvider,DropDown,Label,Orientation,Button,Entry,glib};
+use serde::{Deserialize,Serialize};
+use std::{cell::RefCell,rc::Rc,path::PathBuf};
+#[derive(Clone,Debug,Serialize,Deserialize,Default)]
+struct Ajustes{
+    #[serde(default)] tema:usize,
+    #[serde(default)] personalizada:Option<Paleta>,
 }
-const NOMBRES: &[&str] = &[
-    "Seguir claro/oscuro de GTK",
-    "Grafito",
-    "Claro",
-    "Azul noche",
-    "Verde bosque",
-    "Alto contraste",
-];
-fn ruta() -> std::path::PathBuf {
-    gea::biblioteca::ruta_datos().with_file_name("apariencia.json")
+const NOMBRES:&[&str]=&["Automático · Vitreus o GTK","Grafito","Claro","Azul noche","Verde bosque","Alto contraste","Seguir Vitreus / Iris","Paleta personalizada"];
+fn ruta()->PathBuf{gea::biblioteca::ruta_datos().with_file_name("apariencia.json")}
+fn cargar()->Ajustes{std::fs::read(ruta()).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default()}
+fn oscuro()->bool{gtk4::Settings::default().is_some_and(|s|s.is_gtk_application_prefer_dark_theme()||s.gtk_theme_name().is_some_and(|t|t.to_lowercase().contains("dark")))}
+fn dinamica(a:&Ajustes)->Option<Paleta>{
+    match a.tema{0|6=>paleta::leer_vitreus().ok(),7=>a.personalizada.clone(),_=>None}
 }
-fn cargar() -> Ajustes {
-    std::fs::read(ruta())
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
-}
-fn tema_real(t: usize) -> usize {
-    if t > 0 {
-        return t;
-    }
-    if gtk4::Settings::default().is_some_and(|s| {
-        s.is_gtk_application_prefer_dark_theme()
-            || s.gtk_theme_name()
-                .is_some_and(|t| t.to_lowercase().contains("dark"))
-    }) {
-        1
-    } else {
-        2
-    }
-}
-fn aplicar(proveedor: &CssProvider, ajustes: &Ajustes) {
-    let paleta = match tema_real(ajustes.tema) {
-        2 => include_str!("../estilos/claro.css"),
-        3 => include_str!("../estilos/azul-noche.css"),
-        4 => include_str!("../estilos/verde-bosque.css"),
-        5 => include_str!("../estilos/alto-contraste.css"),
-        _ => include_str!("../estilos/grafito.css"),
+fn css_estatica(t:usize)->&'static str{match t{
+    2=>include_str!("../estilos/claro.css"),3=>include_str!("../estilos/azul-noche.css"),
+    4=>include_str!("../estilos/verde-bosque.css"),5=>include_str!("../estilos/alto-contraste.css"),
+    _=>include_str!("../estilos/grafito.css"),
+}}
+fn aplicar(p:&CssProvider,a:&Ajustes,actual:&RefCell<Option<Paleta>>){
+    let d=dinamica(a);
+    let definiciones=if let Some(c)=&d {c.css()}else{
+        css_estatica(if a.tema==0 {if oscuro(){1}else{2}}else{a.tema}).lines().filter(|l|l.starts_with("@define-color")).collect::<Vec<_>>().join("\n")
     };
-    let definiciones = paleta
-        .lines()
-        .filter(|l| l.starts_with("@define-color"))
-        .collect::<Vec<_>>()
-        .join("\n");
-    proveedor.load_from_data(&format!("{}\n{}", include_str!("estilo.css"), definiciones));
+    p.load_from_data(&format!("{}\n{}",include_str!("estilo.css"),definiciones));
+    *actual.borrow_mut()=d;
 }
-pub fn crear() -> (CssProvider, GBox) {
-    let proveedor = CssProvider::new();
-    let prefs = Rc::new(RefCell::new(cargar()));
-    if prefs.borrow().tema >= NOMBRES.len() {
-        prefs.borrow_mut().tema = 0;
-    }
-    aplicar(&proveedor, &prefs.borrow());
-    if let Some(display) = gtk4::gdk::Display::default() {
-        gtk4::style_context_add_provider_for_display(
-            &display,
-            &proveedor,
-            gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
-        );
-    }
-    let p = GBox::new(Orientation::Vertical, 16);
-    p.set_margin_top(24);
-    p.set_margin_start(24);
-    p.set_margin_end(24);
-    let h = Label::builder()
-        .label("Apariencia")
-        .xalign(0.)
-        .css_classes(["gea-page-title"])
-        .build();
-    p.append(&h);
-    let bajada=Label::builder().label("Elige el aspecto de Gea, incluidos los botones de ventana. No cambia el tema de las demás aplicaciones.").xalign(0.).wrap(true).build();
-    p.append(&bajada);
-    let tarjeta = GBox::new(Orientation::Vertical, 10);
-    tarjeta.add_css_class("gea-card");
-    let l = Label::builder()
-        .label("Paleta de interfaz")
-        .xalign(0.)
-        .css_classes(["gea-card-title"])
-        .build();
-    tarjeta.append(&l);
-    let lista = DropDown::from_strings(NOMBRES);
-    lista.set_selected(prefs.borrow().tema as u32);
-    tarjeta.append(&lista);
-    let estado = Label::builder()
-        .label("El aspecto se conserva entre sesiones.")
-        .xalign(0.)
-        .wrap(true)
-        .build();
-    estado.add_css_class("dim-label");
-    tarjeta.append(&estado);
-    p.append(&tarjeta);
-    let p2 = proveedor.clone();
-    let a = prefs.clone();
-    lista.connect_selected_notify(move |l| {
-        a.borrow_mut().tema = l.selected() as usize;
-        aplicar(&p2, &a.borrow());
-        if let Err(e) = gea::biblioteca::guardar_json(&ruta(), &*a.borrow()) {
-            estado.set_label(&format!("No se pudo guardar: {e}"));
-        } else {
-            estado.set_label("Apariencia guardada.");
-        }
+fn guardar(a:&Ajustes,estado:&Label){if let Err(e)=gea::biblioteca::guardar_json(&ruta(),a){estado.set_label(&format!("No se pudo guardar: {e}"));}}
+fn etiqueta(s:&str)->Label{Label::builder().label(s).xalign(0.).wrap(true).build()}
+fn elegir_archivo(b:&Button,campo:&Entry){
+    let chooser=gtk4::FileChooserNative::builder().title("Elegir imagen o paleta del dotfile").action(gtk4::FileChooserAction::Open).accept_label("Elegir").cancel_label("Cancelar").build();
+    if let Some(w)=b.root().and_then(|r|r.downcast::<gtk4::Window>().ok()){chooser.set_transient_for(Some(&w));}
+    let campo=campo.clone();
+    chooser.connect_response(move|c,r|{if r==gtk4::ResponseType::Accept{if let Some(p)=c.file().and_then(|f|f.path()){campo.set_text(&p.to_string_lossy());}}c.destroy();});
+    chooser.show();
+}
+pub fn crear()->(CssProvider,GBox){
+    let proveedor=CssProvider::new();let prefs=Rc::new(RefCell::new(cargar()));
+    if prefs.borrow().tema>=NOMBRES.len(){prefs.borrow_mut().tema=0;}
+    let actual=Rc::new(RefCell::new(None));
+    aplicar(&proveedor,&prefs.borrow(),&actual);
+    if let Some(display)=gtk4::gdk::Display::default(){gtk4::style_context_add_provider_for_display(&display,&proveedor,gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION);}
+    let p=GBox::new(Orientation::Vertical,16);p.set_margin_top(24);p.set_margin_start(24);p.set_margin_end(24);
+    let h=etiqueta("Apariencia");h.add_css_class("gea-page-title");p.append(&h);
+    p.append(&etiqueta("Unifica los colores de Gea y del dock nativo. Vitreus/Iris sigue el fondo o la paleta elegida; Gea puede leer sus colores sin modificar el shell."));
+    let tarjeta=GBox::new(Orientation::Vertical,10);tarjeta.add_css_class("gea-card");
+    let l=etiqueta("Paleta de interfaz y botones");l.add_css_class("gea-card-title");tarjeta.append(&l);
+    let lista=DropDown::from_strings(NOMBRES);lista.set_selected(prefs.borrow().tema as u32);tarjeta.append(&lista);
+    let estado=etiqueta("");estado.add_css_class("dim-label");tarjeta.append(&estado);
+    let resumen=etiqueta("");resumen.add_css_class("dim-label");tarjeta.append(&resumen);
+    let mostrar:Rc<dyn Fn()>=Rc::new({let a=actual.clone();let prefs=prefs.clone();let l=resumen.clone();move||{
+        if let Some(p)=&*a.borrow(){l.set_label(&format!("Fondo {} · panel/dock {} · acento {}",p.tint.hex(),p.panel.hex(),p.mint.hex()));}
+        else if prefs.borrow().tema==6{l.set_label("Vitreus no detectado; usando la paleta de reserva.");}
+        else{l.set_label("Paleta local de Gea.");}
+    }});
+    mostrar();p.append(&tarjeta);
+    let import=GBox::new(Orientation::Vertical,10);import.add_css_class("gea-card");
+    let t=etiqueta("Generar desde un fondo o dotfile");t.add_css_class("gea-card-title");import.append(&t);
+    let fila=GBox::new(Orientation::Horizontal,6);let campo=Entry::builder().placeholder_text("Imagen PNG/JPEG/WebP, palette.plm o #RRGGBB").hexpand(true).build();
+    let elegir=Button::with_label("Elegir archivo");let generar=Button::with_label("Generar");generar.add_css_class("suggested-action");
+    fila.append(&campo);fila.append(&elegir);fila.append(&generar);import.append(&fila);
+    import.append(&etiqueta("Para un dotfile, elige su paleta de Vitreus o una imagen de su fondo. No se ejecutan los archivos de configuración."));
+    p.append(&import);
+    let c=campo.clone();elegir.connect_clicked(move|b|elegir_archivo(b,&c));
+    let a=prefs.clone();let pr=proveedor.clone();let ac=actual.clone();let st=estado.clone();let ms=mostrar.clone();
+    lista.connect_selected_notify(move|l|{
+        a.borrow_mut().tema=l.selected()as usize;aplicar(&pr,&a.borrow(),&ac);ms();
+        st.set_label("Apariencia guardada.");guardar(&a.borrow(),&st);
     });
-    if let Some(s) = gtk4::Settings::default() {
-        let a = prefs.clone();
-        let p = proveedor.clone();
-        s.connect_gtk_theme_name_notify(move |_| {
-            if a.borrow().tema == 0 {
-                aplicar(&p, &a.borrow());
-            }
+    let a=prefs.clone();let ac=actual.clone();let pr=proveedor.clone();let st=estado.clone();let list=lista.clone();let ms=mostrar.clone();
+    generar.connect_clicked(move|b|{
+        let input=campo.text().trim().to_owned();if input.is_empty(){st.set_label("Elige un color, una imagen o una paleta.");return}
+        let claro=!oscuro();b.set_sensitive(false);st.set_label("Generando colores…");
+        let (tx,rx)=std::sync::mpsc::channel();
+        std::thread::spawn(move||{
+            let r=if let Some(c)=Rgb::leer(&input){Ok(Paleta::desde_color(c,claro))}
+            else{let p=std::path::Path::new(&input);if p.extension().is_some_and(|e|e=="plm"){
+                std::fs::metadata(p).map_err(|e|e.to_string()).and_then(|m|if m.len()<=32*1024{std::fs::read_to_string(p).map_err(|e|e.to_string())}else{Err("Paleta demasiado grande".into())}).and_then(|s|Paleta::desde_vitreus(&s))
+            }else{Paleta::desde_imagen(p)}};
+            let _=tx.send(r);
         });
-        let a = prefs.clone();
-        let p = proveedor.clone();
-        s.connect_gtk_application_prefer_dark_theme_notify(move |_| {
-            if a.borrow().tema == 0 {
-                aplicar(&p, &a.borrow());
-            }
+        let (b,a,pr,ac,st,list,ms)=(b.clone(),a.clone(),pr.clone(),ac.clone(),st.clone(),list.clone(),ms.clone());
+        glib::timeout_add_local(std::time::Duration::from_millis(100),move||match rx.try_recv(){
+            Ok(Ok(p))=>{let mut prefs=a.borrow_mut();prefs.personalizada=Some(p);prefs.tema=7;drop(prefs);list.set_selected(7);aplicar(&pr,&a.borrow(),&ac);ms();st.set_label("Paleta personalizada guardada.");guardar(&a.borrow(),&st);b.set_sensitive(true);glib::ControlFlow::Break}
+            Ok(Err(e))=>{st.set_label(&e);b.set_sensitive(true);glib::ControlFlow::Break}
+            Err(std::sync::mpsc::TryRecvError::Disconnected)=>{b.set_sensitive(true);st.set_label("No se pudo generar la paleta.");glib::ControlFlow::Break}
+            Err(_)=>glib::ControlFlow::Continue
         });
+    });
+    let dock=GBox::new(Orientation::Vertical,10);dock.add_css_class("gea-card");
+    let t=etiqueta("Dock de Vitreus");t.add_css_class("gea-card-title");dock.append(&t);
+    dock.append(&etiqueta("Con Iris activo, el dock de Vitreus ya se recolorea desde el fondo. El modo Automático o Seguir Vitreus hace que Gea use esa misma paleta. Para compartir una paleta personalizada, expórtala y elígela en Ajustes → Tema → Yours de Vitreus."));
+    let exportar=Button::with_label("Exportar paleta para Vitreus");dock.append(&exportar);
+    let a=actual.clone();let st=estado.clone();
+    exportar.connect_clicked(move|b|{
+        let Some(pal)=a.borrow().clone()else{st.set_label("Genera una paleta personalizada o elige Seguir Vitreus primero.");return};
+        let Some(home)=std::env::var_os("HOME")else{st.set_label("No se conoce tu HOME.");return};
+        let dir=PathBuf::from(home).join(".config/pleamar/vitreus-palettes");
+        let d=gtk4::MessageDialog::builder().modal(true).text("¿Exportar una paleta de colores nueva?").secondary_text(format!("Se creará un archivo TOML en {}. No cambiará la paleta activa ni sobrescribirá ninguna existente.",dir.display())).buttons(gtk4::ButtonsType::YesNo).build();
+        if let Some(w)=b.root().and_then(|r|r.downcast::<gtk4::Window>().ok()){d.set_transient_for(Some(&w));}
+        let st=st.clone();
+        d.connect_response(move|d,r|{d.close();if r==gtk4::ResponseType::Yes{st.set_label(&match paleta::exportar(&pal,&dir){Ok(p)=>format!("Exportada: {}. Selecciónala en Vitreus.",p.display()),Err(e)=>e});}});d.present();
+    });
+    p.append(&dock);
+
+    // Releer únicamente los 11 literales de la paleta cada dos segundos; no hacer IPC.
+    // Se aplica CSS solo al cambiar el color, y no cuando esta ventana ya no existe.
+    let a=prefs.clone();let pr=proveedor.clone();let ac=actual.clone();let ms=mostrar.clone();let debil=p.downgrade();
+    glib::timeout_add_local(std::time::Duration::from_secs(2),move||{
+        if debil.upgrade().is_none(){return glib::ControlFlow::Break;}
+        if matches!(a.borrow().tema,0|6)&&dinamica(&a.borrow())!=*ac.borrow(){
+            aplicar(&pr,&a.borrow(),&ac);ms();
+        }
+        glib::ControlFlow::Continue
+    });
+    if let Some(s)=gtk4::Settings::default(){
+        let a=prefs.clone();let pr=proveedor.clone();let ac=actual.clone();let ms=mostrar.clone();
+        s.connect_gtk_theme_name_notify(move|_|{if a.borrow().tema==0{aplicar(&pr,&a.borrow(),&ac);ms();}});
+        let a=prefs.clone();let pr=proveedor.clone();let ac=actual.clone();let ms=mostrar.clone();
+        s.connect_gtk_application_prefer_dark_theme_notify(move|_|{if a.borrow().tema==0{aplicar(&pr,&a.borrow(),&ac);ms();}});
     }
-    (proveedor, p)
+    (proveedor,p)
 }

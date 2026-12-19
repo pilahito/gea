@@ -284,9 +284,8 @@ fn construir(app: &Application) -> ApplicationWindow {
     stack.add_titled(&pagina_opciones(), Some("opciones"), "Configuración");
 
     stack.add_titled(&apariencia, Some("apariencia"), "Apariencia");
-    if std::env::args().any(|a| a == "--explorar") {
-        stack.set_visible_child_name("descubrir");
-    }
+    if std::env::args().any(|a| a == "--explorar") {stack.set_visible_child_name("descubrir");}
+    if std::env::args().any(|a| a == "--apariencia") {stack.set_visible_child_name("apariencia");}
     let barra = GBox::new(Orientation::Vertical, 0);
     barra.add_css_class("gea-navigation");
     barra.set_width_request(196);
@@ -339,6 +338,11 @@ fn construir(app: &Application) -> ApplicationWindow {
         .default_height(740)
         .child(&contenedor)
         .build();
+    let icono=maximizar.downgrade();
+    ventana.connect_maximized_notify(move|w|{if let Some(b)=icono.upgrade(){
+        b.set_label(if w.is_maximized(){"❐"}else{"□"});
+        b.set_tooltip_text(Some(if w.is_maximized(){"Restaurar"}else{"Maximizar"}));
+    }});
     let w = ventana.downgrade();
     minimizar.connect_clicked(move |_| {
         if let Some(w) = w.upgrade() {

@@ -102,27 +102,13 @@ pub fn marcar_favorito(lib: &mut Biblioteca, c: &Candidato) -> Result<(), String
 
 /// Petición real con curl (ya instalado). Sin clave; GitHub limita las búsquedas sin autenticar.
 pub fn buscar_con_curl(url: &str) -> Result<String, String> {
-    let s = Command::new("curl")
-        .args([
-            "--disable",
-            "-fsS",
-            "--proto",
-            "=https",
-            "--connect-timeout",
-            "6",
-            "--max-time",
-            "15",
-            "--max-filesize",
-            "8388608",
-            "-H",
-            "User-Agent: Gea",
-            "-H",
-            "Accept: application/json",
-            "--",
-            url,
-        ])
-        .output()
-        .map_err(|e| format!("no se pudo ejecutar curl: {e}"))?;
+    solicitar(&crate::proveedores::Peticion{url:url.into(),json:None})
+}
+pub fn solicitar(p:&crate::proveedores::Peticion)->Result<String,String>{
+    let mut cmd=Command::new("curl");
+    cmd.args(["--disable","-fsS","--proto","=https","--connect-timeout","6","--max-time","15","--max-filesize","8388608","-H","User-Agent: Gea/0.1 (catalog discovery)","-H","Accept: application/json, application/xml"]);
+    if let Some(j)=&p.json {cmd.args(["-H","Content-Type: application/json","--data-raw",j]);}
+    let s=cmd.args(["--",&p.url]).output().map_err(|e|format!("no se pudo ejecutar curl: {e}"))?;
     if !s.status.success() {
         return Err(String::from_utf8_lossy(&s.stderr).trim().to_string());
     }

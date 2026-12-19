@@ -42,6 +42,7 @@ const IGNORAR: &[&str] = &[
     "assets",
     "preview",
     "docs",
+    "dconf", // La base de datos binaria no se sustituye como dotfile.
 ];
 
 /// Gestores de pantalla de inicio: sus carpetas están en /etc o /usr y necesitan administrador.
@@ -103,7 +104,7 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
     let mut entradas: Vec<_> = fs::read_dir(&raiz_config)
         .map_err(|e| format!("no se pudo leer {}: {e}", raiz_config.display()))?
         .filter_map(Result::ok)
-        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        .filter(|e|e.file_type().is_ok_and(|t|t.is_dir()||(t.is_file()&&e.file_name().to_str().is_some_and(plataforma::archivo_config))))
         .collect();
     entradas.sort_by_key(|e| e.file_name());
     for e in entradas {
@@ -180,9 +181,7 @@ pub fn incluir(plan: &mut Plan, nombres: &[String], destino_config: &Path) {
         if let Some(pos) = plan.dudosas.iter().position(|d| d == n) {
             plan.dudosas.remove(pos);
             let origen = plan.raiz_config.join(n);
-            if !fs::symlink_metadata(&origen).is_ok_and(|m| m.is_dir()) {
-                continue;
-            }
+            if tipo_real(&origen).is_none() || (tipo_real(&origen)==Some(false)&&!plataforma::archivo_config(n)){continue;}
             let destino = destino_config.join(n);
             plan.pasos.push(Paso {
                 origen,
@@ -222,12 +221,23 @@ fn nombre_seguro(n: &str) -> bool {
         && !n.contains(['/', '\\', '\n', '\r'])
         && !SISTEMA.contains(&n)
         && !IGNORAR.contains(&n)
+        && !n.starts_with(".gea-")
+        && !matches!(n,"destino.txt"|"manifiesto.txt"|"manifiesto-pendiente.txt"|"manifiesto-restaurado.txt")
 }
 fn existe(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
 }
-fn dir_real(p: &Path) -> bool {
-    fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+fn tipo_real(p:&Path)->Option<bool>{
+    let m=fs::symlink_metadata(p).ok()?;
+    if m.is_dir(){Some(true)}else if m.is_file(){Some(false)}else{None}
+}
+fn dir_real(p:&Path)->bool{tipo_real(p)==Some(true)}
+fn copiar_elemento(origen:&Path,destino:&Path)->std::io::Result<()>{
+    match tipo_real(origen){
+        Some(true)=>copiar_dir(origen,destino),
+        Some(false)=>fs::copy(origen,destino).map(|_|()),
+        None=>Err(std::io::Error::other("Origen no válido")),
+    }
 }
 
 /// Prepara todos los archivos antes de mover una configuración activa. Si falla el cambio,
@@ -248,11 +258,12 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         if p.destino.parent() != Some(config)
             || !nombre_seguro(n)
             || !nombres.insert(n)
-            || !dir_real(&p.origen)
+            || tipo_real(&p.origen).is_none()
+            || (tipo_real(&p.origen)==Some(false)&&!plataforma::archivo_config(n))
         {
             return Err(format!("Plan inválido: {}", p.destino.display()));
         }
-        if p.reemplaza != existe(&p.destino) || (p.reemplaza && !dir_real(&p.destino)) {
+        if p.reemplaza != existe(&p.destino) || (p.reemplaza && tipo_real(&p.destino)!=tipo_real(&p.origen)) {
             return Err(format!(
                 "Destino cambiado o no es directorio real: {}. Revisa de nuevo el plan.",
                 p.destino.display()
@@ -260,9 +271,13 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         }
         lineas.push_str(&format!(
             "{} {n}\n",
-            if p.reemplaza { "reemplazado" } else { "nuevo" }
+            match (p.reemplaza,tipo_real(&p.origen)){
+                (true,Some(false))=>"reemplazado-archivo",(false,Some(false))=>"nuevo-archivo",
+                (true,_)=>"reemplazado",(false,_)=>"nuevo",
+            }
         ));
     }
+    if existe(config)&&!dir_real(config){return Err("Destino raíz no es un directorio real".into());}
     fs::create_dir_all(config).map_err(|e| e.to_string())?;
     let padre_copia = copia.parent().ok_or("copia sin padre")?;
     fs::create_dir_all(padre_copia).map_err(|e| e.to_string())?;
@@ -278,7 +293,7 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     // La preparación no toca los destinos reales.
     for p in &plan.pasos {
         let n = p.destino.file_name().unwrap();
-        if let Err(e) = copiar_dir(&p.origen, &temporal.join(n)) {
+        if let Err(e) = copiar_elemento(&p.origen, &temporal.join(n)) {
             let _ = fs::remove_dir_all(&temporal);
             return Err(format!("No se pudo preparar {}: {e}", p.origen.display()));
         }
@@ -303,8 +318,8 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     let resultado = (|| -> Result<(), String> {
         for (i, p) in plan.pasos.iter().enumerate() {
             let n = p.destino.file_name().unwrap();
-            if p.reemplaza != existe(&p.destino) || (p.reemplaza && !dir_real(&p.destino)) {
-                return Err(format!("El destino cambió: {}", p.destino.display()));
+            if tipo_real(&temporal.join(n))!=tipo_real(&p.origen)||p.reemplaza != existe(&p.destino) || (p.reemplaza && tipo_real(&p.destino)!=tipo_real(&p.origen)) {
+                return Err(format!("El destino u origen cambió: {}", p.destino.display()));
             }
             if p.reemplaza {
                 fs::rename(&p.destino, copia.join(n))
@@ -368,15 +383,18 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
     let mut nombres = std::collections::HashSet::new();
     for linea in texto.lines() {
         let (tipo, nombre) = linea.split_once(' ').ok_or("manifiesto mal formado")?;
-        if !matches!(tipo, "reemplazado" | "nuevo")
+        let archivo=matches!(tipo,"reemplazado-archivo"|"nuevo-archivo");
+        let reemplazado=matches!(tipo,"reemplazado"|"reemplazado-archivo");
+        if !matches!(tipo, "reemplazado" | "nuevo" | "reemplazado-archivo" | "nuevo-archivo")
+            || (archivo&&!plataforma::archivo_config(nombre))
             || !nombre_seguro(nombre)
             || !nombres.insert(nombre)
         {
             return Err("manifiesto no válido".into());
         }
         let destino = config.join(nombre);
-        if (existe(&destino) && !dir_real(&destino))
-            || (tipo == "reemplazado" && !dir_real(&copia.join(nombre)))
+        if (existe(&destino) && tipo_real(&destino)!=Some(!archivo))
+            || (reemplazado && tipo_real(&copia.join(nombre))!=Some(!archivo))
         {
             return Err(format!("Copia o destino no válido: {nombre}"));
         }
@@ -396,7 +414,7 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
                 fs::rename(&destino, retirados.join(nombre)).map_err(|e| e.to_string())?;
             }
             cambios.push((tipo, nombre, activo, false));
-            if tipo == "reemplazado" {
+            if matches!(tipo,"reemplazado"|"reemplazado-archivo") {
                 fs::rename(copia.join(nombre), &destino).map_err(|e| e.to_string())?;
                 cambios.last_mut().unwrap().3 = true;
             }
@@ -681,4 +699,14 @@ mod pruebas {
         assert!(planificar(&base, &base.join("cfg")).is_err());
         fs::remove_dir_all(base).unwrap();
     }
+    #[test]fn archivos_sueltos_plasma_wayfire_copia_y_restauracion(){
+        let b=tmp("archivos-rc"); let repo=b.join("repo");let cfg=b.join("cfg");let copia=b.join("copia");
+        fs::create_dir_all(repo.join(".config")).unwrap();fs::create_dir_all(&cfg).unwrap();
+        fs::write(repo.join(".config/kwinrc"),"nuevo").unwrap();fs::write(repo.join(".config/wayfire.ini"),"nuevo wayfire").unwrap();fs::write(cfg.join("kwinrc"),"viejo").unwrap();
+        let p=planificar(&repo,&cfg).unwrap();assert_eq!(p.pasos.len(),2);
+        aplicar(&p,&copia).unwrap();assert_eq!(fs::read_to_string(cfg.join("kwinrc")).unwrap(),"nuevo");
+        deshacer(&copia,&cfg).unwrap();assert_eq!(fs::read_to_string(cfg.join("kwinrc")).unwrap(),"viejo");assert!(!cfg.join("wayfire.ini").exists());
+        fs::remove_dir_all(b).unwrap();
+    }
+
 }

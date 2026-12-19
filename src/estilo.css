@@ -156,3 +156,8 @@ button.gea-window-control { background: transparent; border-color: transparent; 
 button.gea-window-control:hover { background: alpha(@gea_texto, 0.10); }
 button:hover { border-color: @gea_acento; }
 .gea-banner-warn { padding: 10px; border-radius: 8px; background: alpha(@gea_aviso, 0.08); }
+
+/* Controles de ventana contrastados con la paleta de Gea, incluida la paleta dinámica. */
+button.gea-window-control { color: @gea_texto; font-size: 15px; font-weight: 650; }
+button.gea-window-control:hover { background: alpha(@gea_acento, 0.19); color: @gea_acento; }
+button.gea-window-control.gea-close:hover { background: @gea_error; color: @gea_fondo; }

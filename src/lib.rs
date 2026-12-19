@@ -27,3 +27,7 @@ pub mod galeria;
 pub mod complementos;
 pub mod origen;
 pub mod proveedores;
+
+pub mod paquetes;
+
+pub mod paleta;

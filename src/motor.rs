@@ -35,6 +35,9 @@ pub const MOTORES: &[Motor] = &[
     Motor { nombre: "AGS", carpeta: "ags", marcadores: &[Ext("ts"), Ext("tsx"), Ext("js")], programas: &["ags"] },
     Motor { nombre: "Ignis", carpeta: "ignis", marcadores: &[Nom("config.py")], programas: &["ignis"] },
     Motor { nombre: "Waybar", carpeta: "waybar", marcadores: &[Nom("config"), Nom("config.jsonc"), Nom("style.css")], programas: &["waybar"] },
+    Motor { nombre:"Polybar",carpeta:"polybar",marcadores:&[Nom("config.ini")],programas:&["polybar"]},
+    Motor { nombre:"Rofi",carpeta:"rofi",marcadores:&[Nom("config.rasi")],programas:&["rofi"]},
+    Motor { nombre:"Mako",carpeta:"mako",marcadores:&[Nom("config")],programas:&["mako"]},
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -50,7 +53,7 @@ fn tiene_marcador(dir: &Path, marcadores: &[Marcador]) -> bool {
         let Ok(rd) = std::fs::read_dir(&d) else { continue };
         for e in rd.filter_map(|e| e.ok()) {
             let p = e.path();
-            if p.is_file() {
+            if std::fs::symlink_metadata(&p).is_ok_and(|m|m.is_file()) {
                 let nombre = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
                 let cumple = marcadores.iter().any(|m| match m {
@@ -60,7 +63,7 @@ fn tiene_marcador(dir: &Path, marcadores: &[Marcador]) -> bool {
                 if cumple {
                     return true;
                 }
-            } else if p.is_dir() && prof < 3 && p.file_name().is_some_and(|n| n != ".git") {
+            } else if std::fs::symlink_metadata(&p).is_ok_and(|m|m.is_dir()) && prof < 3 && p.file_name().is_some_and(|n| n != ".git") {
                 cola.push_back((p, prof + 1));
             }
         }

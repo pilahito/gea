@@ -87,6 +87,7 @@ pub const CATEGORIAS: &[(&str, &str, &str)] = &[
         "linux desktop accessibility",
     ),
     ("otros", "Otros complementos", "linux desktop customization"),
+    ("inspiracion", "Inspiración de la comunidad", "linux desktop customization"),
 ];
 // Mezcla tipos en las primeras barridas; no dedica una barrida completa a un solo compositor.
 const ORDEN_BARRIDA: &[&str] = &[
@@ -128,6 +129,7 @@ const ORDEN_BARRIDA: &[&str] = &[
     "productividad",
     "accesibilidad",
     "otros",
+    "inspiracion",
 ];
 const POR_BARRIDA: usize = 6;
 const MAX_ENTRADAS: usize = 6000;
@@ -149,6 +151,8 @@ pub struct Explorador {
     cursores_fuentes: BTreeMap<String, usize>,
     #[serde(default)]
     pausa_fuentes: BTreeMap<String, u64>,
+    #[serde(default)]
+    siguiente_fuente:usize,
 }
 #[derive(Debug, Default)]
 pub struct Resumen {
@@ -182,7 +186,7 @@ pub fn actualizar(categoria: Option<&str>, fuente: Option<Fuente>) -> Result<Res
         .map_err(|_| "Ya hay una barrida en curso")?;
     let p = ruta();
     let mut e = cargar(&p)?;
-    let r = e.barrer_fuentes(categoria, fuente, crate::descubrir::buscar_con_curl);
+    let r = e.barrer_fuentes(categoria, fuente, crate::descubrir::solicitar);
     guardar(&p, &e)?;
     Ok(r)
 }
@@ -256,7 +260,8 @@ impl Explorador {
     where
         F: FnMut(&str) -> Result<String, String>,
     {
-        self.barrer_fuentes(categoria, Some(Fuente::GitHub), consultar)
+        let mut consultar=consultar;
+        self.barrer_fuentes(categoria, Some(Fuente::GitHub), |p|consultar(&p.url))
     }
     pub fn barrer_fuentes<F>(
         &mut self,
@@ -265,7 +270,7 @@ impl Explorador {
         mut consultar: F,
     ) -> Resumen
     where
-        F: FnMut(&str) -> Result<String, String>,
+        F: FnMut(&proveedores::Peticion) -> Result<String, String>,
     {
         let mut r = Resumen::default();
         if self.ultima_barrida != 0 && segundos().saturating_sub(self.ultima_barrida) < 60 {
@@ -278,18 +283,15 @@ impl Explorador {
         }
         // Selección general: seis solicitudes totales, repartidas. Una categoría seleccionada
         // busca una vez en cada proveedor. El cursor por fuente evita repetir la misma categoría.
-        let fuentes: Vec<Fuente> = match (fuente, categoria) {
-            (Some(f), Some(_)) => vec![f],
-            (Some(f), None) => vec![f; POR_BARRIDA],
-            (None, Some(_)) => FUENTES.to_vec(),
-            (None, None) => vec![
-                Fuente::GitHub,
-                Fuente::GitLab,
-                Fuente::Codeberg,
-                Fuente::Aur,
-                Fuente::GitHub,
-                Fuente::GitLab,
-            ],
+        let fuentes:Vec<Fuente>=match (fuente,categoria){
+            (Some(f),Some(k)) if !f.acepta(k)=>{r.aviso=Some(format!("{} no consulta esa categoría",f.nombre()));return r;},
+            (Some(f),Some(_))=>vec![f],
+            (Some(f),None)=>vec![f;if f==Fuente::Lemmy{1}else{POR_BARRIDA}],
+            (None,Some(k))=>FUENTES.iter().copied().filter(|f|f.acepta(k)).collect(),
+            (None,None)=>{
+                let v=(0..POR_BARRIDA).map(|i|FUENTES[(self.siguiente_fuente+i)%FUENTES.len()]).collect();
+                self.siguiente_fuente=(self.siguiente_fuente+POR_BARRIDA)%FUENTES.len();v
+            }
         };
         self.ultima_barrida = segundos();
         let mut errores = Vec::new();
@@ -312,7 +314,8 @@ impl Explorador {
             } else {
                 *self.cursores_fuentes.get(f.id()).unwrap_or(&0)
             };
-            let k = categoria.unwrap_or(ORDEN_BARRIDA[cursor % ORDEN_BARRIDA.len()]);
+            let cursor=(0..ORDEN_BARRIDA.len()).map(|i|(cursor+i)%ORDEN_BARRIDA.len()).find(|i|f.acepta(ORDEN_BARRIDA[*i])).unwrap_or(0);
+            let k=categoria.unwrap_or(ORDEN_BARRIDA[cursor]);
             let (_, _, consulta) = CATEGORIAS.iter().find(|(id, _, _)| *id == k).unwrap();
             let clave = if f == Fuente::GitHub {
                 k.to_owned()
@@ -320,16 +323,17 @@ impl Explorador {
                 format!("{}:{k}", f.id())
             };
             let pagina = self.paginas.get(&clave).copied().unwrap_or(1);
-            let url = f.url(consulta, k, pagina);
-            match consultar(&url).and_then(|s| f.parsear(&s)) {
+            let peticion=f.peticion(consulta,k,pagina);
+            match consultar(&peticion).and_then(|s| f.parsear(&s)) {
                 Ok(resultados) => {
                     r.consultadas += 1;
                     for c in resultados {
+                        if !proveedores::coincide_categoria(&c, k) { continue; }
                         r.nuevos += self.incorporar(c, vec![k.into()]) as usize;
                     }
                     self.paginas.insert(
                         clave,
-                        if pagina >= 10 || f == Fuente::Aur {
+                        if pagina >= 10 || !f.paginada() {
                             1
                         } else {
                             pagina + 1
@@ -410,7 +414,8 @@ mod tests {
     #[test]
     fn barrida_multifuente_aisla_fallos() {
         let mut e = Explorador::default();
-        let r = e.barrer_fuentes(Some("mascotas"), None, |u| {
+        let r = e.barrer_fuentes(Some("mascotas"), None, |p| {
+            let u=&p.url;
             if u.contains("codeberg.org") {
                 return Err("HTTP 429".into());
             }
@@ -423,10 +428,13 @@ mod tests {
             if u.contains("aur.archlinux.org") {
                 return Ok(r#"{"results":[{"Name":"pet"}]}"#.into());
             }
+            if u.contains("extensions.gnome.org"){return Ok(r#"{"results":[]}"#.into())}
+            if u.contains("flathub.org"){return Ok(r#"{"hits":[]}"#.into())}
+            if u.contains("api.pling.com")||u.contains("api.kde-look.org"){return Ok("<ocs><meta><statuscode>100</statuscode></meta><data/></ocs>".into())}
             Ok(DATA.into())
         });
-        assert_eq!(r.consultadas, 3);
-        assert_eq!(r.nuevos, 3);
+        assert_eq!(r.consultadas, 7);
+        assert_eq!(r.nuevos, 2); // El tema no corresponde a mascotas.
         assert!(e.pausa_fuentes["codeberg"] > segundos());
         e.ultima_barrida = 0;
         let r = e.barrer_fuentes(Some("mascotas"), Some(Fuente::Codeberg), |_| {
@@ -440,4 +448,17 @@ mod tests {
         let e: Explorador = serde_json::from_str(j).unwrap();
         assert_eq!(e.pausa_fuentes.len(), 0);
     }
+    #[test] fn rotacion_visita_nuevas_fuentes_y_filtra_categorias(){
+        let mut e=Explorador::default();let mut urls=Vec::new();
+        for _ in 0..2 {
+            e.ultima_barrida=0;
+            e.barrer_fuentes(None,None,|p|{urls.push(p.url.clone());Err("fixture".into())});
+        }
+        assert!(urls.iter().any(|u|u.contains("extensions.gnome.org")));
+        assert!(urls.iter().any(|u|u.contains("flathub.org")));
+        assert!(urls.iter().any(|u|u.contains("lemmy.world")));
+        e.ultima_barrida=0;
+        assert_eq!(e.barrer_fuentes(Some("ia"),Some(Fuente::Lemmy),|_|panic!("fuente incompatible")).consultadas,0);
+    }
+
 }
