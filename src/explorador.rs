@@ -1,6 +1,9 @@
-//! Catálogo local persistente de personalización. Solo consulta la API pública de GitHub;
+//! Catálogo local persistente de personalización. Consulta APIs públicas de varios proveedores;
 //! no descarga ni ejecuta contenido al buscar. Las búsquedas se reparten entre categorías.
-use crate::descubrir::{parsear_busqueda, Candidato};
+use crate::{
+    descubrir::Candidato,
+    proveedores::{self, Fuente, FUENTES},
+};
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -38,6 +41,52 @@ pub const CATEGORIAS: &[(&str, &str, &str)] = &[
         "terminal shell prompt dotfiles",
     ),
     ("fuentes", "Fuentes", "linux fonts"),
+    ("mascotas", "Mascotas y personajes", "linux desktop pet"),
+    ("ia", "Asistentes y chats IA", "linux desktop gemini chat"),
+    ("animaciones", "Fondos animados", "linux animated wallpaper"),
+    ("notificaciones", "Notificaciones", "wayland notifications"),
+    ("audio", "Visualizadores de audio", "linux audio visualizer"),
+    (
+        "extensiones",
+        "Extensiones de escritorio",
+        "linux desktop extensions",
+    ),
+    (
+        "efectos",
+        "Efectos de ventanas",
+        "linux desktop window effects",
+    ),
+    (
+        "gestores",
+        "Gestores de archivos",
+        "linux file manager theme",
+    ),
+    ("navegadores", "Temas de navegador", "firefox theme"),
+    ("conky", "Monitores Conky", "conky themes"),
+    ("plymouth", "Arranque animado", "plymouth themes"),
+    ("grub", "Temas de GRUB", "grub themes"),
+    (
+        "automatizacion",
+        "Automatización",
+        "linux desktop dotfiles automation",
+    ),
+    ("barras", "Barras y estado", "waybar themes"),
+    (
+        "calendarios",
+        "Calendarios y relojes",
+        "linux desktop calendar widget",
+    ),
+    (
+        "productividad",
+        "Productividad",
+        "linux desktop productivity widget",
+    ),
+    (
+        "accesibilidad",
+        "Accesibilidad",
+        "linux desktop accessibility",
+    ),
+    ("otros", "Otros complementos", "linux desktop customization"),
 ];
 // Mezcla tipos en las primeras barridas; no dedica una barrida completa a un solo compositor.
 const ORDEN_BARRIDA: &[&str] = &[
@@ -61,14 +110,34 @@ const ORDEN_BARRIDA: &[&str] = &[
     "inicio",
     "terminal",
     "fuentes",
+    "mascotas",
+    "ia",
+    "animaciones",
+    "notificaciones",
+    "audio",
+    "extensiones",
+    "efectos",
+    "gestores",
+    "navegadores",
+    "conky",
+    "plymouth",
+    "grub",
+    "automatizacion",
+    "barras",
+    "calendarios",
+    "productividad",
+    "accesibilidad",
+    "otros",
 ];
 const POR_BARRIDA: usize = 6;
-const MAX_ENTRADAS: usize = 1500;
+const MAX_ENTRADAS: usize = 6000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Ficha {
     pub candidato: Candidato,
     pub categorias: Vec<String>,
+    #[serde(default)]
+    pub ultima_vez: u64,
 }
 #[derive(Default, Debug, Serialize, Deserialize)]
 pub struct Explorador {
@@ -76,6 +145,10 @@ pub struct Explorador {
     paginas: BTreeMap<String, u32>,
     siguiente: usize,
     pub ultima_barrida: u64,
+    #[serde(default)]
+    cursores_fuentes: BTreeMap<String, usize>,
+    #[serde(default)]
+    pausa_fuentes: BTreeMap<String, u64>,
 }
 #[derive(Debug, Default)]
 pub struct Resumen {
@@ -102,83 +175,191 @@ pub fn cargar(p: &Path) -> Result<Explorador, String> {
 pub fn guardar(p: &Path, e: &Explorador) -> Result<(), String> {
     crate::biblioteca::guardar_json(p, e)
 }
+static ACTUALIZACION: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub fn actualizar(categoria: Option<&str>, fuente: Option<Fuente>) -> Result<Resumen, String> {
+    let _g = ACTUALIZACION
+        .try_lock()
+        .map_err(|_| "Ya hay una barrida en curso")?;
+    let p = ruta();
+    let mut e = cargar(&p)?;
+    let r = e.barrer_fuentes(categoria, fuente, crate::descubrir::buscar_con_curl);
+    guardar(&p, &e)?;
+    Ok(r)
+}
+pub fn importar_archivo(archivo: &Path) -> Result<usize, String> {
+    let _g = ACTUALIZACION
+        .try_lock()
+        .map_err(|_| "Espera a que termine la barrida")?;
+    let m = fs::symlink_metadata(archivo).map_err(|e| e.to_string())?;
+    if !m.is_file() || m.len() > 2 * 1024 * 1024 {
+        return Err("Archivo de catálogo inválido".into());
+    }
+    let j = fs::read_to_string(archivo).map_err(|e| e.to_string())?;
+    let p = ruta();
+    let mut e = cargar(&p)?;
+    let n = e.incorporar_catalogo(&j)?;
+    guardar(&p, &e)?;
+    Ok(n)
+}
 impl Explorador {
     pub fn requiere_actualizacion(&self) -> bool {
         segundos().saturating_sub(self.ultima_barrida) >= 6 * 3600
     }
-    pub fn barrer<F>(&mut self, categoria: Option<&str>, mut consultar: F) -> Resumen
+    pub fn incorporar(&mut self, c: Candidato, categorias: Vec<String>) -> bool {
+        let Some(id) = crate::origen::identidad_enlace(&c.url) else {
+            return false;
+        };
+        let c = proveedores::acotar(c);
+        if let Some(f) = self.fichas.get_mut(&id) {
+            for k in categorias {
+                if !f.categorias.contains(&k) {
+                    f.categorias.push(k);
+                }
+            }
+            // No borra una licencia ya declarada cuando otra fuente no informa de ella.
+            if c.licencia.is_some() || f.candidato.licencia.is_none() {
+                f.candidato = c;
+            }
+            f.ultima_vez = segundos();
+            false
+        } else {
+            // Solo se renueva la caché; los favoritos y descargas están en Mi biblioteca.
+            if self.fichas.len() >= MAX_ENTRADAS {
+                if let Some(viejo) = self
+                    .fichas
+                    .iter()
+                    .min_by_key(|(_, f)| f.ultima_vez)
+                    .map(|(k, _)| k.clone())
+                {
+                    self.fichas.remove(&viejo);
+                }
+            }
+            self.fichas.insert(
+                id,
+                Ficha {
+                    candidato: c,
+                    categorias,
+                    ultima_vez: segundos(),
+                },
+            );
+            true
+        }
+    }
+    pub fn incorporar_catalogo(&mut self, json: &str) -> Result<usize, String> {
+        let entradas = proveedores::importar_catalogo(json)?;
+        Ok(entradas
+            .into_iter()
+            .map(|(c, cat)| self.incorporar(c, cat) as usize)
+            .sum())
+    }
+    pub fn barrer<F>(&mut self, categoria: Option<&str>, consultar: F) -> Resumen
+    where
+        F: FnMut(&str) -> Result<String, String>,
+    {
+        self.barrer_fuentes(categoria, Some(Fuente::GitHub), consultar)
+    }
+    pub fn barrer_fuentes<F>(
+        &mut self,
+        categoria: Option<&str>,
+        fuente: Option<Fuente>,
+        mut consultar: F,
+    ) -> Resumen
     where
         F: FnMut(&str) -> Result<String, String>,
     {
         let mut r = Resumen::default();
-        // Separación de barridas: máximo 6 llamadas del límite de 10/min sin autenticar.
         if self.ultima_barrida != 0 && segundos().saturating_sub(self.ultima_barrida) < 60 {
-            r.aviso =
-                Some("Espera 60 segundos entre barridas para respetar el límite de GitHub.".into());
+            r.aviso = Some("Espera 60 segundos entre barridas.".into());
             return r;
         }
-        let consultas: Vec<_> = if let Some(id) = categoria {
-            CATEGORIAS
-                .iter()
-                .filter(|(k, _, _)| *k == id)
-                .copied()
-                .collect()
-        } else {
-            (0..POR_BARRIDA)
-                .map(|i| {
-                    *CATEGORIAS
-                        .iter()
-                        .find(|(k, _, _)| {
-                            *k == ORDEN_BARRIDA[(self.siguiente + i) % ORDEN_BARRIDA.len()]
-                        })
-                        .expect("categoría definida")
-                })
-                .collect()
-        };
-        if consultas.is_empty() {
+        if categoria.is_some_and(|k| !CATEGORIAS.iter().any(|(id, _, _)| *id == k)) {
             r.aviso = Some("Categoría desconocida".into());
             return r;
         }
+        // Selección general: seis solicitudes totales, repartidas. Una categoría seleccionada
+        // busca una vez en cada proveedor. El cursor por fuente evita repetir la misma categoría.
+        let fuentes: Vec<Fuente> = match (fuente, categoria) {
+            (Some(f), Some(_)) => vec![f],
+            (Some(f), None) => vec![f; POR_BARRIDA],
+            (None, Some(_)) => FUENTES.to_vec(),
+            (None, None) => vec![
+                Fuente::GitHub,
+                Fuente::GitLab,
+                Fuente::Codeberg,
+                Fuente::Aur,
+                Fuente::GitHub,
+                Fuente::GitLab,
+            ],
+        };
         self.ultima_barrida = segundos();
-        for (clave, _, consulta) in consultas {
-            let pagina = self.paginas.get(clave).copied().unwrap_or(1);
-            let url=format!("https://api.github.com/search/repositories?q={}&sort=stars&order=desc&per_page=24&page={pagina}",consulta.replace(' ',"+"));
-            match consultar(&url).and_then(|s| parsear_busqueda(&s)) {
+        let mut errores = Vec::new();
+        let mut fallidas = Vec::new();
+        for f in fuentes {
+            if fallidas.contains(&f) {
+                continue;
+            }
+            if self
+                .pausa_fuentes
+                .get(f.id())
+                .is_some_and(|t| *t > segundos())
+            {
+                errores.push(format!("{}: pausa por límite de peticiones", f.nombre()));
+                fallidas.push(f);
+                continue;
+            }
+            let cursor = if f == Fuente::GitHub {
+                self.siguiente
+            } else {
+                *self.cursores_fuentes.get(f.id()).unwrap_or(&0)
+            };
+            let k = categoria.unwrap_or(ORDEN_BARRIDA[cursor % ORDEN_BARRIDA.len()]);
+            let (_, _, consulta) = CATEGORIAS.iter().find(|(id, _, _)| *id == k).unwrap();
+            let clave = if f == Fuente::GitHub {
+                k.to_owned()
+            } else {
+                format!("{}:{k}", f.id())
+            };
+            let pagina = self.paginas.get(&clave).copied().unwrap_or(1);
+            let url = f.url(consulta, k, pagina);
+            match consultar(&url).and_then(|s| f.parsear(&s)) {
                 Ok(resultados) => {
                     r.consultadas += 1;
                     for c in resultados {
-                        let Ok((dueno, repo)) = crate::biblioteca::parsear_url_github(&c.url)
-                        else {
-                            continue;
-                        };
-                        let identidad = format!("{}/{}", dueno.to_lowercase(), repo.to_lowercase());
-                        if let Some(f) = self.fichas.get_mut(&identidad) {
-                            if !f.categorias.iter().any(|k| k == clave) {
-                                f.categorias.push(clave.into());
-                            }
-                            f.candidato = c;
-                        } else if self.fichas.len() < MAX_ENTRADAS {
-                            self.fichas.insert(
-                                identidad,
-                                Ficha {
-                                    candidato: c,
-                                    categorias: vec![clave.into()],
-                                },
-                            );
-                            r.nuevos += 1;
-                        }
+                        r.nuevos += self.incorporar(c, vec![k.into()]) as usize;
                     }
-                    self.paginas
-                        .insert(clave.into(), if pagina >= 10 { 1 } else { pagina + 1 });
+                    self.paginas.insert(
+                        clave,
+                        if pagina >= 10 || f == Fuente::Aur {
+                            1
+                        } else {
+                            pagina + 1
+                        },
+                    );
                     if categoria.is_none() {
-                        self.siguiente = (self.siguiente + 1) % CATEGORIAS.len();
+                        let siguiente = (cursor + 1) % ORDEN_BARRIDA.len();
+                        if f == Fuente::GitHub {
+                            self.siguiente = siguiente;
+                        } else {
+                            self.cursores_fuentes.insert(f.id().into(), siguiente);
+                        }
                     }
                 }
                 Err(e) => {
-                    r.aviso = Some(format!("Barrida interrumpida: {e}"));
-                    break;
+                    if e.contains("429") || e.contains("403") {
+                        self.pausa_fuentes
+                            .insert(f.id().into(), segundos() + 15 * 60);
+                    }
+                    errores.push(format!(
+                        "{}: {}",
+                        f.nombre(),
+                        e.chars().take(160).collect::<String>()
+                    ));
+                    fallidas.push(f);
                 }
             }
+        }
+        if !errores.is_empty() {
+            r.aviso = Some(errores.join(" · "));
         }
         r
     }
@@ -225,5 +406,38 @@ mod tests {
         assert_eq!(leido.fichas.len(), 1);
         assert_eq!(leido.paginas["iconos"], 2);
         fs::remove_file(p).unwrap();
+    }
+    #[test]
+    fn barrida_multifuente_aisla_fallos() {
+        let mut e = Explorador::default();
+        let r = e.barrer_fuentes(Some("mascotas"), None, |u| {
+            if u.contains("codeberg.org") {
+                return Err("HTTP 429".into());
+            }
+            if u.contains("gitlab.com") {
+                return Ok(
+                    r#"[{"path_with_namespace":"b/pet","web_url":"https://gitlab.com/b/pet"}]"#
+                        .into(),
+                );
+            }
+            if u.contains("aur.archlinux.org") {
+                return Ok(r#"{"results":[{"Name":"pet"}]}"#.into());
+            }
+            Ok(DATA.into())
+        });
+        assert_eq!(r.consultadas, 3);
+        assert_eq!(r.nuevos, 3);
+        assert!(e.pausa_fuentes["codeberg"] > segundos());
+        e.ultima_barrida = 0;
+        let r = e.barrer_fuentes(Some("mascotas"), Some(Fuente::Codeberg), |_| {
+            panic!("pausa no respetada")
+        });
+        assert_eq!(r.consultadas, 0);
+    }
+    #[test]
+    fn catalogo_migra_el_formato_anterior() {
+        let j = r#"{"fichas":{},"paginas":{},"siguiente":0,"ultima_barrida":0}"#;
+        let e: Explorador = serde_json::from_str(j).unwrap();
+        assert_eq!(e.pausa_fuentes.len(), 0);
     }
 }

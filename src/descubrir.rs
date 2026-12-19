@@ -19,9 +19,12 @@ pub struct Candidato {
 
 pub fn parsear_busqueda(json: &str) -> Result<Vec<Candidato>, String> {
     let v: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let items = v["items"]
-        .as_array()
-        .ok_or_else(|| v["message"].as_str().unwrap_or("respuesta sin resultados").to_string())?;
+    let items = v["items"].as_array().ok_or_else(|| {
+        v["message"]
+            .as_str()
+            .unwrap_or("respuesta sin resultados")
+            .to_string()
+    })?;
     Ok(items
         .iter()
         .filter(|i| !i["archived"].as_bool().unwrap_or(false))
@@ -48,11 +51,17 @@ pub struct Descubridor {
 impl Descubridor {
     pub fn nuevo(consulta: &str) -> Result<Self, String> {
         let ok = !consulta.trim().is_empty()
-            && consulta.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '.' | '-'));
+            && consulta
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '.' | '-'));
         if !ok {
             return Err("la búsqueda solo admite letras, números, espacios, _ . -".into());
         }
-        Ok(Self { consulta: consulta.trim().replace(' ', "+"), pagina: 0, vistos: HashSet::new() })
+        Ok(Self {
+            consulta: consulta.trim().replace(' ', "+"),
+            pagina: 0,
+            vistos: HashSet::new(),
+        })
     }
 
     fn url_siguiente(&self) -> String {
@@ -94,7 +103,24 @@ pub fn marcar_favorito(lib: &mut Biblioteca, c: &Candidato) -> Result<(), String
 /// Petición real con curl (ya instalado). Sin clave; GitHub limita las búsquedas sin autenticar.
 pub fn buscar_con_curl(url: &str) -> Result<String, String> {
     let s = Command::new("curl")
-        .args(["-sS", "-m", "25", "-H", "User-Agent: Gea", "-H", "Accept: application/vnd.github+json", url])
+        .args([
+            "--disable",
+            "-fsS",
+            "--proto",
+            "=https",
+            "--connect-timeout",
+            "6",
+            "--max-time",
+            "15",
+            "--max-filesize",
+            "8388608",
+            "-H",
+            "User-Agent: Gea",
+            "-H",
+            "Accept: application/json",
+            "--",
+            url,
+        ])
         .output()
         .map_err(|e| format!("no se pudo ejecutar curl: {e}"))?;
     if !s.status.success() {

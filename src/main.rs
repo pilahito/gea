@@ -125,9 +125,9 @@ fn pagina_opciones() -> GBox {
 /// Analiza una carpeta local o descarga un repositorio sin ejecutar su código.
 fn pagina_importar() -> GBox {
     let p = pagina("Importar dotfiles");
-    p.append(&etiqueta("Pega un enlace de GitHub o indica una carpeta local. Se analiza antes de cualquier instalación."));
+    p.append(&etiqueta("Pega un repositorio público de GitHub, GitLab o Codeberg, o indica una carpeta local. Los enlaces a otras comunidades se guardan sin instalar."));
     let ruta = gtk4::Entry::builder()
-        .placeholder_text("https://github.com/usuario/dotfiles o /ruta/local")
+        .placeholder_text("Enlace HTTPS o /ruta/local")
         .hexpand(true)
         .build();
     let boton = Button::with_label("Analizar");

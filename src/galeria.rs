@@ -8,15 +8,21 @@ use std::{
 static ESCRITURA: Mutex<()> = Mutex::new(());
 
 pub fn guardar_url(url: &str, favorito: bool) -> Result<Entrada, String> {
-    let (a, b) = biblioteca::parsear_url_github(url)?;
-    let url = format!("https://github.com/{a}/{b}");
+    let repositorio = crate::origen::repositorio(url).ok();
+    let url = if let Some(r) = &repositorio {
+        r.url()
+    } else {
+        crate::origen::host_https(url).ok_or("Enlace HTTPS no válido")?;
+        url.trim_end_matches('/').to_owned()
+    };
+    let identidad = crate::origen::identidad_enlace(&url);
     let _guardia = ESCRITURA.lock().map_err(|_| "biblioteca ocupada")?;
     let ruta = biblioteca::ruta_datos();
     let mut lib = biblioteca::cargar(&ruta)?;
     if let Some(e) = lib
         .entradas
         .iter_mut()
-        .find(|e| e.url.eq_ignore_ascii_case(&url))
+        .find(|e| crate::origen::identidad_enlace(&e.url) == identidad)
     {
         e.favorito |= favorito;
         let e = e.clone();
@@ -24,8 +30,14 @@ pub fn guardar_url(url: &str, favorito: bool) -> Result<Entrada, String> {
         return Ok(e);
     }
     let mut e = Entrada {
-        id: format!("{}-{}", a.to_lowercase(), b.to_lowercase()),
-        nombre: b.clone(),
+        id: repositorio
+            .as_ref()
+            .map(|r| r.id())
+            .unwrap_or_else(|| format!("enlace-{:016x}", hash_enlace(&url))),
+        nombre: repositorio
+            .as_ref()
+            .map(|r| r.nombre().to_owned())
+            .unwrap_or_else(|| url.clone()),
         url,
         perfil: None,
         verificado: false,
@@ -40,6 +52,11 @@ pub fn guardar_url(url: &str, favorito: bool) -> Result<Entrada, String> {
     lib.entradas.push(e.clone());
     biblioteca::guardar(&ruta, &lib)?;
     Ok(e)
+}
+fn hash_enlace(url: &str) -> u64 {
+    url.bytes().fold(0xcbf29ce484222325u64, |h, b| {
+        (h ^ b as u64).wrapping_mul(0x100000001b3)
+    })
 }
 pub fn repo(e: &Entrada) -> Result<PathBuf, String> {
     if e.id.is_empty()
@@ -65,7 +82,8 @@ pub fn descargado(e: &Entrada) -> bool {
     })
 }
 pub fn descargar(url: &str) -> Result<Entrada, String> {
-    let e = guardar_url(url, false)?;
+    let url = crate::origen::repositorio(url)?.url();
+    let e = guardar_url(&url, false)?;
     let destino = repo(&e)?;
     if descargado(&e) {
         return Ok(e);

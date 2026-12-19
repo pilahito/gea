@@ -43,7 +43,16 @@ pub fn informe(repo: &Path) -> Result<String, String> {
             }
         ));
     }
-    match instalar::planificar(repo, &destino) {
+    for (p, c) in crate::complementos::detectar(repo) {
+        res.push(format!(
+            "Complemento: {} · {} (sin activar)",
+            c.nombre(),
+            p.display()
+        ));
+    }
+    match instalar::planificar(repo, &destino).or_else(|_| {
+        crate::complementos::datos_usuario().and_then(|d| crate::complementos::planificar(repo, &d))
+    }) {
         Ok(plan) => {
             res.push("\nPlan de copia (simulación):".into());
             for p in plan.pasos {
@@ -82,6 +91,10 @@ pub fn informe(repo: &Path) -> Result<String, String> {
 }
 
 pub fn importar_url(url: &str) -> Result<String, String> {
+    if crate::origen::repositorio(url).is_err() {
+        let e = crate::galeria::guardar_url(url, true)?;
+        return Ok(format!("Publicación guardada: {}. Esta fuente requiere su propio instalador; Gea no ejecutará código ni descargará archivos arbitrarios.",e.url));
+    }
     let entrada = crate::galeria::descargar(url)?;
     informe(&crate::galeria::repo(&entrada)?)
 }

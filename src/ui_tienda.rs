@@ -349,8 +349,10 @@ pub fn biblioteca_ui() -> GBox {
                     &e.nombre,
                     if disponible {
                         "Descargado · sin activar"
-                    } else {
+                    } else if gea::origen::repositorio(&e.url).is_ok() {
                         "Guardado · disponible para descargar"
+                    } else {
+                        "Guardado · instalación externa"
                     },
                 );
                 // Solamente imágenes reales de repositorios descargados, no miniaturas inventadas.
@@ -366,7 +368,7 @@ pub fn biblioteca_ui() -> GBox {
                 }
                 c.append(&gtk4::LinkButton::with_label(
                     &e.url,
-                    "Ver repositorio original",
+                    "Ver publicación original",
                 ));
                 let fila = GBox::new(Orientation::Horizontal, 6);
                 let fav = boton(if e.favorito { "★" } else { "☆" });
@@ -389,7 +391,7 @@ pub fn biblioteca_ui() -> GBox {
                     let entrada = e.clone();
                     aplicar.connect_clicked(move |b| plan_dialog(b, &entrada));
                     fila.append(&aplicar);
-                } else {
+                } else if gea::origen::repositorio(&e.url).is_ok() {
                     let descargar = boton("Descargar");
                     descargar.add_css_class("suggested-action");
                     let url = e.url.clone();
@@ -454,7 +456,7 @@ fn copias_dialog(b: &Button) {
             let estado = estado.clone();
             b.connect_clicked(move|b|{let confirm=gtk4::MessageDialog::builder().modal(true).message_type(gtk4::MessageType::Question).text("¿Restaurar esta copia?").secondary_text("Se retirarán las carpetas del perfil y se recuperará la configuración anterior.").buttons(gtk4::ButtonsType::YesNo).build();if let Some(w)=b.root().and_then(|r|r.downcast::<gtk4::Window>().ok()){confirm.set_transient_for(Some(&w));}let copia=copia.clone();let estado=estado.clone();confirm.connect_response(move|q,r|{q.close();if r==gtk4::ResponseType::Yes{let c=copia.clone();let estado=estado.clone();fondo(move||{if gea::juego::hay_juego(){return Err("No se restaurará durante un juego".into());}{
         let cfg=config()?;let datos=gea::complementos::datos_usuario()?;
-        let permitidos=[cfg.clone(),datos.join("themes"),datos.join("icons")];
+        let permitidos=[cfg.clone(),datos.join("themes"),datos.join("icons"),datos.join("fonts"),datos.join("gnome-shell/extensions"),datos.join("plasma/plasmoids")];
         let destino=std::fs::read_to_string(c.join("destino.txt")).map(PathBuf::from).unwrap_or(cfg);
         if !permitidos.contains(&destino){return Err("Destino de copia no permitido".into());}
         instalar::deshacer(&c,&destino)
@@ -462,6 +464,79 @@ fn copias_dialog(b: &Button) {
             c.append(&b);
         }
     }
+    d.content_area().append(&desplazar(&c));
+    d.present();
+}
+
+fn fuentes_dialog(b: &Button, actualizar: Rc<dyn Fn()>) {
+    let d = gtk4::Dialog::builder()
+        .title("Fuentes de la comunidad")
+        .modal(true)
+        .default_width(620)
+        .default_height(530)
+        .build();
+    if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+        d.set_transient_for(Some(&w));
+    }
+    d.add_button("Cerrar", gtk4::ResponseType::Close);
+    d.connect_response(|d, _| d.close());
+    let c = GBox::new(Orientation::Vertical, 12);
+    c.set_margin_top(18);
+    c.set_margin_bottom(18);
+    c.set_margin_start(20);
+    c.set_margin_end(20);
+    c.append(&texto("Barridas automáticas: GitHub, GitLab, Codeberg y AUR. Otras comunidades se pueden consultar directamente o aportar un catálogo JSON."));
+    for (nombre, url) in [
+        ("KDE Store · temas y widgets", "https://store.kde.org/"),
+        (
+            "GNOME Extensions · extensiones",
+            "https://extensions.gnome.org/",
+        ),
+        ("Pling · personalización", "https://www.pling.com/"),
+        (
+            "Flathub · aplicaciones y complementos",
+            "https://flathub.org/",
+        ),
+        ("Reddit · unixporn", "https://www.reddit.com/r/unixporn/"),
+        (
+            "Lemmy · unixporn",
+            "https://lemmy.world/c/unixporn@lemmy.ml",
+        ),
+    ] {
+        c.append(&gtk4::LinkButton::with_label(url, nombre));
+    }
+    let ruta = Entry::builder()
+        .placeholder_text("/ruta/a/catalogo.json")
+        .hexpand(true)
+        .build();
+    c.append(&texto("Importar catálogo comunitario (formato Gea v1)"));
+    let fila = GBox::new(Orientation::Horizontal, 8);
+    fila.append(&ruta);
+    let importar = boton("Importar");
+    fila.append(&importar);
+    c.append(&fila);
+    let estado = secundario("Solo se incorporan metadatos; no se descarga ni ejecuta contenido.");
+    c.append(&estado);
+    importar.connect_clicked(move |b| {
+        let ruta = PathBuf::from(ruta.text().as_str());
+        let b = b.clone();
+        let estado = estado.clone();
+        let actualizar = actualizar.clone();
+        b.set_sensitive(false);
+        fondo(
+            move || explorador::importar_archivo(&ruta),
+            move |r| {
+                b.set_sensitive(true);
+                estado.set_label(&match r {
+                    Ok(n) => {
+                        actualizar();
+                        format!("{n} publicaciones incorporadas")
+                    }
+                    Err(e) => e,
+                });
+            },
+        );
+    });
     d.content_area().append(&desplazar(&c));
     d.present();
 }
@@ -487,12 +562,15 @@ pub fn explorar_ui() -> GBox {
     p.append(&fila);
     let f2 = GBox::new(Orientation::Horizontal, 8);
     let licencia = CheckButton::with_label("Solo licencia declarada");
-    licencia.set_active(true);
+    licencia.set_active(false);
     f2.append(&licencia);
-    f2.append(&gtk4::LinkButton::with_label(
-        "https://www.reddit.com/r/unixporn/",
-        "Descubrir en Reddit",
-    ));
+    let mut fuentes = vec!["Todas las fuentes"];
+    fuentes.extend(gea::proveedores::FUENTES.iter().map(|f| f.nombre()));
+    fuentes.push("Otras comunidades");
+    let fuente = DropDown::from_strings(&fuentes);
+    f2.append(&fuente);
+    let boton_fuentes = boton("Fuentes e importar catálogo");
+    f2.append(&boton_fuentes);
     p.append(&f2);
     let estado = secundario("");
     p.append(&estado);
@@ -508,11 +586,16 @@ pub fn explorar_ui() -> GBox {
     navegacion.append(&contador);
     navegacion.append(&siguiente);
     p.append(&navegacion);
+    let cache = Rc::new(RefCell::new(
+        explorador::cargar(&explorador::ruta()).unwrap_or_default(),
+    ));
     let pintar: Rc<dyn Fn()> = Rc::new({
         let g = g.clone();
         let categoria = categoria.clone();
         let filtro = filtro.clone();
         let licencia = licencia.clone();
+        let fuente = fuente.clone();
+        let cache = cache.clone();
         let contador = contador.clone();
         let anterior = anterior.clone();
         let siguiente = siguiente.clone();
@@ -520,13 +603,9 @@ pub fn explorar_ui() -> GBox {
         let estado = estado.clone();
         move || {
             limpiar(&g);
-            let e = match explorador::cargar(&explorador::ruta()) {
-                Ok(e) => e,
-                Err(e) => {
-                    estado.set_label(&e);
-                    return;
-                }
-            };
+            let e = cache.borrow();
+            let elegida = gea::proveedores::FUENTES.get(fuente.selected().wrapping_sub(1) as usize);
+            let otras = fuente.selected() as usize == gea::proveedores::FUENTES.len() + 1;
             let k = explorador::CATEGORIAS
                 .get(categoria.selected().wrapping_sub(1) as usize)
                 .map(|(k, _, _)| *k);
@@ -536,6 +615,13 @@ pub fn explorar_ui() -> GBox {
                 .values()
                 .filter(|f| {
                     k.is_none_or(|k| f.categorias.iter().any(|c| c == k))
+                        && elegida.is_none_or(|p| {
+                            gea::origen::host_https(&f.candidato.url) == Some(p.host())
+                        })
+                        && (!otras
+                            || !gea::proveedores::FUENTES.iter().any(|p| {
+                                gea::origen::host_https(&f.candidato.url) == Some(p.host())
+                            }))
                         && (!licencia.is_active()
                             || f.candidato
                                 .licencia
@@ -588,14 +674,19 @@ pub fn explorar_ui() -> GBox {
                     &c,
                     "package-x-generic-symbolic",
                     &cand.nombre_completo,
-                    &categoria,
+                    &format!("{} · {}", gea::origen::etiqueta(&cand.url), categoria),
                 );
                 let desc = texto(&cand.descripcion);
                 desc.set_lines(3);
                 desc.set_ellipsize(gtk4::pango::EllipsizeMode::End);
                 c.append(&desc);
                 c.append(&secundario(&format!(
-                    "★ {}  ·  {}",
+                    "{} {}  ·  {}",
+                    if gea::origen::etiqueta(&cand.url) == "AUR" {
+                        "Votos"
+                    } else {
+                        "★"
+                    },
                     cand.estrellas,
                     cand.licencia.as_deref().unwrap_or("Sin licencia declarada")
                 )));
@@ -603,6 +694,10 @@ pub fn explorar_ui() -> GBox {
                 let guardar = boton("Guardar");
                 let descargar = boton("Descargar");
                 descargar.add_css_class("suggested-action");
+                let descargable = gea::origen::repositorio(&cand.url).is_ok();
+                if !descargable {
+                    descargar.set_label("Abrir publicación");
+                }
                 let url = cand.url.clone();
                 let estado2 = estado.clone();
                 guardar.connect_clicked(move |b| match galeria::guardar_url(&url, true) {
@@ -616,7 +711,14 @@ pub fn explorar_ui() -> GBox {
                 let url = cand.url.clone();
                 let estado2 = estado.clone();
                 descargar.connect_clicked(move |b| {
-                    descargar_en(b, url.clone(), estado2.clone(), Rc::new(|| {}))
+                    if descargable {
+                        descargar_en(b, url.clone(), estado2.clone(), Rc::new(|| {}));
+                    } else {
+                        let _ = gtk4::gio::AppInfo::launch_default_for_uri(
+                            &url,
+                            None::<&gtk4::gio::AppLaunchContext>,
+                        );
+                    }
                 });
                 acciones.append(&guardar);
                 acciones.append(&descargar);
@@ -626,7 +728,21 @@ pub fn explorar_ui() -> GBox {
             }
         }
     });
-    for campo in [&categoria] {
+    let recargar: Rc<dyn Fn()> = Rc::new({
+        let cache = cache.clone();
+        let pintar = pintar.clone();
+        let estado = estado.clone();
+        move || match explorador::cargar(&explorador::ruta()) {
+            Ok(e) => {
+                *cache.borrow_mut() = e;
+                pintar();
+            }
+            Err(e) => estado.set_label(&e),
+        }
+    });
+    let r = recargar.clone();
+    boton_fuentes.connect_clicked(move |b| fuentes_dialog(b, r.clone()));
+    for campo in [&categoria, &fuente] {
         let p = pintar.clone();
         let n = pagina.clone();
         campo.connect_selected_notify(move |_| {
@@ -662,13 +778,23 @@ pub fn explorar_ui() -> GBox {
         let b = barrer.clone();
         let estado = estado.clone();
         let categoria = categoria.clone();
-        let p = pintar.clone();
+        let fuente = fuente.clone();
+        let p = recargar.clone();
         move || {
             if !b.is_sensitive() {
                 return;
             }
+            if fuente.selected() as usize == gea::proveedores::FUENTES.len() + 1 {
+                estado.set_label(
+                    "Importa un catálogo comunitario o abre una de las fuentes externas.",
+                );
+                return;
+            }
+            let origen = gea::proveedores::FUENTES
+                .get(fuente.selected().wrapping_sub(1) as usize)
+                .copied();
             b.set_sensitive(false);
-            estado.set_label("Buscando proyectos en GitHub…");
+            estado.set_label("Buscando proyectos en las fuentes seleccionadas…");
             let id = explorador::CATEGORIAS
                 .get(categoria.selected().wrapping_sub(1) as usize)
                 .map(|(k, _, _)| k.to_string());
@@ -676,13 +802,7 @@ pub fn explorar_ui() -> GBox {
             let estado = estado.clone();
             let p = p.clone();
             fondo(
-                move || {
-                    let ruta = explorador::ruta();
-                    let mut e = explorador::cargar(&ruta)?;
-                    let r = e.barrer(id.as_deref(), gea::descubrir::buscar_con_curl);
-                    explorador::guardar(&ruta, &e)?;
-                    Ok::<_, String>(r)
-                },
+                move || explorador::actualizar(id.as_deref(), origen),
                 move |r| {
                     b.set_sensitive(true);
                     estado.set_label(&match r {
@@ -702,7 +822,7 @@ pub fn explorar_ui() -> GBox {
     let scan = escanear.clone();
     barrer.connect_clicked(move |_| scan());
     let primera = Cell::new(true);
-    let r = pintar.clone();
+    let r = recargar.clone();
     let scan = escanear.clone();
     p.connect_map(move |_| {
         r();

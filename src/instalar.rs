@@ -159,6 +159,9 @@ fn copiar_dir(origen: &Path, destino: &Path) -> std::io::Result<()> {
     fs::create_dir_all(destino)?;
     for e in fs::read_dir(origen)? {
         let e = e?;
+        if e.file_name() == ".git" {
+            continue;
+        }
         let tipo = e.file_type()?;
         let d = destino.join(e.file_name());
         if tipo.is_dir() {

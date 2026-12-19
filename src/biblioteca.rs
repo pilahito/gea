@@ -30,36 +30,35 @@ pub struct Biblioteca {
 
 /// Acepta SOLO enlaces de repositorio de GitHub. Devuelve (propietario, repositorio).
 pub fn parsear_url_github(url: &str) -> Result<(String, String), String> {
-    let u = url.trim().trim_end_matches('/');
-    let resto = u
-        .strip_prefix("https://github.com/")
-        .ok_or("pega el enlace de un repositorio de GitHub (https://github.com/usuario/repo)")?;
-    let mut partes = resto.split('/');
-    let dueno = partes.next().unwrap_or("");
-    let repo = partes.next().unwrap_or("").trim_end_matches(".git");
-    let valido = |s: &str| {
-        !s.is_empty()
-            && s.chars()
-                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'))
-    };
-    if valido(dueno) && valido(repo) {
-        Ok((dueno.to_string(), repo.to_string()))
-    } else {
-        Err("el enlace no tiene la forma usuario/repositorio".into())
+    let r = crate::origen::repositorio(url)?;
+    if r.host != "github.com" {
+        return Err("No es GitHub".into());
     }
+    let (a, b) = r.ruta.split_once('/').ok_or("Falta el repositorio")?;
+    Ok((a.into(), b.into()))
 }
 
 impl Biblioteca {
     pub fn anadir_url(&mut self, url: &str) -> Result<&Entrada, String> {
-        let (dueno, repo) = parsear_url_github(url)?;
-        let id = format!("{}-{}", dueno.to_lowercase(), repo.to_lowercase());
-        if self.entradas.iter().any(|e| e.id == id) {
-            return Err(format!("{id} ya está en la biblioteca"));
+        let r = crate::origen::repositorio(url)?;
+        let base = r.id();
+        if self
+            .entradas
+            .iter()
+            .any(|e| crate::origen::identidad_enlace(&e.url).as_deref() == Some(&r.identidad()))
+        {
+            return Err(format!("{base} ya está en la biblioteca"));
+        }
+        let mut id = base.clone();
+        let mut n = 2;
+        while self.entradas.iter().any(|e| e.id == id) {
+            id = format!("{base}-{n}");
+            n += 1;
         }
         self.entradas.push(Entrada {
             id,
-            nombre: repo.clone(),
-            url: format!("https://github.com/{dueno}/{repo}"),
+            nombre: r.nombre().into(),
+            url: r.url(),
             perfil: None,
             verificado: false,
             favorito: false,

@@ -1,11 +1,11 @@
-//! gea-importar <url-github>: añade a la biblioteca, descarga y analiza. No activa nada.
+//! gea-importar <url-repositorio>: añade a la biblioteca, descarga y analiza. No activa nada.
 use gea::biblioteca::{cargar, guardar, ruta_datos};
 use gea::importar::{analizar, clonar};
 use gea::plataforma::{detectar_plataformas, sesion_instalada};
 
 fn main() {
     let Some(url) = std::env::args().nth(1) else {
-        eprintln!("uso: gea-importar https://github.com/usuario/repo");
+        eprintln!("uso: gea-importar <URL pública de GitHub, GitLab o Codeberg>");
         std::process::exit(2);
     };
     let ruta = ruta_datos();

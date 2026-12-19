@@ -2,7 +2,7 @@
 name = "gea"
 version = "0.1.0"
 edition = "2021"
-description = "Gea: capa de compatibilidad de dotfiles de Hyprland para TitanOS (Rust)"
+description = "Gea: motor de descubrimiento y personalización de escritorios Linux"
 
 [dependencies]
 gtk4 = "0.9"

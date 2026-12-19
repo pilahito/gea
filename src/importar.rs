@@ -47,8 +47,7 @@ pub fn clonar(url: &str, destino: &Path) -> Result<(), String> {
     if destino.exists() {
         return Err(format!("{} ya existe", destino.display()));
     }
-    let (dueno, repo) = crate::biblioteca::parsear_url_github(url)?;
-    let url = format!("https://github.com/{dueno}/{repo}");
+    let url = crate::origen::repositorio(url)?.url();
     let s = Command::new("git")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -60,6 +59,12 @@ pub fn clonar(url: &str, destino: &Path) -> Result<(), String> {
             "core.hooksPath=/dev/null",
             "-c",
             "protocol.file.allow=never",
+            "-c",
+            "protocol.allow=never",
+            "-c",
+            "protocol.https.allow=always",
+            "-c",
+            "http.followRedirects=false",
             "clone",
             "--depth",
             "1",

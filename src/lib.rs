@@ -25,3 +25,5 @@ pub mod inspeccion;
 pub mod explorador;
 pub mod galeria;
 pub mod complementos;
+pub mod origen;
+pub mod proveedores;

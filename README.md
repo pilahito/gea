@@ -8,22 +8,46 @@ Proyecto en desarrollo. La interfaz incluye una biblioteca persistente, explorac
 
 ### Explorar y guardar
 
-- Barridas de GitHub en 20 categorías: Hyprland, Niri, Sway, X11, KDE, GNOME, otros escritorios, shells, widgets, GTK, Qt, iconos, cursores, docks, lanzadores, fondos, bloqueo, entrada, terminal y fuentes.
-- Las búsquedas se reparten entre categorías y páginas, evitando repositorios duplicados. Se conservan hasta 1.500 resultados en el catálogo local. Se respeta una pausa entre barridas.
-- Puedes guardar favoritos sin descargar, descargar posteriormente, ver las capturas incluidas en el repositorio y revisar idioma, plataforma, dependencias y licencia declarada. La licencia declarada no equivale a una revisión legal ni a una garantía de que sea software libre.
-- La vista Explorar intenta actualizar el catálogo cuando se abre y han pasado seis horas desde la última barrida. También admite barridas manuales y por categoría.
-- Reddit se abre como fuente comunitaria externa; la búsqueda automática de Reddit necesita una integración autorizada con su API.
-- No se ejecutan scripts de instalación de terceros al buscar, guardar o descargar.
+- Barridas de GitHub, GitLab, Codeberg y AUR en 38 categorías: dotfiles, escritorios, shells, GTK/Qt, iconos, cursores, docks, bloqueo, entrada, mascotas y personajes, asistentes y chats IA, extensiones, animaciones, audio, fuentes, productividad, arranque y más.
+- Las fuentes tienen adaptadores de consulta independientes, rotación, paginación y deduplicación. La caché renovable conserva hasta 6.000 fichas; nunca elimina los favoritos de la biblioteca. Pausa entre barridas de 60 s y pausa por proveedor de 15 min ante límites HTTP 429/403. Un fallo de una fuente no impide consultar las demás.
+- GitHub, GitLab y Codeberg permiten guardar y descargar repositorios públicos. AUR y otros enlaces se guardan como publicaciones externas; no se ejecutan PKGBUILD ni instaladores de terceros.
+- Puedes guardar favoritos sin descargar, descargar posteriormente, ver las capturas incluidas en el repositorio y revisar plataforma, dependencias y licencia declarada. La licencia declarada no equivale a una revisión legal ni a una garantía de que sea software libre.
+- La vista Explorar intenta actualizar el catálogo cuando se abre y han pasado seis horas desde la última barrida. También admite barridas manuales y por categoría y fuente. Las peticiones se realizan fuera del hilo GTK, y los filtros reutilizan la caché en memoria.
+- KDE Store, GNOME Extensions, Pling, Flathub, Reddit y Lemmy están disponibles como enlaces en «Fuentes e importar catálogo». Aún no se consultan automáticamente.
+- Las comunidades de cualquier plataforma pueden compartir un catálogo JSON declarativo v1, importable desde la interfaz o CLI. No se descargan ni ejecutan los contenidos declarados.
+
+### Catálogo comunitario abierto
+
+Ejemplo de archivo JSON (los datos de licencia y compatibilidad deben revisarse):
+
+```json
+{
+  "version": 1,
+  "entradas": [
+    {
+      "nombre": "BongoCat",
+      "url": "https://github.com/ayangweb/BongoCat",
+      "descripcion": "Mascota de escritorio",
+      "categorias": ["mascotas"]
+    }
+  ]
+}
+```
+
+Solo admite URLs HTTPS, un máximo de 1.000 publicaciones y 2 MiB por archivo. Las fuentes que no son repositorios reconocidos permanecen como enlaces, no como descargas automáticas. Los catálogos no son módulos ejecutables y no cargan plugins Rust de terceros. Los códigos de categoría se encuentran en `src/explorador.rs`.
+
+Referencias de las APIs: [GitLab Projects](https://docs.gitlab.com/api/projects/), [Forgejo API](https://forgejo.org/docs/latest/user/api-usage/), [AUR RPC](https://wiki.archlinux.org/title/Aurweb_RPC_interface).
 
 ### Aplicar y recuperar
 
 - La biblioteca permite revisar destinos y seleccionar carpetas antes de confirmar la instalación. Una dependencia detectada como ausente bloquea la aplicación.
-- Los temas GTK, iconos y cursores reconocidos se pueden instalar en directorios de datos del usuario; su activación debe hacerse por separado.
+- Los temas GTK, iconos, cursores y carpetas de fuentes reconocidos se pueden instalar en directorios de datos del usuario; su activación debe hacerse por separado.
+- El planificador también reconoce extensiones GNOME y widgets KDE Plasma con metadatos explícitos, comprueba los programas locales y la versión de GNOME, y bloquea sustituciones de complementos ejecutables existentes. No los activa. Validación con fixtures; faltan pruebas reales en GNOME y Plasma. Referencias: [GNOME Extensions](https://gjs.guide/extensions/overview/anatomy.html), [Plasma Widgets](https://develop.kde.org/docs/plasma/widget/setup/).
 - Las configuraciones de formatos desconocidos requieren selección explícita; se rechazan enlaces simbólicos en rutas de instalación.
 - Se preparan los archivos antes de modificar el destino, se guarda una copia de lo sustituido y se intenta revertir una instalación fallida. Hay una opción de restaurar copias. No es una transacción resistente a un apagado imprevisto.
 - La interfaz permite elegir paletas persistentes, incluyendo el tema del sistema; los botones de la ventana propia siguen la paleta. No modifica las decoraciones de terceros.
 
-Pendiente: adaptadores de instalación para más tipos de complementos, autorización de Reddit, instalación de dependencias con Polkit, integración real con docks de terceros, adaptación automática de paletas y pruebas en más escritorios.
+Pendiente: adaptadores de instalación de mascotas, clientes IA, temas de arranque y otros complementos, APIs autorizadas de comunidades y tiendas adicionales, instalación de dependencias con Polkit, integración real con docks de terceros, adaptación automática de paletas y pruebas en más escritorios.
 
 Gea no traduce la configuración de un escritorio a otro. Cada uno usa su propio lenguaje.
 
@@ -32,6 +56,7 @@ Gea no traduce la configuración de un escritorio a otro. Cada uno usa su propio
 - Rust (edición 2021).
 - GTK4 y sus cabeceras del sistema.
 - git, para descargar repositorios.
+- curl, para consultar APIs públicas.
 
 ## Uso
 
@@ -60,8 +85,9 @@ cargo test --lib
 ```
 
 Herramientas de consola:
-- `gea-barrer [categoría]`: actualiza el catálogo sin instalar nada (por ejemplo `gea-barrer docks`).
-- `gea-importar <url>`: añade un repositorio de GitHub y lo descarga.
+- `gea-barrer [categoría] [--fuente github|gitlab|codeberg|aur]`: actualiza el catálogo sin instalar (por ejemplo `gea-barrer mascotas` o `gea-barrer ia --fuente github`).
+- `gea-barrer --importar-catalogo /ruta/catalogo.json`: incorpora metadatos de un catálogo comunitario.
+- `gea-importar <url>`: añade y descarga un repositorio público de GitHub, GitLab o Codeberg.
 - `gea-instalar <id>`: simula la instalación. Añade `--carpetas waybar,kitty` para elegir carpetas concretas, `--aplicar` para instalar y `--deshacer <copia>` para volver atrás.
 - `gea-rotar`: simula el cambio de escritorio. Con `--aplicar` lo hace de verdad.
 - `gea-colores` y `gea-pausa`: utilidades de color y de detección de juegos.
@@ -92,6 +118,8 @@ Se respetan las ubicaciones XDG cuando se definen.
 - `src/main.rs`: ventana GTK4 y sus páginas.
 - `src/estilo.css`: hoja de estilos de la interfaz, cargada desde `main.rs`.
 - `src/explorador.rs`: catálogo persistente y barridas rotativas.
+- `src/proveedores.rs`: adaptadores de APIs y formato declarativo.
+- `src/origen.rs`: validación e identidades de fuentes.
 - `src/galeria.rs`: guardar, descargar, favoritos y capturas locales.
 - `src/complementos.rs`: detección de temas, cursores e iconos.
 - `src/ui_tienda.rs`, `src/ui_apariencia.rs`: biblioteca, exploración y paletas.
@@ -119,7 +147,7 @@ Pendiente de elegir.
 
 ## Primera fase: Gea multi-escritorio y control de ventanas
 
-- **Importar dotfiles**: una URL de GitHub se descarga en la biblioteca con estado no verificado; una ruta local se inspecciona directamente. Una lista de plataformas, motores y destinos previstos permite decidir qué instalar. No se ejecutan instaladores y no se cambia la configuración en esta pantalla. Los formatos desconocidos se presentan en un inventario sin prometer compatibilidad. La instalación existente por CLI sigue siendo independiente.
+- **Importar dotfiles**: una URL de repositorio público compatible se descarga en la biblioteca con estado no verificado; una ruta local se inspecciona directamente. Una lista de plataformas, motores y destinos previstos permite decidir qué instalar. No se ejecutan instaladores y no se cambia la configuración en esta pantalla. Los formatos desconocidos se presentan en un inventario sin prometer compatibilidad. La instalación existente por CLI sigue siendo independiente.
 - **Ventanas**: en Hyprland 0.57 con configuración Lua, se enumeran las ventanas por IPC. Los botones actúan sobre la ventana seleccionada por dirección; minimizar la mantiene abierta en `special:gea-minimizadas`. Restaurar la devuelve al workspace normal activo; no es minimización nativa ni guarda el workspace anterior. El control de otras sesiones queda sin activar hasta implementar y verificar el adaptador correspondiente.
 - **Barra propia de Gea**: los controles −, □, ✕ son widgets del contenido GTK4. En Hyprland se usan los dispatchers Lua para minimizar y maximizar Gea; en otros escritorios se solicitan las operaciones GTK4, que dependen del compositor. No se inyectan decoraciones en otras aplicaciones.
 
