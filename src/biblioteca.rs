@@ -65,6 +65,20 @@ impl Biblioteca {
         Ok(self.entradas.last().expect("recién añadida"))
     }
 
+    /// Marca o desmarca como favorito. Devuelve el estado nuevo, o None si el id no existe.
+    pub fn alternar_favorito(&mut self, id: &str) -> Option<bool> {
+        let e = self.entradas.iter_mut().find(|e| e.id == id)?;
+        e.favorito = !e.favorito;
+        Some(e.favorito)
+    }
+
+    /// Entradas para mostrar: los favoritos primero, y dentro de cada grupo el orden original.
+    pub fn ordenadas(&self) -> Vec<&Entrada> {
+        let mut v: Vec<&Entrada> = self.entradas.iter().collect();
+        v.sort_by_key(|e| !e.favorito); // sort_by_key es estable
+        v
+    }
+
     /// Siguiente escritorio en orden circular entre los verificados y con perfil.
     pub fn siguiente(&self) -> Option<&Entrada> {
         let aptos: Vec<&Entrada> = self
@@ -156,5 +170,22 @@ mod pruebas {
         assert_eq!(b.siguiente().unwrap().id, "tres");
         b.ultimo = Some("tres".into());
         assert_eq!(b.siguiente().unwrap().id, "uno");
+    }
+
+    #[test]
+    fn favorito_se_alterna_y_va_primero_sin_romper_la_rotacion() {
+        let mut b = Biblioteca::default();
+        b.entradas = vec![
+            entrada("uno", true, Some("p1")),
+            entrada("dos", true, Some("p2")),
+            entrada("tres", true, Some("p3")),
+        ];
+        assert_eq!(b.alternar_favorito("tres"), Some(true));
+        let ids: Vec<&str> = b.ordenadas().iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["tres", "uno", "dos"]);
+        // El orden de la rotación NO cambia por ser favorito.
+        assert_eq!(b.siguiente().unwrap().id, "uno");
+        assert_eq!(b.alternar_favorito("tres"), Some(false));
+        assert_eq!(b.alternar_favorito("no-existe"), None);
     }
 }

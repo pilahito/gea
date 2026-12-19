@@ -67,18 +67,54 @@ fn con_scroll(hijo: &impl IsA<gtk4::Widget>) -> ScrolledWindow {
 
 fn pagina_biblioteca() -> GBox {
     let p = pagina("Biblioteca de escritorios");
-    let lib = biblioteca::cargar(&biblioteca::ruta_datos()).unwrap_or_default();
     let lb = lista();
-    if lib.entradas.is_empty() {
-        lb.append(&fila("Aún no hay escritorios. Añade uno en Descubrir."));
-    }
-    for e in &lib.entradas {
-        let estado = if e.verificado { "Verificado" } else { "No verificado" };
-        let fav = if e.favorito { "★ " } else { "" };
-        lb.append(&fila(&format!("{fav}{} · {estado}", e.nombre)));
-    }
+    llenar_biblioteca(&lb);
     p.append(&con_scroll(&lb));
     p
+}
+
+/// Vuelve a dibujar la lista leyendo el disco: favoritos primero, con botón ★/☆ en cada fila.
+fn llenar_biblioteca(lb: &ListBox) {
+    while let Some(hijo) = lb.first_child() {
+        lb.remove(&hijo);
+    }
+    let lib = biblioteca::cargar(&biblioteca::ruta_datos()).unwrap_or_default();
+    if lib.entradas.is_empty() {
+        lb.append(&fila("Aún no hay escritorios. Añade uno en Descubrir."));
+        return;
+    }
+    for e in lib.ordenadas() {
+        let estado = if e.verificado { "Verificado" } else { "No verificado" };
+        let r = ListBoxRow::new();
+        let caja = GBox::new(Orientation::Horizontal, 12);
+        caja.set_margin_top(6);
+        caja.set_margin_bottom(6);
+        caja.set_margin_start(12);
+        caja.set_margin_end(12);
+        let texto = etiqueta(&format!("{} · {estado}", e.nombre));
+        texto.set_hexpand(true);
+        let boton = Button::with_label(if e.favorito { "★" } else { "☆" });
+        boton.set_tooltip_text(Some(if e.favorito {
+            "Quitar de favoritos"
+        } else {
+            "Añadir a favoritos"
+        }));
+        let id = e.id.clone();
+        let lb_c = lb.clone();
+        boton.connect_clicked(move |_| {
+            let ruta = biblioteca::ruta_datos();
+            if let Ok(mut b) = biblioteca::cargar(&ruta) {
+                if b.alternar_favorito(&id).is_some() {
+                    let _ = biblioteca::guardar(&ruta, &b);
+                }
+            }
+            llenar_biblioteca(&lb_c);
+        });
+        caja.append(&texto);
+        caja.append(&boton);
+        r.set_child(Some(&caja));
+        lb.append(&r);
+    }
 }
 
 fn pagina_descubrir() -> GBox {
@@ -223,13 +259,59 @@ fn construir(app: &Application) -> ApplicationWindow {
     raiz.append(&barra);
     raiz.append(&stack);
 
-    ApplicationWindow::builder()
+    let ventana = ApplicationWindow::builder()
         .application(app)
         .title("Gea")
         .default_width(1000)
         .default_height(640)
-        .child(&raiz)
-        .build()
+        .build();
+    // Sin barra del sistema: Gea dibuja la suya, con sus propios botones.
+    ventana.set_decorated(false);
+    let contenido = GBox::new(Orientation::Vertical, 0);
+    contenido.append(&barra_titulo(&ventana));
+    contenido.append(&raiz);
+    ventana.set_child(Some(&contenido));
+    ventana
+}
+
+/// Barra de título de Gea: nombre y los tres botones (minimizar, maximizar, cerrar).
+fn barra_titulo(ventana: &ApplicationWindow) -> GBox {
+    let barra = GBox::new(Orientation::Horizontal, 6);
+    barra.add_css_class("gea-barra");
+    let titulo = Label::new(Some("Gea"));
+    titulo.add_css_class("gea-barra-titulo");
+    titulo.set_hexpand(true);
+    titulo.set_xalign(0.0);
+
+    let minimizar = Button::with_label("−");
+    minimizar.add_css_class("gea-control");
+    minimizar.set_tooltip_text(Some("Minimizar"));
+    let maximizar = Button::with_label("□");
+    maximizar.add_css_class("gea-control");
+    maximizar.set_tooltip_text(Some("Maximizar"));
+    let cerrar = Button::with_label("✕");
+    cerrar.add_css_class("gea-control");
+    cerrar.add_css_class("gea-cerrar");
+    cerrar.set_tooltip_text(Some("Cerrar"));
+
+    let v = ventana.clone();
+    minimizar.connect_clicked(move |_| v.minimize());
+    let v = ventana.clone();
+    maximizar.connect_clicked(move |_| {
+        if v.is_maximized() {
+            v.unmaximize();
+        } else {
+            v.maximize();
+        }
+    });
+    let v = ventana.clone();
+    cerrar.connect_clicked(move |_| v.close());
+
+    barra.append(&titulo);
+    barra.append(&minimizar);
+    barra.append(&maximizar);
+    barra.append(&cerrar);
+    barra
 }
 
 fn main() -> glib::ExitCode {
@@ -238,6 +320,13 @@ fn main() -> glib::ExitCode {
         .application_id("io.pilahito.Gea")
         .build();
     app.connect_activate(move |app| {
+        // Si Gea ya está abierta (aunque esté minimizada), se muestra la misma ventana.
+        if !smoke {
+            if let Some(existente) = app.windows().first() {
+                existente.present();
+                return;
+            }
+        }
         let ventana = construir(app);
         if smoke {
             println!("ventana OK");

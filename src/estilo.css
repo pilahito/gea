@@ -1,17 +1,17 @@
 /* Gea · Hoja de estilos GTK4 (Rust / gtk4-rs)
  * Paleta oscura grafito + azul acero. Contraste WCAG >= 4,5:1 verificado.
  */
-@define-color gea_fondo #0D1117;
-@define-color gea_superficie #161B22;
-@define-color gea_superficie_alt #21262D;
-@define-color gea_borde #6E7681;
-@define-color gea_texto #F0F6FC;
-@define-color gea_texto_secundario #B1BAC4;
-@define-color gea_acento #58A6FF;
-@define-color gea_texto_sobre_acento #0D1117;
-@define-color gea_aviso #E3B341;
-@define-color gea_error #F85149;
-@define-color gea_exito #3FB950;
+@define-color gea_fondo #0B1020;
+@define-color gea_superficie #111A2E;
+@define-color gea_superficie_alt #1B2740;
+@define-color gea_borde #4A5A7D;
+@define-color gea_texto #E6EDF7;
+@define-color gea_texto_secundario #AFBBD0;
+@define-color gea_acento #7AA2F7;
+@define-color gea_texto_sobre_acento #0B1020;
+@define-color gea_aviso #E0AF68;
+@define-color gea_error #F7768E;
+@define-color gea_exito #9ECE6A;
 
 window, .gea-window {
   background-color: @gea_fondo;
@@ -130,4 +130,45 @@ stacksidebar {
 
 label.dim-label {
   color: @gea_texto_secundario;
+}
+
+/* Barra de título propia de Gea y sus botones (usa la misma paleta que el resto). */
+.gea-barra {
+  background-color: @gea_superficie;
+  border-bottom: 1px solid @gea_borde;
+  padding: 4px 8px;
+}
+
+.gea-barra-titulo {
+  color: @gea_texto_secundario;
+  font-weight: 600;
+}
+
+button.gea-control {
+  min-height: 26px;
+  min-width: 32px;
+  padding: 0 8px;
+  border-radius: 8px;
+  background-color: transparent;
+  border: 1px solid transparent;
+  color: @gea_texto;
+}
+
+button.gea-control:hover {
+  background-color: @gea_superficie_alt;
+  border-color: @gea_borde;
+}
+
+button.gea-cerrar:hover {
+  background-color: @gea_error;
+  border-color: @gea_error;
+  color: @gea_texto_sobre_acento;
+}
+
+/* Dock de Gea, abajo en el centro (binario gea-dock). */
+.gea-dock {
+  background-color: @gea_superficie;
+  border: 1px solid @gea_borde;
+  border-radius: 14px;
+  padding: 6px 10px;
 }
