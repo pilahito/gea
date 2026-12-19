@@ -1,4 +1,4 @@
-//! Idioma de Gea (Opciones avanzadas): textos de la interfaz por catálogo (sin IA, coste cero)
+//! Idioma de Gea (Configuración): textos de la interfaz por catálogo (sin IA, coste cero)
 //! y traducción opcional del contenido de terceros (descripciones de repositorios) con caché.
 //!
 //! Por defecto NO se envía ningún texto a internet: el motor por defecto es `Ninguno`.

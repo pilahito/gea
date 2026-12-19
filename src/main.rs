@@ -175,7 +175,7 @@ fn pagina_widgets() -> GBox {
 }
 
 fn pagina_opciones() -> GBox {
-    let p = pagina("Opciones avanzadas");
+    let p = pagina("Configuración");
     p.append(&etiqueta(
         "Modelos de reconocimiento de imágenes. Cada uno tiene su propia licencia. \
          Nada se descarga hasta que confirmes.",
@@ -214,7 +214,7 @@ fn construir(app: &Application) -> ApplicationWindow {
     stack.add_titled(&pagina_descubrir(), Some("descubrir"), "Descubrir");
     stack.add_titled(&pagina_rotacion(), Some("rotacion"), "Rotación");
     stack.add_titled(&pagina_widgets(), Some("widgets"), "Widgets");
-    stack.add_titled(&pagina_opciones(), Some("opciones"), "Opciones avanzadas");
+    stack.add_titled(&pagina_opciones(), Some("opciones"), "Configuración");
 
     let barra = StackSidebar::new();
     barra.set_stack(&stack);
