@@ -1,4 +1,4 @@
-//! Catálogo de modelos de reconocimiento de imágenes para el selector de «Opciones avanzadas».
+//! Catálogo de modelos de reconocimiento de imágenes para el selector de «Configuración».
 //!
 //! Gea NO incluye ningún peso. Cada modelo se descarga solo tras mostrar la lista y pulsar
 //! confirmar. Los datos salen de las fichas oficiales; lo que no se pudo verificar va marcado.

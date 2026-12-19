@@ -30,6 +30,9 @@ fn main() {
             Some(q) => println!("Quitar: {q}"),
             None => println!("Quitar: el proyecto no indica cómo; guarda antes una copia de ~/.config."),
         }
+        if !s.notas.is_empty() {
+            println!("Novedades: {}", s.notas);
+        }
         if s.pide_contrasena {
             println!("Pide contraseña: sí (instala paquetes). Gea no la pide ni la guarda.");
         }

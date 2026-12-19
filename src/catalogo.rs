@@ -24,6 +24,8 @@ pub struct Shell {
     pub quitar: Option<&'static str>,
     /// El instalador pide contraseña (paquetes del sistema).
     pub pide_contrasena: bool,
+    /// Novedades o avisos sobre la versión comprobada. Vacío = sin notas.
+    pub notas: &'static str,
 }
 
 pub const SHELLS: &[Shell] = &[
@@ -37,6 +39,7 @@ pub const SHELLS: &[Shell] = &[
         probar: Some("sh install.sh --dry-run   (o --test para probarlo junto a tu shell actual)"),
         quitar: Some("sh install.sh --uninstall"),
         pide_contrasena: true,
+        notas: "",
     },
     Shell {
         id: "end4",
@@ -48,6 +51,7 @@ pub const SHELLS: &[Shell] = &[
         probar: None,
         quitar: Some("./setup uninstall"),
         pide_contrasena: true,
+        notas: "",
     },
     Shell {
         id: "caelestia",
@@ -59,6 +63,7 @@ pub const SHELLS: &[Shell] = &[
         probar: Some("nix run github:caelestia-dots/shell#with-cli   (solo con Nix)"),
         quitar: Some("paru -R caelestia-shell"),
         pide_contrasena: true,
+        notas: "",
     },
     Shell {
         id: "dms",
@@ -70,6 +75,7 @@ pub const SHELLS: &[Shell] = &[
         probar: None,
         quitar: None,
         pide_contrasena: true,
+        notas: "Versión 1.6 «Marble Tabby», publicada el 3 de septiembre de 2026 (el anuncio la llama DankMaterialShell). Trae la barra Dank Island, un IPC unas 5 veces más rápido, dms backup create y restore, y un navegador de plugins en cuadrícula. El anuncio no da un comando de instalación estándar: verifica el de arriba antes de usarlo.",
     },
     Shell {
         id: "serpantinum",
@@ -81,6 +87,7 @@ pub const SHELLS: &[Shell] = &[
         probar: None,
         quitar: Some("serpantinum update rollback   (vuelve a la versión anterior)"),
         pide_contrasena: true,
+        notas: "",
     },
 ];
 
