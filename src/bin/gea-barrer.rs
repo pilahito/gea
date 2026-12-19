@@ -21,7 +21,9 @@ fn ejecutar() -> Result<(), String> {
         })
         .transpose()?;
     let categoria = args.first().filter(|a| !a.starts_with("--"));
-    let r = explorador::actualizar(categoria.map(String::as_str), fuente)?;
+    let r = if let Some(i)=args.iter().position(|a|a=="--buscar"){
+        explorador::buscar_texto(args.get(i+1).ok_or("Indica texto de búsqueda")?,categoria.map(String::as_str),fuente)?
+    }else{explorador::actualizar(categoria.map(String::as_str), fuente)?};
     let total = explorador::cargar(&explorador::ruta())?.fichas.len();
     println!(
         "{} nuevos · {} búsquedas · {total} proyectos en catálogo",

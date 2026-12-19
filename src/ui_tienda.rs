@@ -130,6 +130,10 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
             return;
         }
     };
+    if gea::componentes::es_chezmoi(&origen) {
+        mensaje(boton, "Plantillas Chezmoi", "Este repositorio es código fuente de Chezmoi, no una configuración lista. Analízalo y materializa sus plantillas por separado antes de copiar. Gea no ejecutará scripts automáticamente.");
+        return;
+    }
     let destino = match config() {
         Ok(p) => p,
         Err(x) => {
@@ -386,6 +390,16 @@ pub fn biblioteca_ui() -> GBox {
                 });
                 fila.append(&fav);
                 if disponible {
+                    let diagnostico=boton("Componentes");
+                    let entrada=e.clone();
+                    diagnostico.connect_clicked(move|b|{
+                        let b=b.clone();let entrada=entrada.clone();
+                        fondo(move||galeria::repo(&entrada).and_then(|p|gea::componentes::analizar(&p)),move|r|{
+                            let l=gea::idioma::Idioma::desde(&gea::idioma::cargar_ajustes().idioma).unwrap_or_default();
+                            match r{Ok(i)=>mensaje(&b,"Componentes del tema",&i.texto(l)),Err(e)=>mensaje(&b,"No se pudo analizar",&e)}
+                        });
+                    });
+                    c.append(&diagnostico);
                     let aplicar = boton("Revisar y aplicar");
                     aplicar.add_css_class("suggested-action");
                     let entrada = e.clone();
@@ -592,7 +606,10 @@ pub fn explorar_ui() -> GBox {
         .placeholder_text("Buscar por nombre, tema…")
         .hexpand(true)
         .build();
-    let barrer = boton("Nueva barrida");
+    if std::env::args().any(|a|a=="--dolphin"){
+        if let Some(i)=explorador::CATEGORIAS.iter().position(|(id,_,_)|*id=="dolphin"){categoria.set_selected(i as u32+1);}
+    }
+    let barrer = boton("Buscar en plataformas");
     barrer.add_css_class("suggested-action");
     fila.append(&categoria);
     fila.append(&filtro);
@@ -665,12 +682,10 @@ pub fn explorar_ui() -> GBox {
                                 .licencia
                                 .as_ref()
                                 .is_some_and(|l| l != "NOASSERTION" && l != "OTHER"))
-                        && format!(
-                            "{} {}",
-                            f.candidato.nombre_completo, f.candidato.descripcion
-                        )
-                        .to_lowercase()
-                        .contains(&texto_filtro)
+                        && {
+                            let texto=format!("{} {}",f.candidato.nombre_completo,f.candidato.descripcion).to_lowercase();
+                            texto_filtro.split_whitespace().all(|palabra|texto.contains(palabra))
+                        }
                 })
                 .collect::<Vec<_>>();
             // Las descargas, votos y estrellas no son magnitudes comparables entre fuentes.
@@ -816,6 +831,7 @@ pub fn explorar_ui() -> GBox {
     });
     let escanear: Rc<dyn Fn()> = Rc::new({
         let b = barrer.clone();
+        let filtro = filtro.clone();
         let estado = estado.clone();
         let categoria = categoria.clone();
         let fuente = fuente.clone();
@@ -841,8 +857,9 @@ pub fn explorar_ui() -> GBox {
             let b = b.clone();
             let estado = estado.clone();
             let p = p.clone();
+            let consulta=filtro.text().trim().to_owned();
             fondo(
-                move || explorador::actualizar(id.as_deref(), origen),
+                move || if consulta.is_empty(){explorador::actualizar(id.as_deref(), origen)}else{explorador::buscar_texto(&consulta,id.as_deref(),origen)},
                 move |r| {
                     b.set_sensitive(true);
                     estado.set_label(&match r {
@@ -861,6 +878,7 @@ pub fn explorar_ui() -> GBox {
     });
     let scan = escanear.clone();
     barrer.connect_clicked(move |_| scan());
+    let scan=escanear.clone();filtro.connect_activate(move |_|scan());
     let primera = Cell::new(true);
     let r = recargar.clone();
     let scan = escanear.clone();

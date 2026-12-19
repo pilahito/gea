@@ -80,6 +80,7 @@ fn raiz_config_generica(repo: &Path) -> Result<PathBuf, String> {
 /// La raíz reconocida contiene un compositor o motor; la genérica solo lista
 /// candidatos que el usuario deberá incluir explícitamente, sin aplicar nada por defecto.
 pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
+    if crate::componentes::es_chezmoi(repo) {return Err("Repositorio Chezmoi: requiere materializar y revisar las plantillas antes de copiar. Gea no ejecuta sus scripts automáticamente.".into());}
     let plataformas = plataforma::detectar_plataformas(repo);
     let motores = motor::detectar_motores(repo);
     let principal = plataformas

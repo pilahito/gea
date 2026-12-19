@@ -24,6 +24,14 @@ pub const CATEGORIAS: &[(&str, &str, &str)] = &[
     ("x11", "Dotfiles · i3 y X11", "i3 linux dotfiles"),
     ("kde", "KDE Plasma", "kde plasma customization"),
     ("gnome", "GNOME", "gnome shell extension"),
+    ("dolphin", "Dolphin · KDE", "dolphin kde service menu"),
+    ("thunar", "Thunar · Gestor de archivos", "thunar custom actions"),
+    ("nautilus", "Nautilus · GNOME Files", "nautilus extension"),
+    ("nemo", "Nemo · Gestor de archivos", "nemo file manager actions"),
+    ("konsole", "Konsole · Temas", "konsole color scheme"),
+    ("kitty", "Kitty · Temas", "kitty terminal themes"),
+    ("ghostty", "Ghostty · Temas", "ghostty themes"),
+    ("noctalia", "Noctalia · Shell", "noctalia shell dotfiles"),
     ("shells", "Shells", "quickshell wayland shell"),
     ("widgets", "Widgets y paneles", "linux desktop widgets"),
     ("temas", "Temas GTK", "gtk theme"),
@@ -119,6 +127,14 @@ const ORDEN_BARRIDA: &[&str] = &[
     "extensiones",
     "efectos",
     "gestores",
+    "dolphin",
+    "thunar",
+    "nautilus",
+    "nemo",
+    "konsole",
+    "kitty",
+    "ghostty",
+    "noctalia",
     "navegadores",
     "conky",
     "plymouth",
@@ -190,6 +206,12 @@ pub fn actualizar(categoria: Option<&str>, fuente: Option<Fuente>) -> Result<Res
     guardar(&p, &e)?;
     Ok(r)
 }
+pub fn buscar_texto(q:&str,categoria:Option<&str>,fuente:Option<Fuente>)->Result<Resumen,String>{
+    let _g=ACTUALIZACION.try_lock().map_err(|_|"Ya hay una barrida en curso")?;
+    let p=ruta();let mut e=cargar(&p)?;
+    let r=e.barrer_texto(q,categoria,fuente,crate::descubrir::solicitar)?;
+    guardar(&p,&e)?;Ok(r)
+}
 pub fn importar_archivo(archivo: &Path) -> Result<usize, String> {
     let _g = ACTUALIZACION
         .try_lock()
@@ -255,6 +277,38 @@ impl Explorador {
             .into_iter()
             .map(|(c, cat)| self.incorporar(c, cat) as usize)
             .sum())
+    }
+    pub fn barrer_texto<F>(&mut self,q:&str,categoria:Option<&str>,fuente:Option<Fuente>,mut consultar:F)->Result<Resumen,String>
+    where F:FnMut(&proveedores::Peticion)->Result<String,String>{
+        let q=q.trim().to_lowercase();
+        if q.is_empty() || q.chars().count()>80 || q.chars().any(|c|!(c.is_alphanumeric()||matches!(c,' '|'-'|'_'|'.'))) {
+            return Err("Busca con letras, números, espacios o guiones (máximo 80 caracteres)".into())
+        }
+        let clave=categoria.or_else(||CATEGORIAS.iter().find(|(k,_,_)|*k==q).map(|(k,_,_)|*k)).unwrap_or("otros");
+        if !CATEGORIAS.iter().any(|(k,_,_)|*k==clave){return Err("Categoría desconocida".into())}
+        let mut r=Resumen::default();
+        if self.ultima_barrida!=0&&segundos().saturating_sub(self.ultima_barrida)<60{r.aviso=Some("Espera 60 segundos entre barridas.".into());return Ok(r)}
+        self.ultima_barrida=segundos();
+        let mut errores=vec![];
+        for f in FUENTES.iter().copied().filter(|f|*f!=Fuente::Lemmy && fuente.is_none_or(|x|x==*f)){
+            if self.pausa_fuentes.get(f.id()).is_some_and(|t|*t>segundos()){errores.push(format!("{}: pausa por límite",f.nombre()));continue;}
+            let key=format!("texto:{}:{:016x}",f.id(),crate::idioma::fnv1a(&q));
+            let pagina=self.paginas.get(&key).copied().unwrap_or(1);
+            let pet=f.peticion_texto(&q,pagina);
+            match consultar(&pet).and_then(|s|f.parsear(&s)){
+                Ok(v)=>{
+                    r.consultadas+=1;
+                    for c in v {
+                        let t=format!("{} {}",c.nombre_completo,c.descripcion).to_lowercase();
+                        if q.split_whitespace().all(|w|t.contains(w))&&proveedores::coincide_categoria(&c,clave){r.nuevos+=self.incorporar(c,vec![clave.into()])as usize;}
+                    }
+                    if self.paginas.len()<3000||self.paginas.contains_key(&key){self.paginas.insert(key,if pagina>=10||!f.paginada(){1}else{pagina+1});}
+                }
+                Err(e)=>{if e.contains("429")||e.contains("403"){self.pausa_fuentes.insert(f.id().into(),segundos()+15*60);}
+                    errores.push(format!("{}: {}",f.nombre(),e.chars().take(100).collect::<String>()));}
+            }
+        }
+        if !errores.is_empty(){r.aviso=Some(errores.join(" · "));}Ok(r)
     }
     pub fn barrer<F>(&mut self, categoria: Option<&str>, consultar: F) -> Resumen
     where
@@ -372,6 +426,16 @@ impl Explorador {
 mod tests {
     use super::*;
     const DATA: &str = r#"{"items":[{"full_name":"a/theme","html_url":"https://github.com/a/theme","description":"Tema","stargazers_count":4,"license":{"spdx_id":"MIT"}}]}"#;
+    #[test]
+    fn buscar_dolphin_consulta_palabra_y_filtra_emulador(){
+        let mut e=Explorador::default();
+        let r=e.barrer_texto("Dolphin",None,Some(Fuente::GitHub),|p|{
+            assert!(p.url.contains("q=dolphin"));
+            Ok(r#"{"items":[{"full_name":"a/dolphin","html_url":"https://github.com/a/dolphin","description":"KDE Dolphin service menu"},{"full_name":"x/dolphin","html_url":"https://github.com/x/dolphin","description":"Dolphin Wii emulator"}]}"#.into())
+        }).unwrap();
+        assert_eq!(r.nuevos,1);
+        assert!(e.fichas.values().all(|f| f.categorias.contains(&"dolphin".to_string())));
+    }
     #[test]
     fn barrida_deduplica_y_limita() {
         let mut e = Explorador::default();

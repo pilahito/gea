@@ -29,6 +29,7 @@ pub struct Motor {
 use Marcador::{Extension as Ext, Nombre as Nom};
 
 pub const MOTORES: &[Motor] = &[
+    Motor { nombre: "Noctalia", carpeta: "noctalia", marcadores: &[Nom("settings.toml"), Nom("settings.json"), Nom("dock.toml"), Nom("dock.toml.tmpl")], programas: &["noctalia"] },
     Motor { nombre: "Quickshell", carpeta: "quickshell", marcadores: &[Nom("shell.qml"), Ext("qml")], programas: &["quickshell", "qs"] },
     Motor { nombre: "pleamar", carpeta: "pleamar", marcadores: &[Ext("plm")], programas: &["pleamar"] },
     Motor { nombre: "EWW", carpeta: "eww", marcadores: &[Nom("eww.yuck"), Ext("yuck")], programas: &["eww"] },

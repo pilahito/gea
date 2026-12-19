@@ -76,7 +76,7 @@ impl Fuente {
         match self {
             Self::Lemmy=>clave=="inspiracion",
             Self::Gnome=>matches!(clave,"gnome"|"extensiones"|"widgets"|"docks"|"barras"|"temas"|"bloqueo"|"notificaciones"|"calendarios"|"productividad"|"accesibilidad"|"efectos"|"ia"|"mascotas"),
-            Self::Flathub=>matches!(clave,"mascotas"|"ia"|"fondos"|"animaciones"|"audio"|"terminal"|"lanzadores"|"gestores"|"productividad"|"accesibilidad"|"calendarios"|"otros"),
+            Self::Flathub=>matches!(clave,"mascotas"|"ia"|"fondos"|"animaciones"|"audio"|"terminal"|"lanzadores"|"gestores"|"dolphin"|"thunar"|"nautilus"|"nemo"|"konsole"|"kitty"|"ghostty"|"productividad"|"accesibilidad"|"calendarios"|"otros"),
             _=>clave!="inspiracion",
         }
     }
@@ -90,7 +90,11 @@ impl Fuente {
         }
     }
     pub fn peticion(self, consulta: &str, clave: &str, pagina: u32) -> Peticion {
-        let q = codificar(if self == Self::GitHub {consulta} else if matches!(self,Self::Gnome|Self::Kde|Self::Pling|Self::Flathub) {palabra_tienda(clave)} else {palabra(clave)});
+        let termino=if self == Self::GitHub {consulta} else if matches!(self,Self::Gnome|Self::Kde|Self::Pling|Self::Flathub) {palabra_tienda(clave)} else {palabra(clave)};
+        self.peticion_texto(termino,pagina)
+    }
+    pub fn peticion_texto(self,termino:&str,pagina:u32)->Peticion{
+        let q=codificar(termino);
         let mut json=None;
         let url=match self {
             Self::GitHub=>format!("https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page=24&page={pagina}"),
@@ -101,7 +105,7 @@ impl Fuente {
             Self::Kde=>format!("https://api.kde-look.org/ocs/v1/content/data?search={q}&pagesize=10&page={}&sortmode=new",pagina.saturating_sub(1)),
             Self::Pling=>format!("https://api.pling.com/ocs/v1/content/data?search={q}&pagesize=10&page={}&sortmode=new",pagina.saturating_sub(1)),
             Self::Flathub=>{
-                json=Some(serde_json::json!({"query":palabra_tienda(clave),"filters":[]}).to_string());
+                json=Some(serde_json::json!({"query":termino,"filters":[]}).to_string());
                 "https://flathub.org/api/v2/search".into()
             },
             Self::Lemmy=>"https://lemmy.world/api/v3/post/list?community_name=unixporn%40lemmy.ml&sort=New&limit=24".into(),
@@ -264,6 +268,8 @@ pub fn coincide_categoria(c: &Candidato, clave: &str) -> bool {
     let contiene = |palabras: &[&str]| palabras.iter().any(|p| texto.contains(p));
     let token = |palabras: &[&str]| palabras.iter().any(|p| tokens.contains(p));
     match clave {
+        "dolphin" => contiene(&["dolphin"]) && !contiene(&["gamecube","wii emulator","dolphin emulator","dolphin-emu"]) &&
+            contiene(&["kde","file manager","service menu","servicemenu","context menu","org.kde.dolphin","dolphin menu","dolphin service","gestor de archivos"]),
         "mascotas" => token(&["pet", "pets", "mascot", "mascota", "mascotas"])
             || contiene(&["shimeji", "bongocat", "bongo cat", "desktop companion", "desktop buddy", "live2d", "desktop character"]),
         "ia" => token(&["gpt", "llm", "ai", "ia"])

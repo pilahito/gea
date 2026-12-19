@@ -31,3 +31,5 @@ pub mod proveedores;
 pub mod paquetes;
 
 pub mod paleta;
+
+pub mod componentes;

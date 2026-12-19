@@ -8,13 +8,32 @@ Proyecto en desarrollo. La interfaz incluye una biblioteca persistente, explorac
 
 ### Explorar y guardar
 
-- Barridas de GitHub, GitLab, Codeberg, AUR, GNOME Extensions, KDE Store, Pling, Flathub y Lemmy en 39 categorías: dotfiles, escritorios, shells, GTK/Qt, iconos, cursores, docks, bloqueo, entrada, mascotas y personajes, asistentes y chats IA, extensiones, animaciones, audio, fuentes, productividad, arranque y más.
+- Barridas de GitHub, GitLab, Codeberg, AUR, GNOME Extensions, KDE Store, Pling, Flathub y Lemmy en 47 categorías: dotfiles, escritorios, shells, GTK/Qt, iconos, cursores, docks, bloqueo, entrada, mascotas y personajes, asistentes y chats IA, extensiones, animaciones, audio, fuentes, productividad, arranque y más.
 - Las fuentes tienen adaptadores de consulta independientes, rotación, paginación y deduplicación. La caché renovable conserva hasta 6.000 fichas; nunca elimina los favoritos de la biblioteca. Pausa entre barridas de 60 s y pausa por proveedor de 15 min ante límites HTTP 429/403. Un fallo de una fuente no impide consultar las demás.
 - GitHub, GitLab y Codeberg permiten guardar y descargar repositorios públicos. AUR y otros enlaces se guardan como publicaciones externas; no se ejecutan PKGBUILD ni instaladores de terceros.
 - Puedes guardar favoritos sin descargar, descargar posteriormente, ver las capturas incluidas en el repositorio y revisar plataforma, dependencias y licencia declarada. La licencia declarada no equivale a una revisión legal ni a una garantía de que sea software libre.
 - La vista Explorar intenta actualizar el catálogo cuando se abre y han pasado seis horas desde la última barrida. También admite barridas manuales y por categoría y fuente. Las peticiones se realizan fuera del hilo GTK, y los filtros reutilizan la caché en memoria.
 - GNOME Extensions, KDE Store y Pling muestran publicaciones; Lemmy aporta inspiración de comunidades públicas. Flathub permite revisar e instalar aplicaciones por usuario únicamente desde el remoto oficial ya configurado. Reddit sigue disponible como enlace, pendiente de un acceso autorizado a su API.
 - Las comunidades de cualquier plataforma pueden compartir un catálogo JSON declarativo v1, importable desde la interfaz o CLI. No se descargan ni ejecutan los contenidos declarados.
+
+- Búsqueda directa por texto desde «Buscar en plataformas» (no solo filtro de caché) y categorías específicas de Dolphin, Thunar, Nautilus, Nemo, Konsole, Kitty, Ghostty y Noctalia. Dolphin excluye coincidencias típicas del emulador. Barrida real de Dolphin: 44 candidatos (6 fuentes respondieron, Codeberg 429), sin verificación de instalación de los resultados.
+
+### Componentes de cada tema
+
+El analizador Rust sin IA está disponible en «Componentes», al importar un tema y en los elementos descargados de la biblioteca. Ofrece informes en español, inglés, portugués y francés; las pantallas anteriores conservan textos en español. Los textos originales de terceros no se envían a ningún traductor. Ejemplos:
+
+```sh
+gea-componentes /ruta/al/tema --lang es
+gea-componentes --session --json
+gea-barrer --buscar dolphin
+gea-mover 0xDIRECCION derecha
+```
+
+Distingue **presente en configuración**, indicio, desactivado, no detectado, conflicto y estado vivo. No detectado no equivale a ausente. Noctalia: detecta `dock.toml` y plantillas; Vitreus: consulta únicamente sus hechos nativos conocidos `cdk_on`, `dock_mid`, `iris_on`. Permite activar el dock nativo de Vitreus si está apagado, previa confirmación y copia de `dock-pins.json`; no se probó la inversión sobre la sesión activa. En el repositorio de ejemplo NicholasSebastian/dotfiles detecta Noctalia con dock declarado, sin confirmar controles y con código fuente Chezmoi: bloquea la copia directa de plantillas. No ejecuta Chezmoi ni scripts.
+
+Un proyecto puede publicar `.gea/componentes.json` (versión 1, campos booleanos opcionales `dock`, `botones`, `barra_tareas`); si contradice una configuración reconocida se informa del conflicto. Referencias: [Dock de Noctalia 5.7](https://docs.noctalia.dev/noctalia/v5.7.0/dock/), [atributos Chezmoi](https://www.chezmoi.io/reference/source-state-attributes/).
+
+La página «Ventanas» carga controles de clientes mediante IPC de Hyprland, incluyendo flechas de cambio de monitor. Se ha probado el movimiento real entre dos monitores. No añade barras dentro de clientes ajenos; los plugins de decoración dependen del compositor y su versión.
 
 ### Catálogo comunitario abierto
 
@@ -85,7 +104,7 @@ cargo test --lib
 ```
 
 Herramientas de consola:
-- `gea-barrer [categoría] [--fuente github|gitlab|codeberg|aur|gnome|kde|pling|flathub|lemmy]`: actualiza el catálogo sin instalar (por ejemplo `gea-barrer mascotas` o `gea-barrer ia --fuente github`).
+- `gea-barrer [categoría] [--fuente github|gitlab|codeberg|aur|gnome|kde-store|pling|flathub|lemmy]`: actualiza el catálogo sin instalar (por ejemplo `gea-barrer mascotas` o `gea-barrer ia --fuente github`).
 - `gea-barrer --importar-catalogo /ruta/catalogo.json`: incorpora metadatos de un catálogo comunitario.
 - `gea-revisar-flatpak <url de Flathub>`: revisión de identificador, remoto de usuario y permisos sin instalar.
 - `gea-importar <url>`: añade y descarga un repositorio público de GitHub, GitLab o Codeberg.

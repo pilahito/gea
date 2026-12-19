@@ -2,6 +2,7 @@
 //! catálogo de modelos. `--smoke` construye la ventana sin mostrarla (comprobación rápida).
 
 mod ui_apariencia;
+mod ui_componentes;
 mod ui_tienda;
 
 use gea::biblioteca;
@@ -190,9 +191,9 @@ fn pagina_importar() -> GBox {
 /// El gestor no dibuja decoraciones sobre clientes Wayland ajenos. Opera sobre la ventana elegida.
 fn pagina_ventanas() -> GBox {
     let p = pagina("Ventanas");
-    p.append(&etiqueta("Gestiona las ventanas abiertas y recupera las minimizadas. Adaptador de Hyprland 0.57 (Lua)."));
+    p.append(&etiqueta("Carga controles para las ventanas abiertas, incluidas las que no traen sus propios botones. No se dibujan encima de otras aplicaciones."));
     let estado = etiqueta("");
-    let actualizar = Button::with_label("Actualizar ventanas");
+    let actualizar = Button::with_label("Cargar / actualizar controles");
     let lb = lista();
     let refrescar: Rc<dyn Fn()> = Rc::new({
         let lb = lb.clone();
@@ -228,6 +229,17 @@ fn pagina_ventanas() -> GBox {
                         } else {
                             vec![("−", Minimizar), ("□", Maximizar), ("✕", Cerrar)]
                         };
+                        if !v.minimizada() {
+                            for (simbolo,derecha) in [("←",false),("→",true)]{
+                                let b=Button::with_label(simbolo);
+                                b.set_tooltip_text(Some(if derecha{"Mover al monitor derecho"}else{"Mover al monitor izquierdo"}));
+                                let (dir,estado)=(v.address.clone(),estado.clone());
+                                b.connect_clicked(move |_| match gea::ventanas::mover_monitor(&dir,derecha){
+                                    Ok(())=>estado.set_label("Ventana enviada al monitor seleccionado."),
+                                    Err(e)=>estado.set_label(&e),
+                                });caja.append(&b);
+                            }
+                        }
                         for (nombre, accion) in acciones {
                             let boton = Button::with_label(nombre);
                             boton.set_tooltip_text(Some(match accion {
@@ -257,6 +269,7 @@ fn pagina_ventanas() -> GBox {
     p.append(&actualizar);
     p.append(&estado);
     p.append(&con_scroll(&lb));
+    let r=refrescar.clone(); p.connect_map(move |_|{if gea::ventanas::disponible(){r();}});
     estado.set_label(if gea::ventanas::disponible() {
         "Pulsa Actualizar para ver las ventanas."
     } else {
@@ -286,6 +299,9 @@ fn construir(app: &Application) -> ApplicationWindow {
     stack.add_titled(&pagina_opciones(), Some("opciones"), "Configuración");
 
     stack.add_titled(&apariencia, Some("apariencia"), "Apariencia");
+    stack.add_titled(&ui_componentes::crear(), Some("componentes"), "Componentes");
+    if std::env::args().any(|a| a == "--componentes") {stack.set_visible_child_name("componentes");}
+    if std::env::args().any(|a| a == "--ventanas") {stack.set_visible_child_name("ventanas");}
     if std::env::args().any(|a| a == "--explorar") {stack.set_visible_child_name("descubrir");}
     if std::env::args().any(|a| a == "--apariencia") {stack.set_visible_child_name("apariencia");}
     let barra = GBox::new(Orientation::Vertical, 0);

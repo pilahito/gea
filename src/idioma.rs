@@ -138,3 +138,22 @@ mod pruebas {
         assert_eq!(cat.t("otra"), "otra");
     }
 }
+
+/// Idiomas incluidos localmente en el diagnóstico; sin servicios de traducción.
+#[derive(Clone,Copy,Debug,PartialEq,Eq,Default)]
+pub enum Idioma { #[default] Es, En, Pt, Fr }
+impl Idioma {
+    pub const TODOS:[Self;4]=[Self::Es,Self::En,Self::Pt,Self::Fr];
+    pub fn codigo(self)->&'static str{match self{Self::Es=>"es",Self::En=>"en",Self::Pt=>"pt",Self::Fr=>"fr"}}
+    pub fn desde(c:&str)->Option<Self>{match c{"es"=>Some(Self::Es),"en"=>Some(Self::En),"pt"=>Some(Self::Pt),"fr"=>Some(Self::Fr),_=>None}}
+    pub fn elegir<'a>(self,es:&'a str,en:&'a str,pt:&'a str,fr:&'a str)->&'a str{match self{Self::Es=>es,Self::En=>en,Self::Pt=>pt,Self::Fr=>fr}}
+}
+pub fn ruta_ajustes()->std::path::PathBuf{crate::biblioteca::ruta_datos().with_file_name("idioma.json")}
+pub fn cargar_ajustes()->Ajustes{
+    std::fs::read(ruta_ajustes()).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default()
+}
+pub fn guardar_idioma(i:Idioma)->Result<(),String>{
+    let mut a=cargar_ajustes();
+    a.idioma=i.codigo().into();
+    crate::biblioteca::guardar_json(&ruta_ajustes(),&a)
+}
