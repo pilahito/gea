@@ -103,3 +103,40 @@ En `~/.local/share/gea/`:
 ## Licencia
 
 Pendiente de elegir.
+
+## Primera fase: Gea multi-escritorio y control de ventanas
+
+- **Importar dotfiles**: una URL de GitHub se descarga en la biblioteca con estado no verificado; una ruta local se inspecciona directamente. Una lista de plataformas, motores y destinos previstos permite decidir qué instalar. No se ejecutan instaladores y no se cambia la configuración en esta pantalla. Los formatos desconocidos se presentan en un inventario sin prometer compatibilidad. La instalación existente por CLI sigue siendo independiente.
+- **Ventanas**: en Hyprland 0.57 con configuración Lua, se enumeran las ventanas por IPC. Los botones actúan sobre la ventana seleccionada por dirección; minimizar la mantiene abierta en `special:gea-minimizadas`. Restaurar la devuelve al workspace normal activo; no es minimización nativa ni guarda el workspace anterior. El control de otras sesiones queda sin activar hasta implementar y verificar el adaptador correspondiente.
+- **Barra propia de Gea**: los controles −, □, ✕ son widgets del contenido GTK4. En Hyprland se usan los dispatchers Lua para minimizar y maximizar Gea; en otros escritorios se solicitan las operaciones GTK4, que dependen del compositor. No se inyectan decoraciones en otras aplicaciones.
+
+### Integración opcional con Hyprland 0.57
+
+Sin modificar el escritorio automáticamente. En `~/.config/hypr/hyprland.lua` se puede agregar esta regla (guardar una copia previa):
+
+```lua
+hl.window_rule({
+    name = "gea-floating",
+    match = { class = [[^io\.pilahito\.Gea$]] },
+    float = true,
+    center = true,
+})
+```
+
+Para recuperar la ventana de Gea minimizada, el usuario puede reservar una combinación que no tenga asignada:
+
+```lua
+hl.bind("SUPER + ALT + G", hl.dsp.workspace.toggle_special("gea-minimizadas"))
+```
+
+También puede ejecutarse desde una terminal:
+
+```sh
+hyprctl dispatch 'hl.dsp.workspace.toggle_special("gea-minimizadas")'
+```
+
+Vitreus debe conservar su dock existente. Gea no crea una segunda barra en esta fase. El listado de ventanas de Gea no está aún integrado en el dock de Vitreus; se necesita un adaptador específico para restaurar ventanas al pulsar sus iconos.
+
+Referencias: https://wiki.hypr.land/0.57.0/configuring/core/rules/window-rules/ y https://wiki.hypr.land/0.57.0/configuring/core/dispatchers/.
+
+El lanzador `data/io.pilahito.Gea.desktop` permite localizar Gea desde el buscador de aplicaciones y fijarlo al dock nativo. Una vez instalada una compilación de esta rama (no antes), puedes instalar el lanzador en `$HOME/.local/share/applications/`. En Vitreus, fija Gea desde el lanzador con clic derecho. Un nuevo lanzamiento de Gea recupera su propia ventana del workspace especial si estaba allí; no crea otra ventana. No cambia el comportamiento de los iconos de otras aplicaciones.

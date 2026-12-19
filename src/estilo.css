@@ -131,3 +131,8 @@ stacksidebar {
 label.dim-label {
   color: @gea_texto_secundario;
 }
+
+/* Controles propios dentro del contenido, no en la decoración GTK. */
+.gea-titlebar { padding: 8px 12px; background: @gea_superficie; border-bottom: 1px solid @gea_borde; }
+button.gea-window-control { min-width: 32px; min-height: 32px; padding: 0 4px; border-radius: 6px; }
+button.gea-window-control.gea-close:hover { background: @gea_error; color: @gea_fondo; }

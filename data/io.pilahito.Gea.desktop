@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Gea
+Comment=Gestor de dotfiles y escritorios Linux
+Exec=gea
+Icon=preferences-desktop
+Terminal=false
+Categories=Settings;DesktopSettings;
+StartupWMClass=io.pilahito.Gea

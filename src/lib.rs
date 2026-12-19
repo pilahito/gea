@@ -18,3 +18,6 @@ pub mod plataforma;
 pub mod rotar;
 pub mod tema;
 pub mod vista;
+
+pub mod ventanas;
+pub mod inspeccion;
