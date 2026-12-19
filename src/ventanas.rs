@@ -6,7 +6,8 @@ pub const ESPACIO_MINIMIZADAS: &str = "special:gea-minimizadas";
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct Espacio {
-    pub id: i64,
+    // Los workspaces especiales de Hyprland 0.57.2 no incluyen id.
+    pub id: Option<i64>,
     pub name: String,
 }
 #[derive(Clone, Debug, Deserialize)]
@@ -16,6 +17,8 @@ pub struct Ventana {
     pub title: String,
     pub pid: u32,
     pub workspace: Espacio,
+    #[serde(default)]
+    pub fullscreen: i64,
 }
 impl Ventana {
     pub fn minimizada(&self) -> bool {
@@ -82,7 +85,7 @@ pub fn ejecutar(direccion: &str, accion: Accion) -> Result<(), String> {
         return Err("La ventana ya no existe".into());
     }
     let destino = if matches!(accion, Accion::Restaurar) {
-        Some(consulta::<Espacio>("activeworkspace")?.id)
+        consulta::<Espacio>("activeworkspace")?.id
     } else {
         None
     };
@@ -101,12 +104,14 @@ pub fn ejecutar(direccion: &str, accion: Accion) -> Result<(), String> {
     }
     Ok(())
 }
-pub fn accion_gea(accion: Accion) -> Result<(), String> {
-    let v = listar()?
+pub fn estado_gea() -> Result<Ventana, String> {
+    listar()?
         .into_iter()
         .find(|v| v.pid == std::process::id() && v.class == "io.pilahito.Gea")
-        .ok_or("No se encontró la ventana de Gea")?;
-    ejecutar(&v.address, accion)
+        .ok_or_else(|| "No se encontró la ventana de Gea".into())
+}
+pub fn accion_gea(accion: Accion) -> Result<(), String> {
+    ejecutar(&estado_gea()?.address, accion)
 }
 
 /// Al volver a lanzar Gea desde un icono fijado, recupera su instancia si estaba oculta.
@@ -123,6 +128,14 @@ pub fn restaurar_gea_si_oculta() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn acepta_workspace_especial_sin_id_de_hyprland_0572() {
+        let v: Vec<Ventana> = serde_json::from_str(r#"[{"address":"0xA","class":"io.pilahito.Gea","title":"Gea","pid":11,"workspace":{"address":"special:gea-minimizadas","type":"special","name":"special:gea-minimizadas"},"fullscreen":0},{"address":"0xB","class":"io.pilahito.Gea","title":"Gea","pid":12,"workspace":{"address":"1","id":1,"type":"normal","name":"1"},"fullscreen":1}]"#).unwrap();
+        assert!(v[0].minimizada());
+        assert_eq!(v[0].workspace.id,None);
+        assert_eq!(v[1].workspace.id,Some(1));
+        assert_eq!(v[1].fullscreen,1);
+    }
     #[test]
     fn no_inyecta_lua() {
         assert!(expresion("0x12\"),hl.dsp.exit()", Accion::Cerrar, None).is_err());

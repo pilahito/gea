@@ -59,9 +59,9 @@ pub fn crear()->(CssProvider,GBox){
     mostrar();p.append(&tarjeta);
     let import=GBox::new(Orientation::Vertical,10);import.add_css_class("gea-card");
     let t=etiqueta("Generar desde un fondo o dotfile");t.add_css_class("gea-card-title");import.append(&t);
-    let fila=GBox::new(Orientation::Horizontal,6);let campo=Entry::builder().placeholder_text("Imagen PNG/JPEG/WebP, palette.plm o #RRGGBB").hexpand(true).build();
+    let fila=GBox::new(Orientation::Horizontal,6);let campo=Entry::builder().placeholder_text("Imagen, palette.plm o #RRGGBB").hexpand(true).width_chars(12).build();
     let elegir=Button::with_label("Elegir archivo");let generar=Button::with_label("Generar");generar.add_css_class("suggested-action");
-    fila.append(&campo);fila.append(&elegir);fila.append(&generar);import.append(&fila);
+    import.append(&campo);fila.append(&elegir);fila.append(&generar);import.append(&fila);
     import.append(&etiqueta("Para un dotfile, elige su paleta de Vitreus o una imagen de su fondo. No se ejecutan los archivos de configuración."));
     p.append(&import);
     let c=campo.clone();elegir.connect_clicked(move|b|elegir_archivo(b,&c));
@@ -92,7 +92,7 @@ pub fn crear()->(CssProvider,GBox){
     });
     let dock=GBox::new(Orientation::Vertical,10);dock.add_css_class("gea-card");
     let t=etiqueta("Dock de Vitreus");t.add_css_class("gea-card-title");dock.append(&t);
-    dock.append(&etiqueta("Con Iris activo, el dock de Vitreus ya se recolorea desde el fondo. El modo Automático o Seguir Vitreus hace que Gea use esa misma paleta. Para compartir una paleta personalizada, expórtala y elígela en Ajustes → Tema → Yours de Vitreus."));
+    dock.append(&etiqueta("Con Iris activo y un fondo reconocido por Vitreus, el dock sigue los colores de la imagen. El modo Automático o Seguir Vitreus hace que Gea use esa misma paleta. Para compartir una paleta personalizada, expórtala y elígela en Ajustes → Tema → Yours de Vitreus."));
     let exportar=Button::with_label("Exportar paleta para Vitreus");dock.append(&exportar);
     let a=actual.clone();let st=estado.clone();
     exportar.connect_clicked(move|b|{

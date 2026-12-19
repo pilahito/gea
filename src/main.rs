@@ -269,6 +269,8 @@ fn construir(app: &Application) -> ApplicationWindow {
     let (_proveedor, apariencia) = ui_apariencia::crear();
     let stack = Stack::new();
     stack.set_hexpand(true);
+    stack.set_hhomogeneous(false);
+    stack.set_vhomogeneous(false);
     stack.set_transition_type(gtk4::StackTransitionType::Crossfade);
     stack.set_transition_duration(160);
     stack.add_titled(
@@ -301,19 +303,36 @@ fn construir(app: &Application) -> ApplicationWindow {
     barra.append(&sistema);
 
     let raiz = GBox::new(Orientation::Horizontal, 0);
-    raiz.append(&barra);
-    raiz.append(&stack);
+    // En mosaico el compositor puede asignar menos espacio del mínimo del contenido.
+    // El desplazamiento pertenece al cuerpo, nunca a la barra de controles.
+    let nav_scroll = ScrolledWindow::builder().hscrollbar_policy(gtk4::PolicyType::Never)
+        .vscrollbar_policy(gtk4::PolicyType::Automatic).child(&barra).build();
+    let cuerpo = ScrolledWindow::builder().hscrollbar_policy(gtk4::PolicyType::Automatic)
+        .vscrollbar_policy(gtk4::PolicyType::Automatic).hexpand(true).vexpand(true)
+        .propagate_natural_width(false).propagate_natural_height(false).child(&stack).build();
+    raiz.append(&nav_scroll);
+    raiz.append(&cuerpo);
 
     let contenedor = GBox::new(Orientation::Vertical, 0);
     let cabecera = GBox::new(Orientation::Horizontal, 6);
     cabecera.add_css_class("gea-titlebar");
+    let menu_toggle = Button::with_label("☰");
+    menu_toggle.add_css_class("gea-window-control");
+    menu_toggle.set_tooltip_text(Some("Mostrar / ocultar navegación"));
+    let nav = nav_scroll.clone();
+    menu_toggle.connect_clicked(move |_| nav.set_visible(!nav.is_visible()));
+    cabecera.append(&menu_toggle);
     let titulo = etiqueta("Gea");
+    titulo.set_wrap(false);
+    titulo.set_ellipsize(gtk4::pango::EllipsizeMode::End);
     titulo.add_css_class("title-2");
     titulo.set_hexpand(true);
     cabecera.append(&titulo);
     let aviso = etiqueta("");
     aviso.add_css_class("dim-label");
-    cabecera.append(&aviso);
+    aviso.set_visible(false);
+    aviso.set_margin_start(12);
+    aviso.set_margin_end(12);
     let minimizar = Button::with_label("−");
     let maximizar = Button::with_label("□");
     let cerrar = Button::with_label("✕");
@@ -330,6 +349,7 @@ fn construir(app: &Application) -> ApplicationWindow {
     contenedor.append(&cabecera);
     raiz.set_vexpand(true);
     contenedor.append(&raiz);
+    contenedor.append(&aviso);
     let ventana: ApplicationWindow = ApplicationWindow::builder()
         .application(app)
         .title("Gea")
@@ -338,17 +358,49 @@ fn construir(app: &Application) -> ApplicationWindow {
         .default_height(740)
         .child(&contenedor)
         .build();
+    // Eventos de tamaño reales de GDK, sin sondeo ni dependencias de Hyprland.
+    // En ventanas angostas ocultamos el menú; ☰ permite abrirlo manualmente.
+    let nav = nav_scroll.downgrade();
+    ventana.connect_realize(move |w| {
+        if let Some(surface)=w.surface() {
+            let nav=nav.clone();
+            let compacto=std::cell::Cell::new(None);
+            surface.connect_layout(move|_,ancho,_|{
+                let estrecho=ancho<760;
+                if compacto.replace(Some(estrecho))!=Some(estrecho) {
+                    if let Some(nav)=nav.upgrade(){nav.set_visible(!estrecho);}
+                }
+            });
+        }
+    });
     let icono=maximizar.downgrade();
-    ventana.connect_maximized_notify(move|w|{if let Some(b)=icono.upgrade(){
-        b.set_label(if w.is_maximized(){"❐"}else{"□"});
-        b.set_tooltip_text(Some(if w.is_maximized(){"Restaurar"}else{"Maximizar"}));
-    }});
+    let actualizar_max: Rc<dyn Fn(&ApplicationWindow)> = Rc::new(move |w| {
+        if let Some(b)=icono.upgrade() {
+            // GTK puede notificar maximizado aunque Hyprland simplemente esté en mosaico.
+            let maximizada = if gea::ventanas::disponible() {
+                gea::ventanas::estado_gea().map(|v| v.fullscreen != 0).unwrap_or(false)
+            } else { w.is_maximized() };
+            b.set_label(if maximizada {"❐"} else {"□"});
+            b.set_tooltip_text(Some(if maximizada {"Restaurar"} else {"Maximizar"}));
+        }
+    });
+    let actual=actualizar_max.clone();
+    ventana.connect_maximized_notify(move|w|actual(w));
+    let actual=actualizar_max.clone();
+    ventana.connect_is_active_notify(move|w|actual(w));
+    let actual=actualizar_max.clone();
+    let w=ventana.downgrade();
+    glib::timeout_add_local_once(std::time::Duration::from_millis(450),move||{
+        if let Some(w)=w.upgrade(){actual(&w);}
+    });
     let w = ventana.downgrade();
+    let aviso_min = aviso.clone();
     minimizar.connect_clicked(move |_| {
         if let Some(w) = w.upgrade() {
             if gea::ventanas::disponible() {
                 if let Err(e) = gea::ventanas::accion_gea(gea::ventanas::Accion::Minimizar) {
-                    aviso.set_label(&format!("No se pudo minimizar: {e}"));
+                    aviso_min.set_label(&format!("No se pudo minimizar: {e}"));
+                    aviso_min.set_visible(true);
                 }
             } else {
                 w.minimize();
@@ -356,12 +408,17 @@ fn construir(app: &Application) -> ApplicationWindow {
         }
     });
     let w = ventana.downgrade();
+    let actual=actualizar_max.clone();
     maximizar.connect_clicked(move |_| {
         if let Some(w) = w.upgrade() {
             if gea::ventanas::disponible() {
                 if let Err(e) = gea::ventanas::accion_gea(gea::ventanas::Accion::Maximizar) {
-                    eprintln!("{e}");
+                    aviso.set_label(&format!("No se pudo maximizar: {e}"));
+                    aviso.set_visible(true);
                 }
+                let w=w.downgrade();
+                let actual=actual.clone();
+                glib::timeout_add_local_once(std::time::Duration::from_millis(250),move||{if let Some(w)=w.upgrade(){actual(&w);}});
             } else if w.is_maximized() {
                 w.unmaximize()
             } else {

@@ -150,7 +150,7 @@ Pendiente de elegir.
 
 - **Importar dotfiles**: una URL de repositorio público compatible se descarga en la biblioteca con estado no verificado; una ruta local se inspecciona directamente. Una lista de plataformas, motores y destinos previstos permite decidir qué instalar. No se ejecutan instaladores y no se cambia la configuración en esta pantalla. Los formatos desconocidos se presentan en un inventario sin prometer compatibilidad. La instalación existente por CLI sigue siendo independiente.
 - **Ventanas**: en Hyprland 0.57 con configuración Lua, se enumeran las ventanas por IPC. Los botones actúan sobre la ventana seleccionada por dirección; minimizar la mantiene abierta en `special:gea-minimizadas`. Restaurar la devuelve al workspace normal activo; no es minimización nativa ni guarda el workspace anterior. El control de otras sesiones queda sin activar hasta implementar y verificar el adaptador correspondiente.
-- **Barra propia de Gea**: los controles −, □, ✕ son widgets del contenido GTK4. En Hyprland se usan los dispatchers Lua para minimizar y maximizar Gea; en otros escritorios se solicitan las operaciones GTK4, que dependen del compositor. No se inyectan decoraciones en otras aplicaciones.
+- **Barra propia de Gea**: los controles −, □, ✕ son widgets del contenido GTK4. La cabecera queda fuera del área desplazable y la navegación se recoge automáticamente por debajo de 760 px de ancho; ☰ permite mostrarla u ocultarla. En Hyprland se usan los dispatchers Lua para minimizar y maximizar Gea; en otros escritorios se solicitan las operaciones GTK4, que dependen del compositor. No se inyectan decoraciones en otras aplicaciones.
 
 ### Integración opcional con Hyprland 0.57
 
@@ -181,6 +181,12 @@ Vitreus debe conservar su dock existente. Gea no crea una segunda barra en esta 
 
 Referencias: https://wiki.hypr.land/0.57.0/configuring/core/rules/window-rules/ y https://wiki.hypr.land/0.57.0/configuring/core/dispatchers/.
 
-El lanzador `data/io.pilahito.Gea.desktop` permite localizar Gea desde el buscador de aplicaciones y fijarlo al dock nativo. Una vez instalada una compilación de esta rama (no antes), puedes instalar el lanzador en `$HOME/.local/share/applications/`. En Vitreus, fija Gea desde el lanzador con clic derecho. Un nuevo lanzamiento de Gea recupera su propia ventana del workspace especial si estaba allí; no crea otra ventana. No cambia el comportamiento de los iconos de otras aplicaciones.
+El lanzador `data/io.pilahito.Gea.desktop` permite localizar Gea desde el buscador de aplicaciones y fijarlo al dock nativo. Una vez instalada una compilación de esta rama (no antes), puedes instalar el lanzador en `$HOME/.local/share/applications/`. En Vitreus, fija Gea desde el lanzador con clic derecho. Un nuevo lanzamiento de Gea recupera su propia ventana del workspace especial si estaba allí; no crea otra ventana. No cambia el comportamiento de los iconos de otras aplicaciones. En Vitreus dev, el dock actual muestra accesos fijados, no un listado integrado de ventanas. El relanzamiento único de Gea se ha probado mediante un bus D-Bus de laboratorio (no un clic directo en el dock).
+
+### Validación en CachyOS / Hyprland 0.57.2
+
+- Prueba visible en mosaico a 459 × 489 px: los tres controles caben; maximizar (estado IPC 1), restaurar (estado 0), minimizar a `special:gea-minimizadas`, recuperar y cerrar funcionan. Se admite que un workspace especial no tiene `id`.
+- Volver a lanzar Gea recupera el mismo PID y dirección de ventana, sin crear otra instancia (bus D-Bus aislado; avisos de portales de ese entorno).
+- Al sustituir una **copia de laboratorio** de la paleta Vitreus por una azul, Gea repinta en vivo la cabecera, los botones y el contenido. No se modificó el fondo real ni se verificó la regeneración de Iris sin su daemon de fondos.
 
 Cuando un repositorio no incluye un compositor o motor conocido pero sí una única raíz `.config`, Gea lista las carpetas como no verificadas y solo las permite con `gea-instalar <id> --carpetas nombre` (simulación por defecto). Si hay varias raíces o ninguna, no elige automáticamente. Nunca añade los gestores de inicio de sesión a este plan y evita seguir enlaces simbólicos al recorrer las carpetas.
