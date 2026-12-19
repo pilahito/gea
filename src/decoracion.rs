@@ -5,8 +5,10 @@
 //! nada. Cada pieza se puede desactivar en Configuración (`Ajustes`).
 //!
 //! Alcance honesto:
-//! - Los botones solo se generan para Hyprland con configuración en Lua (la API se comprobó con
-//!   la documentación de Hyprland 0.57). Con `hyprland.conf` clásico no se toca nada.
+//! - Los botones solo se generan para Hyprland, con `hyprland.lua` (API de Lua) o con
+//!   `hyprland.conf` clásico (sintaxis de hyprbars comprobada en su README). Sway, i3 y Niri no
+//!   llevan plugin de botones: ahí no se crea nada. El dock (`gea-dock`) funciona en cualquier
+//!   compositor con layer-shell.
 //! - Necesitan el plugin hyprbars. Gea no lo instala (no usa sudo): solo avisa del comando.
 //! - La detección de «ya lo trae» y la extracción de paleta son heurísticas sobre el texto del
 //!   repositorio; no están probadas con dotfiles reales.
@@ -18,6 +20,8 @@ use std::path::{Path, PathBuf};
 
 pub const MARCA_INICIO: &str = "-- >>> gea-decoracion (la añade Gea; se quita desde Configuración)";
 pub const MARCA_FIN: &str = "-- <<< gea-decoracion";
+pub const MARCA_INICIO_CONF: &str = "# >>> gea-decoracion (la añade Gea; se quita desde Configuración)";
+pub const MARCA_FIN_CONF: &str = "# <<< gea-decoracion";
 
 const MAX_ARCHIVOS: usize = 600;
 const MAX_BYTES: u64 = 256 * 1024;
@@ -345,6 +349,34 @@ pub fn lua_botones(p: &Paleta) -> String {
     s
 }
 
+/// Mismos botones para `hyprland.conf` (hyprlang). No se puede proteger con un `if`: si el
+/// plugin hyprbars no está cargado, Hyprland mostrará un error de configuración.
+pub fn conf_botones(p: &Paleta) -> String {
+    let mut s = String::from(
+        "# Generado por Gea con los colores del dotfiles. No lo edites: se vuelve a crear.\n\
+         # Necesita el plugin hyprbars; sin él, Hyprland avisará de opciones desconocidas.\n",
+    );
+    s.push_str(&format!(
+        "plugin {{\n    hyprbars {{\n        bar_height = 24\n        bar_color = {}\n        bar_title_enabled = false\n        bar_buttons_alignment = right\n        bar_button_padding = 6\n        col.text = {}\n",
+        rgb(&p.fondo),
+        rgb(&p.texto)
+    ));
+    // Los botones se listan de derecha a izquierda: cerrar, maximizar, minimizar.
+    // Campos: fondo, tamaño, icono, acción, color del icono.
+    let b = |icono: &str, fg: &str, accion: &str| {
+        format!("        hyprbars-button = {}, 18, {icono}, {accion}, {fg}\n", rgb(&p.panel))
+    };
+    s.push_str(&b("✕", "rgb(e06c75)", "hyprctl dispatch killactive"));
+    s.push_str(&b("□", &rgb(&p.acento), "hyprctl dispatch fullscreen 1"));
+    s.push_str(&b("−", &rgb(&p.acento), "hyprctl dispatch movetoworkspacesilent special:minimized"));
+    s.push_str("    }\n}\n\n");
+    s.push_str(&format!(
+        "# Apps que ya traen su barra. OJO: el valor de hyprbars:no_bar no está confirmado en la documentación.\nwindowrule {{\n    name = gea-sin-barra\n    match:class = ^({})$\n    hyprbars:no_bar = true\n}}\n",
+        SIN_BARRA.join("|")
+    ));
+    s
+}
+
 pub fn css_dock(p: &Paleta) -> String {
     format!(
         ".gea-dock {{ background: {}; border: 1px solid {}; border-radius: 14px; padding: 6px; }}\n\
@@ -357,18 +389,41 @@ pub fn css_dock(p: &Paleta) -> String {
 // ---------- bloque en hyprland.lua (puro, con pruebas) ----------
 
 pub fn quitar_bloque(texto: &str) -> String {
-    let (Some(i), Some(f)) = (texto.find(MARCA_INICIO), texto.find(MARCA_FIN)) else {
+    quitar_entre(texto, MARCA_INICIO, MARCA_FIN)
+}
+
+fn quitar_entre(texto: &str, inicio: &str, fin_marca: &str) -> String {
+    let (Some(i), Some(f)) = (texto.find(inicio), texto.find(fin_marca)) else {
         return texto.to_string();
     };
     if f < i {
         return texto.to_string();
     }
-    let fin = f + MARCA_FIN.len();
+    let fin = f + fin_marca.len();
     let fin = if texto[fin..].starts_with('\n') { fin + 1 } else { fin };
     let mut s = texto[..i].trim_end_matches('\n').to_string();
     s.push('\n');
     s.push_str(&texto[fin..]);
     s
+}
+
+/// Igual que `quitar_bloque` y `poner_bloque`, para `hyprland.conf` (comentarios con `#`,
+/// y `source` en vez de `dofile`).
+pub fn quitar_bloque_conf(texto: &str) -> String {
+    quitar_entre(texto, MARCA_INICIO_CONF, MARCA_FIN_CONF)
+}
+
+pub fn poner_bloque_conf(texto: &str, conf_generado: &Path) -> Result<String, String> {
+    let ruta = conf_generado.to_string_lossy();
+    if ruta.contains('\n') {
+        return Err("la ruta contiene un salto de línea".into());
+    }
+    let mut s = quitar_bloque_conf(texto);
+    if !s.ends_with('\n') {
+        s.push('\n');
+    }
+    s.push_str(&format!("\n{MARCA_INICIO_CONF}\nsource = {ruta}\n{MARCA_FIN_CONF}\n"));
+    Ok(s)
 }
 
 /// Añade (o reemplaza) el bloque que carga el archivo generado. Idempotente.
@@ -388,26 +443,41 @@ pub fn poner_bloque(texto: &str, lua_generado: &Path) -> Result<String, String> 
 // ---------- aplicar / quitar ----------
 
 /// Escribe los archivos de lo que haya que crear. `datos` es la carpeta de datos de Gea y
-/// `hyprland_lua` el archivo ya instalado. Devuelve avisos para mostrar al usuario.
-pub fn aplicar(dec: &Decoracion, datos: &Path, hyprland_lua: &Path) -> Result<Vec<String>, String> {
+/// `hypr` la carpeta `hypr` ya instalada (con `hyprland.lua` o `hyprland.conf`). Devuelve avisos.
+pub fn aplicar(dec: &Decoracion, datos: &Path, hypr: &Path) -> Result<Vec<String>, String> {
     let dir = datos.join("decoracion");
     let mut avisos = Vec::new();
     if !dec.paleta_del_dotfiles {
         avisos.push("No se pudo leer la paleta del dotfiles: se usa la azul de Gea.".to_string());
     }
     if dec.botones == Accion::Crear {
-        if !hyprland_lua.is_file() {
-            avisos.push("Botones omitidos: el dotfiles no trae hyprland.lua (solo se admite Hyprland con Lua).".into());
-        } else {
+        let lua = hypr.join("hyprland.lua");
+        let conf = hypr.join("hyprland.conf");
+        if lua.is_file() {
             fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-            let lua = dir.join("hyprbars.lua");
-            fs::write(&lua, lua_botones(&dec.paleta)).map_err(|e| e.to_string())?;
-            let actual = fs::read_to_string(hyprland_lua).map_err(|e| e.to_string())?;
-            fs::write(hyprland_lua, poner_bloque(&actual, &lua)?).map_err(|e| e.to_string())?;
+            let gen = dir.join("hyprbars.lua");
+            fs::write(&gen, lua_botones(&dec.paleta)).map_err(|e| e.to_string())?;
+            let actual = fs::read_to_string(&lua).map_err(|e| e.to_string())?;
+            fs::write(&lua, poner_bloque(&actual, &gen)?).map_err(|e| e.to_string())?;
             avisos.push(
-                "Botones listos. Necesitan el plugin hyprbars; si no lo tienes, instálalo tú \
-                 con hyprpm (Gea no usa sudo)."
+                "Botones listos (Lua). Necesitan el plugin hyprbars; si no lo tienes, instálalo \
+                 tú con hyprpm (Gea no usa sudo)."
                     .into(),
+            );
+        } else if conf.is_file() {
+            fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let gen = dir.join("hyprbars.conf");
+            fs::write(&gen, conf_botones(&dec.paleta)).map_err(|e| e.to_string())?;
+            let actual = fs::read_to_string(&conf).map_err(|e| e.to_string())?;
+            fs::write(&conf, poner_bloque_conf(&actual, &gen)?).map_err(|e| e.to_string())?;
+            avisos.push(
+                "Botones listos (hyprland.conf). Necesitan el plugin hyprbars cargado; sin él \
+                 Hyprland mostrará un error de configuración. Instálalo tú con hyprpm."
+                    .into(),
+            );
+        } else {
+            avisos.push(
+                "Botones omitidos: no hay hyprland.lua ni hyprland.conf (solo se admite Hyprland).".into(),
             );
         }
     }
@@ -419,12 +489,18 @@ pub fn aplicar(dec: &Decoracion, datos: &Path, hyprland_lua: &Path) -> Result<Ve
     Ok(avisos)
 }
 
-/// Quita el bloque de hyprland.lua y los archivos generados.
-pub fn quitar(datos: &Path, hyprland_lua: &Path) -> Result<(), String> {
-    if let Ok(t) = fs::read_to_string(hyprland_lua) {
-        let limpio = quitar_bloque(&t);
-        if limpio != t {
-            fs::write(hyprland_lua, limpio).map_err(|e| e.to_string())?;
+/// Quita los bloques de hyprland.lua / hyprland.conf y los archivos generados.
+pub fn quitar(datos: &Path, hypr: &Path) -> Result<(), String> {
+    for (nombre, f) in [
+        ("hyprland.lua", quitar_bloque as fn(&str) -> String),
+        ("hyprland.conf", quitar_bloque_conf as fn(&str) -> String),
+    ] {
+        let ruta = hypr.join(nombre);
+        if let Ok(t) = fs::read_to_string(&ruta) {
+            let limpio = f(&t);
+            if limpio != t {
+                fs::write(&ruta, limpio).map_err(|e| e.to_string())?;
+            }
         }
     }
     let dir = datos.join("decoracion");
@@ -551,7 +627,9 @@ mod pruebas {
     #[test]
     fn aplicar_y_quitar_de_punta_a_punta() {
         let datos = tmp("datos");
-        let hl = datos.join("hyprland.lua");
+        let hypr = datos.join("hypr");
+        fs::create_dir_all(&hypr).unwrap();
+        let hl = hypr.join("hyprland.lua");
         fs::write(&hl, "hl.config({})\n").unwrap();
         let dec = Decoracion {
             botones: Accion::Crear,
@@ -559,12 +637,12 @@ mod pruebas {
             paleta: Paleta::gea(),
             paleta_del_dotfiles: false,
         };
-        let avisos = aplicar(&dec, &datos, &hl).unwrap();
+        let avisos = aplicar(&dec, &datos, &hypr).unwrap();
         assert!(avisos.iter().any(|a| a.contains("azul de Gea")));
         assert!(datos.join("decoracion/hyprbars.lua").is_file());
         assert!(!datos.join("decoracion/dock.css").exists(), "el dock ya lo trae: no se crea");
         assert!(fs::read_to_string(&hl).unwrap().contains(MARCA_INICIO));
-        quitar(&datos, &hl).unwrap();
+        quitar(&datos, &hypr).unwrap();
         assert_eq!(fs::read_to_string(&hl).unwrap(), "hl.config({})\n");
         assert!(!datos.join("decoracion").exists());
     }
@@ -578,8 +656,37 @@ mod pruebas {
             paleta: Paleta::gea(),
             paleta_del_dotfiles: true,
         };
-        let avisos = aplicar(&dec, &datos, &datos.join("no-existe.lua")).unwrap();
+        let avisos = aplicar(&dec, &datos, &datos.join("hypr")).unwrap();
         assert!(avisos.iter().any(|a| a.contains("Botones omitidos")));
+        assert!(!datos.join("decoracion").exists());
+    }
+
+    #[test]
+    fn el_conf_clasico_usa_la_sintaxis_de_hyprbars_y_se_aplica_y_quita() {
+        let p = Paleta { fondo: "#21252b".into(), panel: "#282c34".into(), acento: "#62bac6".into(), texto: "#c9ccd3".into() };
+        let c = conf_botones(&p);
+        assert!(c.contains("plugin {\n    hyprbars {"));
+        assert!(c.contains("hyprbars-button = rgb(282c34), 18, ✕, hyprctl dispatch killactive, rgb(e06c75)"));
+        assert!(c.find("✕").unwrap() < c.find("□").unwrap() && c.find("□").unwrap() < c.find("−").unwrap());
+        assert!(c.contains("col.text = rgb(c9ccd3)"));
+
+        let datos = tmp("conf");
+        let hypr = datos.join("hypr");
+        fs::create_dir_all(&hypr).unwrap();
+        let conf = hypr.join("hyprland.conf");
+        fs::write(&conf, "general {\n}\n").unwrap();
+        let dec = Decoracion {
+            botones: Accion::Crear,
+            dock: Accion::Omitir(Motivo::Desactivado),
+            paleta: p,
+            paleta_del_dotfiles: true,
+        };
+        aplicar(&dec, &datos, &hypr).unwrap();
+        let t = fs::read_to_string(&conf).unwrap();
+        assert!(t.contains(MARCA_INICIO_CONF) && t.contains("source = "));
+        assert_eq!(poner_bloque_conf(&t, &datos.join("decoracion/hyprbars.conf")).unwrap().matches(MARCA_INICIO_CONF).count(), 1);
+        quitar(&datos, &hypr).unwrap();
+        assert_eq!(fs::read_to_string(&conf).unwrap(), "general {\n}\n");
         assert!(!datos.join("decoracion").exists());
     }
 }

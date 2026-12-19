@@ -68,7 +68,7 @@ fn main() {
     let deco = decoracion::planificar(&repo, &ajustes);
     println!("{}", deco.botones.texto("Botones − □ ✕"));
     println!("{}", deco.dock.texto("Dock"));
-    let hyprland_lua = config.join("hypr").join("hyprland.lua");
+    let carpeta_hypr = config.join("hypr");
 
     if let Some(i) = args.iter().position(|a| a == "--deshacer") {
         let Some(copia) = args.get(i + 1) else {
@@ -77,7 +77,7 @@ fn main() {
         };
         match instalar::deshacer(&PathBuf::from(copia), &config) {
             Ok(()) => {
-                if let Err(e) = decoracion::quitar(&base, &hyprland_lua) {
+                if let Err(e) = decoracion::quitar(&base, &carpeta_hypr) {
                     eprintln!("Aviso: no se pudo quitar la decoración: {e}");
                 }
                 println!("Deshecho.");
@@ -102,7 +102,7 @@ fn main() {
     match instalar::aplicar(&plan, &copia) {
         Ok(c) => {
             println!("Instalado. Copia en {}\nPara deshacer: gea-instalar {id} --deshacer {}", c.display(), c.display());
-            match decoracion::aplicar(&deco, &base, &hyprland_lua) {
+            match decoracion::aplicar(&deco, &base, &carpeta_hypr) {
                 Ok(avisos) => avisos.iter().for_each(|a| println!("AVISO: {a}")),
                 Err(e) => eprintln!("Aviso: la decoración no se pudo aplicar: {e}"),
             }
