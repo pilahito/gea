@@ -1,9 +1,10 @@
 //! gea-instalar <id-de-la-biblioteca> [--aplicar]
 //! gea-instalar <id> --deshacer <carpeta-de-copia>
+//! Opciones: --sin-botones y --sin-dock desactivan esa pieza solo en esta ejecución.
 //!
 //! Por defecto SIMULA: muestra qué copiaría a ~/.config y qué guardaría en copia.
 
-use gea::{biblioteca, instalar, juego};
+use gea::{biblioteca, decoracion, instalar, juego};
 use std::path::PathBuf;
 
 fn main() {
@@ -57,13 +58,30 @@ fn main() {
         println!("AVISO: la sesión {s} no está instalada. Instálala aparte (necesita contraseña).");
     }
 
+    let mut ajustes = decoracion::cargar_ajustes(&decoracion::ruta_ajustes());
+    if args.iter().any(|a| a == "--sin-botones") {
+        ajustes.botones = false;
+    }
+    if args.iter().any(|a| a == "--sin-dock") {
+        ajustes.dock = false;
+    }
+    let deco = decoracion::planificar(&repo, &ajustes);
+    println!("{}", deco.botones.texto("Botones − □ ✕"));
+    println!("{}", deco.dock.texto("Dock"));
+    let hyprland_lua = config.join("hypr").join("hyprland.lua");
+
     if let Some(i) = args.iter().position(|a| a == "--deshacer") {
         let Some(copia) = args.get(i + 1) else {
             eprintln!("Falta la carpeta de copia");
             std::process::exit(2);
         };
         match instalar::deshacer(&PathBuf::from(copia), &config) {
-            Ok(()) => println!("Deshecho."),
+            Ok(()) => {
+                if let Err(e) = decoracion::quitar(&base, &hyprland_lua) {
+                    eprintln!("Aviso: no se pudo quitar la decoración: {e}");
+                }
+                println!("Deshecho.");
+            }
             Err(e) => eprintln!("Error al deshacer: {e}"),
         }
         return;
@@ -82,7 +100,13 @@ fn main() {
         .unwrap_or(0);
     let copia = base.join("copias").join(format!("{id}-{sello}"));
     match instalar::aplicar(&plan, &copia) {
-        Ok(c) => println!("Instalado. Copia en {}\nPara deshacer: gea-instalar {id} --deshacer {}", c.display(), c.display()),
+        Ok(c) => {
+            println!("Instalado. Copia en {}\nPara deshacer: gea-instalar {id} --deshacer {}", c.display(), c.display());
+            match decoracion::aplicar(&deco, &base, &hyprland_lua) {
+                Ok(avisos) => avisos.iter().for_each(|a| println!("AVISO: {a}")),
+                Err(e) => eprintln!("Aviso: la decoración no se pudo aplicar: {e}"),
+            }
+        }
         Err(e) => eprintln!("Error: {e}. Lo ya movido está en {}", copia.display()),
     }
 }

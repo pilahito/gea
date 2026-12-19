@@ -4,6 +4,7 @@ pub mod catalogo;
 pub mod busqueda;
 pub mod color;
 pub mod compat;
+pub mod decoracion;
 pub mod descubrir;
 pub mod etiquetas;
 pub mod fuentes;

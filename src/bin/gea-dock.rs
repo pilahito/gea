@@ -43,5 +43,16 @@ fn aplicar_estilo() {
             &proveedor,
             gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION,
         );
+        // Colores del dotfiles (los genera Gea al instalar). Si no existe, vale el estilo de Gea.
+        let ruta = gea::biblioteca::ruta_datos().with_file_name("decoracion").join("dock.css");
+        if ruta.is_file() {
+            let del_dotfiles = gtk4::CssProvider::new();
+            del_dotfiles.load_from_path(&ruta);
+            gtk4::style_context_add_provider_for_display(
+                &pantalla,
+                &del_dotfiles,
+                gtk4::STYLE_PROVIDER_PRIORITY_APPLICATION + 1,
+            );
+        }
     }
 }

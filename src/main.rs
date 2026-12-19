@@ -2,6 +2,7 @@
 //! catálogo de modelos. `--smoke` construye la ventana sin mostrarla (comprobación rápida).
 
 use gea::biblioteca;
+use gea::decoracion;
 use gea::busqueda::Busqueda;
 use gea::buscar::Tipo;
 use gea::descubrir;
@@ -58,6 +59,22 @@ fn fila_con_interruptor(texto: &str, activo: bool) -> ListBoxRow {
     caja.append(&l);
     caja.append(&sw);
     r.set_child(Some(&caja));
+    r
+}
+
+/// Fila con interruptor que avisa del cambio (para guardar el ajuste).
+fn fila_ajuste(texto: &str, activo: bool, al_cambiar: impl Fn(bool) + 'static) -> ListBoxRow {
+    let r = fila_con_interruptor(texto, activo);
+    if let Some(sw) = r
+        .child()
+        .and_then(|c| c.last_child())
+        .and_then(|w| w.downcast::<Switch>().ok())
+    {
+        sw.connect_state_set(move |_, estado| {
+            al_cambiar(estado);
+            gtk4::glib::Propagation::Proceed
+        });
+    }
     r
 }
 
@@ -226,6 +243,28 @@ fn pagina_opciones() -> GBox {
     }
     p.append(&con_scroll(&lb));
     p.append(&fila_suelta("Usar reconocimiento de imágenes", false));
+
+    // Decoración: solo se crea si el dotfiles no la trae; aquí se puede desactivar.
+    p.append(&etiqueta(
+        "Si un dotfiles no trae botones de ventana ni dock, Gea los crea con sus colores. \
+         Si ya los trae, no se integra nada.",
+    ));
+    let lb_deco = lista();
+    let ruta = decoracion::ruta_ajustes();
+    let a = decoracion::cargar_ajustes(&ruta);
+    let r1 = ruta.clone();
+    lb_deco.append(&fila_ajuste("Botones − □ ✕ con los colores del dotfiles", a.botones, move |v| {
+        let mut a = decoracion::cargar_ajustes(&r1);
+        a.botones = v;
+        let _ = decoracion::guardar_ajustes(&r1, &a);
+    }));
+    let r2 = ruta;
+    lb_deco.append(&fila_ajuste("Dock con los colores del dotfiles", a.dock, move |v| {
+        let mut a = decoracion::cargar_ajustes(&r2);
+        a.dock = v;
+        let _ = decoracion::guardar_ajustes(&r2, &a);
+    }));
+    p.append(&lb_deco);
     p
 }
 
