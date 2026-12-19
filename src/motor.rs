@@ -87,7 +87,7 @@ pub fn detectar_motores(raiz: &Path) -> Vec<Detectado> {
         let mut subs: Vec<PathBuf> = rd
             .filter_map(|e| e.ok())
             .map(|e| e.path())
-            .filter(|p| p.is_dir() && p.file_name().is_some_and(|n| n != ".git"))
+            .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) && p.file_name().is_some_and(|n| n != ".git"))
             .collect();
         subs.sort();
         cola.extend(subs.into_iter().map(|s| (s, prof + 1)));

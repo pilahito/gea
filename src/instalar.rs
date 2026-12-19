@@ -35,35 +35,75 @@ pub struct Plan {
 }
 
 /// Carpetas que nunca se copian aunque estén junto a la configuración.
-const IGNORAR: &[&str] = &[".git", ".github", "screenshots", "assets", "preview", "docs"];
+const IGNORAR: &[&str] = &[
+    ".git",
+    ".github",
+    "screenshots",
+    "assets",
+    "preview",
+    "docs",
+];
 
 /// Gestores de pantalla de inicio: sus carpetas están en /etc o /usr y necesitan administrador.
 const SISTEMA: &[&str] = &["greetd", "sddm", "lightdm", "gdm"];
 
-/// La raíz de configuración es la carpeta que contiene la de la plataforma (p. ej. `repo/.config`).
-/// Si el repositorio no trae compositor pero sí un motor de shell (un shell de Quickshell, por
-/// ejemplo), la raíz es la que contiene la carpeta del motor: funciona en cualquier compositor.
+/// Busca directorios .config explícitos sin seguir enlaces simbólicos.
+/// Una raíz ambigua requiere elegir un perfil; nunca se decide por orden arbitrario.
+fn raiz_config_generica(repo: &Path) -> Result<PathBuf, String> {
+    let mut cola = std::collections::VecDeque::from([(repo.to_path_buf(), 0)]);
+    let mut candidatas = Vec::new();
+    while let Some((dir, nivel)) = cola.pop_front() {
+        if dir.file_name().is_some_and(|n| n == ".config") {
+            candidatas.push(dir);
+            continue;
+        }
+        if nivel >= 5 {
+            continue;
+        }
+        let Ok(entradas) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in entradas.filter_map(Result::ok) {
+            if e.file_type().is_ok_and(|t| t.is_dir()) && e.file_name() != ".git" {
+                cola.push_back((e.path(), nivel + 1));
+            }
+        }
+    }
+    match candidatas.len() {
+        1 => Ok(candidatas.remove(0)),
+        0 => Err("formato desconocido: falta una raíz .config o un motor reconocido".into()),
+        _ => Err("hay varias raíces .config: analiza una carpeta de perfil por separado".into()),
+    }
+}
+
+/// La raíz reconocida contiene un compositor o motor; la genérica solo lista
+/// candidatos que el usuario deberá incluir explícitamente, sin aplicar nada por defecto.
 pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
     let plataformas = plataforma::detectar_plataformas(repo);
     let motores = motor::detectar_motores(repo);
     let principal = plataformas
         .first()
         .map(|p| p.carpeta.clone())
-        .or_else(|| motores.first().map(|m| m.carpeta.clone()))
-        .ok_or("no se encontró configuración de ninguna plataforma ni motor de shell conocido")?;
-    let raiz_config = principal
-        .parent()
-        .ok_or("la carpeta de la plataforma no tiene carpeta superior")?
-        .to_path_buf();
+        .or_else(|| motores.first().map(|m| m.carpeta.clone()));
+    let raiz_config = match &principal {
+        Some(dir) => dir
+            .parent()
+            .ok_or("la carpeta de la plataforma no tiene carpeta superior")?
+            .to_path_buf(),
+        None => raiz_config_generica(repo)?,
+    };
 
     let mut pasos = Vec::new();
     let mut dudosas = Vec::new();
     let mut de_sistema = Vec::new();
-    let con_config = raiz_config.file_name().map(|n| n == ".config").unwrap_or(false);
+    let con_config = raiz_config
+        .file_name()
+        .map(|n| n == ".config")
+        .unwrap_or(false);
     let mut entradas: Vec<_> = fs::read_dir(&raiz_config)
         .map_err(|e| format!("no se pudo leer {}: {e}", raiz_config.display()))?
         .filter_map(Result::ok)
-        .filter(|e| e.path().is_dir())
+        .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
         .collect();
     entradas.sort_by_key(|e| e.file_name());
     for e in entradas {
@@ -76,12 +116,19 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
             de_sistema.push(n.to_string());
             continue;
         }
-        if !con_config && Some(nombre.as_os_str()) != principal.file_name() {
+        if principal.is_none()
+            || (!con_config
+                && Some(nombre.as_os_str()) != principal.as_ref().and_then(|p| p.file_name()))
+        {
             dudosas.push(n.to_string());
             continue;
         }
         let destino = destino_config.join(&nombre);
-        pasos.push(Paso { origen: e.path(), reemplaza: destino.exists(), destino });
+        pasos.push(Paso {
+            origen: e.path(),
+            reemplaza: destino.exists(),
+            destino,
+        });
     }
 
     let mut sesiones_faltan = Vec::new();
@@ -96,7 +143,16 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
             motores_faltan.push(m.nombre);
         }
     }
-    Ok(Plan { plataformas, raiz_config, pasos, sesiones_faltan, dudosas, de_sistema, motores, motores_faltan })
+    Ok(Plan {
+        plataformas,
+        raiz_config,
+        pasos,
+        sesiones_faltan,
+        dudosas,
+        de_sistema,
+        motores,
+        motores_faltan,
+    })
 }
 
 fn copiar_dir(origen: &Path, destino: &Path) -> std::io::Result<()> {
@@ -121,8 +177,15 @@ pub fn incluir(plan: &mut Plan, nombres: &[String], destino_config: &Path) {
         if let Some(pos) = plan.dudosas.iter().position(|d| d == n) {
             plan.dudosas.remove(pos);
             let origen = plan.raiz_config.join(n);
+            if !fs::symlink_metadata(&origen).is_ok_and(|m| m.is_dir()) {
+                continue;
+            }
             let destino = destino_config.join(n);
-            plan.pasos.push(Paso { origen, reemplaza: destino.exists(), destino });
+            plan.pasos.push(Paso {
+                origen,
+                reemplaza: destino.exists(),
+                destino,
+            });
         }
     }
 }
@@ -132,7 +195,9 @@ pub fn incluir(plan: &mut Plan, nombres: &[String], destino_config: &Path) {
 pub fn aplicar_pantalla_inicio(origen: &Path) -> Result<String, String> {
     let ayudante = Path::new("/usr/lib/gea/gea-aplicar-pantalla-inicio");
     if !ayudante.is_file() {
-        return Err("falta el ayudante de Polkit: instálalo como se indica en polkit/INSTALAR.md".into());
+        return Err(
+            "falta el ayudante de Polkit: instálalo como se indica en polkit/INSTALAR.md".into(),
+        );
     }
     let salida = std::process::Command::new("pkexec")
         .arg(ayudante)
@@ -160,7 +225,12 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     }
     let mut lineas = String::new();
     for p in &plan.pasos {
-        let nombre = p.destino.file_name().ok_or("destino sin nombre")?.to_string_lossy().to_string();
+        let nombre = p
+            .destino
+            .file_name()
+            .ok_or("destino sin nombre")?
+            .to_string_lossy()
+            .to_string();
         let tipo = if p.reemplaza { "reemplazado" } else { "nuevo" };
         lineas.push_str(&format!("{tipo} {nombre}\n"));
     }
@@ -208,6 +278,36 @@ mod pruebas {
     }
 
     #[test]
+    fn perfil_generico_no_copia_sin_eleccion() {
+        let base = tmp("generico");
+        let raiz = base.join("repo/perfil/.config");
+        fs::create_dir_all(raiz.join("programa-nuevo")).unwrap();
+        fs::create_dir_all(raiz.join("sddm")).unwrap();
+        let destino = base.join("config");
+        let mut plan = planificar(&base.join("repo"), &destino).unwrap();
+        assert!(plan.pasos.is_empty());
+        assert_eq!(plan.dudosas, vec!["programa-nuevo"]);
+        assert_eq!(plan.de_sistema, vec!["sddm"]);
+        incluir(
+            &mut plan,
+            &["programa-nuevo".into(), "sddm".into()],
+            &destino,
+        );
+        assert_eq!(plan.pasos.len(), 1);
+        assert_eq!(plan.pasos[0].destino, destino.join("programa-nuevo"));
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn perfil_generico_ambiguo_no_elige_solo() {
+        let base = tmp("ambiguo");
+        fs::create_dir_all(base.join("repo/uno/.config")).unwrap();
+        fs::create_dir_all(base.join("repo/dos/.config")).unwrap();
+        assert!(planificar(&base.join("repo"), &base.join("destino")).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
     fn planifica_sway_sin_tocar_nada() {
         let base = tmp("plan");
         let repo = repo_sway(&base);
@@ -215,7 +315,11 @@ mod pruebas {
         fs::create_dir_all(cfg.join("sway")).unwrap();
         let plan = planificar(&repo, &cfg).unwrap();
         assert_eq!(plan.plataformas[0].nombre, "Sway");
-        let nombres: Vec<_> = plan.pasos.iter().map(|p| p.destino.file_name().unwrap().to_owned()).collect();
+        let nombres: Vec<_> = plan
+            .pasos
+            .iter()
+            .map(|p| p.destino.file_name().unwrap().to_owned())
+            .collect();
         assert_eq!(nombres, vec!["sway", "waybar"]);
         assert!(plan.pasos[0].reemplaza && !plan.pasos[1].reemplaza);
         assert!(!cfg.join("waybar").exists(), "planificar no debe copiar");
@@ -230,7 +334,11 @@ mod pruebas {
         fs::write(repo.join("sway/config"), "x").unwrap();
         fs::create_dir_all(repo.join("go")).unwrap();
         let plan = planificar(&repo, &base.join("cfg")).unwrap();
-        let nombres: Vec<_> = plan.pasos.iter().map(|p| p.destino.file_name().unwrap().to_owned()).collect();
+        let nombres: Vec<_> = plan
+            .pasos
+            .iter()
+            .map(|p| p.destino.file_name().unwrap().to_owned())
+            .collect();
         assert_eq!(nombres, vec!["sway"]);
         assert_eq!(plan.dudosas, vec!["go".to_string()]);
         fs::remove_dir_all(base).unwrap();
@@ -247,7 +355,11 @@ mod pruebas {
         let cfg = base.join("cfg");
         let mut plan = planificar(&repo, &cfg).unwrap();
         incluir(&mut plan, &["waybar".to_string()], &cfg);
-        let nombres: Vec<_> = plan.pasos.iter().map(|p| p.destino.file_name().unwrap().to_owned()).collect();
+        let nombres: Vec<_> = plan
+            .pasos
+            .iter()
+            .map(|p| p.destino.file_name().unwrap().to_owned())
+            .collect();
         assert_eq!(nombres, vec!["sway", "waybar"]);
         assert_eq!(plan.dudosas, vec!["go".to_string()]);
         fs::remove_dir_all(base).unwrap();
@@ -262,7 +374,10 @@ mod pruebas {
         fs::create_dir_all(repo.join("greetd")).unwrap();
         let plan = planificar(&repo, &base.join("cfg")).unwrap();
         assert_eq!(plan.de_sistema, vec!["greetd".to_string()]);
-        assert!(plan.pasos.iter().all(|p| p.destino.file_name().unwrap().to_str() != Some("greetd")));
+        assert!(plan
+            .pasos
+            .iter()
+            .all(|p| p.destino.file_name().unwrap().to_str() != Some("greetd")));
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -283,10 +398,19 @@ mod pruebas {
         let plan = planificar(&repo, &cfg).unwrap();
         let copia = base.join("copia");
         aplicar(&plan, &copia).unwrap();
-        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "nuevo");
-        assert_eq!(fs::read_to_string(copia.join("sway/config")).unwrap(), "viejo");
+        assert_eq!(
+            fs::read_to_string(cfg.join("sway/config")).unwrap(),
+            "nuevo"
+        );
+        assert_eq!(
+            fs::read_to_string(copia.join("sway/config")).unwrap(),
+            "viejo"
+        );
         deshacer(&copia, &cfg).unwrap();
-        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "viejo");
+        assert_eq!(
+            fs::read_to_string(cfg.join("sway/config")).unwrap(),
+            "viejo"
+        );
         assert!(!cfg.join("waybar").exists());
         fs::remove_dir_all(base).unwrap();
     }

@@ -140,3 +140,5 @@ Vitreus debe conservar su dock existente. Gea no crea una segunda barra en esta 
 Referencias: https://wiki.hypr.land/0.57.0/configuring/core/rules/window-rules/ y https://wiki.hypr.land/0.57.0/configuring/core/dispatchers/.
 
 El lanzador `data/io.pilahito.Gea.desktop` permite localizar Gea desde el buscador de aplicaciones y fijarlo al dock nativo. Una vez instalada una compilación de esta rama (no antes), puedes instalar el lanzador en `$HOME/.local/share/applications/`. En Vitreus, fija Gea desde el lanzador con clic derecho. Un nuevo lanzamiento de Gea recupera su propia ventana del workspace especial si estaba allí; no crea otra ventana. No cambia el comportamiento de los iconos de otras aplicaciones.
+
+Cuando un repositorio no incluye un compositor o motor conocido pero sí una única raíz `.config`, Gea lista las carpetas como no verificadas y solo las permite con `gea-instalar <id> --carpetas nombre` (simulación por defecto). Si hay varias raíces o ninguna, no elige automáticamente. Nunca añade los gestores de inicio de sesión a este plan y evita seguir enlaces simbólicos al recorrer las carpetas.
