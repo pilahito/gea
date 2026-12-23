@@ -42,6 +42,11 @@ pub fn dir_hardware() -> PathBuf {
     dir_config().join("hardware")
 }
 
+/// Carpeta de capturas en caché (`$XDG_CACHE_HOME/gea/previews`).
+pub fn dir_previews() -> PathBuf {
+    dir_cache().join("previews")
+}
+
 /// Ruta de estado pendiente de auto-rollback (`$XDG_DATA_HOME/gea/pending.json`).
 pub fn ruta_pending() -> PathBuf {
     dir_datos().join("pending.json")
