@@ -37,6 +37,16 @@ pub fn dir_cache() -> PathBuf {
     dir_xdg("XDG_CACHE_HOME", ".cache")
 }
 
+/// Carpeta de perfiles de hardware (`$XDG_CONFIG_HOME/gea/hardware`).
+pub fn dir_hardware() -> PathBuf {
+    dir_config().join("hardware")
+}
+
+/// Ruta de estado pendiente de auto-rollback (`$XDG_DATA_HOME/gea/pending.json`).
+pub fn ruta_pending() -> PathBuf {
+    dir_datos().join("pending.json")
+}
+
 /// Ruta actual de `apariencia.json` en configuración.
 pub fn ruta_apariencia() -> PathBuf {
     dir_config().join("apariencia.json")

@@ -33,5 +33,6 @@ pub mod paquetes;
 pub mod paleta;
 
 pub mod componentes;
+pub mod hardware;
 pub mod rutas;
 pub mod sha256;

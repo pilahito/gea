@@ -598,6 +598,60 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     Ok(copia.to_path_buf())
 }
 
+/// Recalcula `hashes_instalados` en `manifiesto.json` tras modificar el destino (p. ej. al
+/// inyectar el bloque de hardware) para mantener íntegra la verificación SHA-256.
+pub fn actualizar_hashes_instalados(copia: &Path, config: &Path) -> Result<(), String> {
+    let ruta_json = copia.join(ARCHIVO_MANIFIESTO_JSON);
+    if !fs::symlink_metadata(&ruta_json).is_ok_and(|m| m.is_file()) {
+        return Err("no existe manifiesto.json para actualizar".into());
+    }
+    let texto = fs::read_to_string(&ruta_json).map_err(|e| e.to_string())?;
+    let mut m: Manifiesto =
+        serde_json::from_str(&texto).map_err(|e| format!("Manifiesto JSON inválido: {e}"))?;
+    for e in &mut m.entradas {
+        let Some((es_archivo, _)) = validar_tipo(&e.tipo) else {
+            return Err("tipo de entrada no válido en manifiesto".into());
+        };
+        if !nombre_seguro(&e.nombre) {
+            return Err("nombre de entrada no válido en manifiesto".into());
+        }
+        let destino = config.join(&e.nombre);
+        e.hashes_instalados = calcular_hashes_entrada(&destino, &e.nombre, es_archivo)?;
+    }
+    let pendiente = copia.join(ARCHIVO_MANIFIESTO_JSON_PENDIENTE);
+    escribir_manifiesto_json(&pendiente, &m)?;
+    fs::rename(&pendiente, &ruta_json).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Aplica el plan, inyecta el perfil de hardware local en el destino instalado (nunca en la copia)
+/// y actualiza `hashes_instalados` en `manifiesto.json`. Si falla la inyección, revierte la copia.
+pub fn aplicar_con_hardware(
+    plan: &Plan,
+    copia: &Path,
+    dir_hw: &Path,
+) -> Result<(PathBuf, Option<crate::hardware::ResultadoInyeccion>), String> {
+    let config = plan.pasos.first().and_then(|p| p.destino.parent()).ok_or("plan vacío o sin destino")?;
+    let copia_creada = aplicar(plan, copia)?;
+    if crate::hardware::detectar_compositor(config).is_none() {
+        return Ok((copia_creada, None));
+    }
+    let perfil = crate::hardware::detectar_compositor(config)
+        .map(|c| dir_hw.join(crate::hardware::AdaptadorHardware::nombre_perfil(&c)));
+    if !perfil.is_some_and(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_file())) {
+        return Ok((copia_creada, None));
+    }
+    let res = crate::hardware::inyectar_hardware(config, dir_hw)
+        .and_then(|r| actualizar_hashes_instalados(&copia_creada, config).map(|()| r));
+    match res {
+        Ok(inyeccion) => Ok((copia_creada, Some(inyeccion))),
+        Err(e) => {
+            let _ = deshacer(&copia_creada, config);
+            Err(format!("No se pudo inyectar hardware (se revirtió): {e}"))
+        }
+    }
+}
+
 /// Valida todo el manifiesto (JSON con SHA-256 o legado `manifiesto.txt`) antes de retirar
 /// una carpeta. Conserva lo retirado dentro de la copia, en vez de borrarlo. Una copia restaurada
 /// no se puede consumir dos veces.
@@ -1092,6 +1146,70 @@ mod pruebas {
         deshacer(&copia, &cfg).unwrap();
         assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "viejo");
         assert!(copia.join("manifiesto-restaurado.txt").is_file());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn ciclo_aplicar_con_hardware_actualiza_sha256_y_deshacer_restaura_limpio() {
+        let base = tmp("hw-ciclo");
+        let repo = base.join("repo");
+        let cfg = base.join("cfg");
+        let hw = base.join("hw");
+        let copia = base.join("copia");
+
+        fs::create_dir_all(repo.join(".config/hypr")).unwrap();
+        fs::write(
+            repo.join(".config/hypr/hyprland.conf"),
+            "monitor = eDP-1,1920x1080@60,0x0,1\ngeneral { gaps_in = 6 }\n",
+        )
+        .unwrap();
+        fs::create_dir_all(cfg.join("hypr")).unwrap();
+        fs::write(
+            cfg.join("hypr/hyprland.conf"),
+            "monitor = DP-1,2560x1440@165,0x0,1\nenv = XCURSOR_SIZE,24\n",
+        )
+        .unwrap();
+
+        // Captura previa del hardware real (en dir temporal).
+        crate::hardware::capturar_hardware(&cfg, &hw, false).unwrap();
+
+        let plan = planificar(&repo, &cfg).unwrap();
+        let (_, iny) = aplicar_con_hardware(&plan, &copia, &hw).unwrap();
+        let iny = iny.expect("debe inyectar perfil Hyprland");
+        assert_eq!(iny.monitores_comentados, 1);
+
+        // La copia de seguridad NO se altera con bloques de hardware ni [gea-disabled].
+        let respaldo = fs::read_to_string(copia.join("hypr/hyprland.conf")).unwrap();
+        assert_eq!(
+            respaldo,
+            "monitor = DP-1,2560x1440@165,0x0,1\nenv = XCURSOR_SIZE,24\n"
+        );
+        assert!(!respaldo.contains("GEA HARDWARE START"));
+
+        // El destino sí tiene el monitor ajeno comentado y el bloque de hardware.
+        let instalado = fs::read_to_string(cfg.join("hypr/hyprland.conf")).unwrap();
+        assert!(instalado.contains("# [gea-disabled] monitor = eDP-1,1920x1080@60,0x0,1"));
+        assert!(instalado.contains(crate::hardware::MARCA_INICIO_CONF));
+
+        // hashes_instalados coincide con el archivo final tras inyectar hardware.
+        let m: Manifiesto =
+            serde_json::from_str(&fs::read_to_string(copia.join(ARCHIVO_MANIFIESTO_JSON)).unwrap())
+                .unwrap();
+        let esperado = sha256::sha256_bytes(instalado.as_bytes());
+        assert_eq!(
+            m.entradas[0]
+                .hashes_instalados
+                .get("hyprland.conf")
+                .map(String::as_str),
+            Some(esperado.as_str())
+        );
+
+        // deshacer valida SHA-256 de la copia y restaura el archivo original intacto.
+        deshacer(&copia, &cfg).unwrap();
+        assert_eq!(
+            fs::read_to_string(cfg.join("hypr/hyprland.conf")).unwrap(),
+            respaldo
+        );
         fs::remove_dir_all(base).unwrap();
     }
 }
