@@ -1075,10 +1075,42 @@ pub fn biblioteca_ui() -> GBox {
                         let est = estado.clone();
                         sw.connect_state_set(move |_, _| {
                             match gea::capas::alternar_en(&gea::capas::ruta_capas(), &id) {
-                                Ok(act) => est.set_label(&format!(
-                                    "Capa «{nom}» {}.",
-                                    if act { "activada" } else { "desactivada" }
-                                )),
+                                Ok(true) => {
+                                    est.set_label(&format!("Capa «{nom}» activada."));
+                                    let nom_chk = nom.clone();
+                                    let est_chk = est.clone();
+                                    fondo(
+                                        move || {
+                                            let tokens: Vec<String> = nom_chk
+                                                .split(|c: char| !c.is_alphanumeric() && c != '-')
+                                                .filter(|t| !t.is_empty())
+                                                .map(String::from)
+                                                .collect();
+                                            gea::servicios::detectar_conflictos_actuales(&tokens)
+                                        },
+                                        move |conflictos| {
+                                            if !conflictos.is_empty() {
+                                                let lista: Vec<String> = conflictos
+                                                    .into_iter()
+                                                    .map(|c| {
+                                                        format!(
+                                                            "{} ({})",
+                                                            c.nombre,
+                                                            c.categoria.etiqueta()
+                                                        )
+                                                    })
+                                                    .collect();
+                                                est_chk.set_label(&format!(
+                                                    "Capa activada · Aviso solapamiento con: {}",
+                                                    lista.join(", ")
+                                                ));
+                                            }
+                                        },
+                                    );
+                                }
+                                Ok(false) => {
+                                    est.set_label(&format!("Capa «{nom}» desactivada."));
+                                }
                                 Err(e) => est.set_label(&e),
                             }
                             glib::Propagation::Proceed
