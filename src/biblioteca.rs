@@ -169,12 +169,14 @@ mod pruebas {
 
     #[test]
     fn rota_en_orden_y_da_la_vuelta_saltando_no_verificados() {
-        let mut b = Biblioteca::default();
-        b.entradas = vec![
-            entrada("uno", true, Some("p1")),
-            entrada("dos", false, Some("p2")),
-            entrada("tres", true, Some("p3")),
-        ];
+        let mut b = Biblioteca {
+            entradas: vec![
+                entrada("uno", true, Some("p1")),
+                entrada("dos", false, Some("p2")),
+                entrada("tres", true, Some("p3")),
+            ],
+            ..Default::default()
+        };
         assert_eq!(b.siguiente().unwrap().id, "uno");
         b.ultimo = Some("uno".into());
         assert_eq!(b.siguiente().unwrap().id, "tres");

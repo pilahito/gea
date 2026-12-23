@@ -255,7 +255,13 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
     let plan = Rc::new(RefCell::new(Some(plan)));
     let estado2 = estado.clone();
     d.connect_response(move |d,r|{
-        if confirmado.get(){return;}if r!=gtk4::ResponseType::Apply{d.close();return;}
+        if confirmado.get() {
+            return;
+        }
+        if r != gtk4::ResponseType::Apply {
+            d.close();
+            return;
+        }
         if bloqueado||!acepta.is_active(){return;}
         let elegidas:Vec<String>=opciones.iter().filter(|(_,c)|c.is_active()).map(|(n,_)|n.clone()).collect();if elegidas.is_empty(){return;}
         let Some(mut plan)=plan.borrow_mut().take()else{return};plan.pasos.retain(|p|elegidas.iter().any(|n|p.destino.file_name().is_some_and(|x|x==n.as_str())));
@@ -307,7 +313,8 @@ pub fn biblioteca_ui() -> GBox {
     p.append(&estado);
     let g = grilla();
     p.append(&desplazar(&g));
-    let refrescar: Rc<RefCell<Option<Rc<dyn Fn()>>>> = Rc::new(RefCell::new(None));
+    type Refrescar = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
+    let refrescar: Refrescar = Rc::new(RefCell::new(None));
     let r: Rc<dyn Fn()> = Rc::new({
         let g = g.clone();
         let estado = estado.clone();
@@ -439,7 +446,7 @@ pub fn biblioteca_ui() -> GBox {
         let _ = &mantener;
         rr();
     });
-    restaurar.connect_clicked(move |b| copias_dialog(b));
+    restaurar.connect_clicked(copias_dialog);
     r();
     p
 }
@@ -471,13 +478,58 @@ fn copias_dialog(b: &Button) {
             }
             let b = boton(&format!("Restaurar {}", e.file_name().to_string_lossy()));
             let estado = estado.clone();
-            b.connect_clicked(move|b|{let confirm=gtk4::MessageDialog::builder().modal(true).message_type(gtk4::MessageType::Question).text("¿Restaurar esta copia?").secondary_text("Se retirarán las carpetas del perfil y se recuperará la configuración anterior.").buttons(gtk4::ButtonsType::YesNo).build();if let Some(w)=b.root().and_then(|r|r.downcast::<gtk4::Window>().ok()){confirm.set_transient_for(Some(&w));}let copia=copia.clone();let estado=estado.clone();confirm.connect_response(move|q,r|{q.close();if r==gtk4::ResponseType::Yes{let c=copia.clone();let estado=estado.clone();fondo(move||{if gea::juego::hay_juego(){return Err("No se restaurará durante un juego".into());}{
-        let cfg=config()?;let datos=gea::complementos::datos_usuario()?;
-        let permitidos=[cfg.clone(),datos.join("themes"),datos.join("icons"),datos.join("fonts"),datos.join("gnome-shell/extensions"),datos.join("plasma/plasmoids")];
-        let destino = instalar::destino_copia(&c).unwrap_or(cfg);
-        if !permitidos.contains(&destino){return Err("Destino de copia no permitido".into());}
-        instalar::deshacer(&c,&destino)
-    }},move|res|estado.set_label(&match res{Ok(())=>"Copia restaurada. Cierra sesión si es necesario.".into(),Err(e)=>e}));}});confirm.present();});
+            b.connect_clicked(move |b| {
+                let confirm = gtk4::MessageDialog::builder()
+                    .modal(true)
+                    .message_type(gtk4::MessageType::Question)
+                    .text("¿Restaurar esta copia?")
+                    .secondary_text(
+                        "Se retirarán las carpetas del perfil y se recuperará la configuración anterior.",
+                    )
+                    .buttons(gtk4::ButtonsType::YesNo)
+                    .build();
+                if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+                    confirm.set_transient_for(Some(&w));
+                }
+                let copia = copia.clone();
+                let estado = estado.clone();
+                confirm.connect_response(move |q, r| {
+                    q.close();
+                    if r == gtk4::ResponseType::Yes {
+                        let c = copia.clone();
+                        let estado = estado.clone();
+                        fondo(
+                            move || {
+                                if gea::juego::hay_juego() {
+                                    return Err("No se restaurará durante un juego".into());
+                                }
+                                let cfg = config()?;
+                                let datos = gea::complementos::datos_usuario()?;
+                                let permitidos = [
+                                    cfg.clone(),
+                                    datos.join("themes"),
+                                    datos.join("icons"),
+                                    datos.join("fonts"),
+                                    datos.join("gnome-shell/extensions"),
+                                    datos.join("plasma/plasmoids"),
+                                ];
+                                let destino = instalar::destino_copia(&c).unwrap_or(cfg);
+                                if !permitidos.contains(&destino) {
+                                    return Err("Destino de copia no permitido".into());
+                                }
+                                instalar::deshacer(&c, &destino)
+                            },
+                            move |res| {
+                                estado.set_label(&match res {
+                                    Ok(()) => "Copia restaurada. Cierra sesión si es necesario.".into(),
+                                    Err(e) => e,
+                                });
+                            },
+                        );
+                    }
+                });
+                confirm.present();
+            });
             c.append(&b);
         }
     }

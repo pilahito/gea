@@ -117,10 +117,10 @@ mod pruebas {
 
     #[test]
     fn otros_colores_y_neutros() {
-        assert_eq!(dominante(&vec![[0, 0, 255]; 50]), Color::Azul);
-        assert_eq!(dominante(&vec![[30, 200, 40]; 50]), Color::Verde);
-        assert_eq!(dominante(&vec![[128, 128, 128]; 50]), Color::Neutro);
-        assert_eq!(dominante(&vec![[0, 0, 0]; 50]), Color::Neutro);
+        assert_eq!(dominante(&[[0, 0, 255]; 50]), Color::Azul);
+        assert_eq!(dominante(&[[30, 200, 40]; 50]), Color::Verde);
+        assert_eq!(dominante(&[[128, 128, 128]; 50]), Color::Neutro);
+        assert_eq!(dominante(&[[0, 0, 0]; 50]), Color::Neutro);
     }
 
     #[test]

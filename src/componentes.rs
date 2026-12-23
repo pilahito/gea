@@ -136,8 +136,11 @@ pub fn analizar(raiz:&Path)->Result<Informe,String>{
                 (nombre.ends_with(".conf")||nombre.ends_with(".ini")||nombre.ends_with(".dockitem")||nombre.ends_with(".json")){
                 r.dock.anotar(Estado::Indicio,ruta);continue
             }
-            if nombre.eq_ignore_ascii_case("dock.qml") {
-                if leer(&p,512*1024).is_some_and(|s|s.contains("PanelWindow")||s.contains("DockWindow")){r.dock.anotar(Estado::Indicio,ruta.clone())}
+            if nombre.eq_ignore_ascii_case("dock.qml")
+                && leer(&p, 512 * 1024)
+                    .is_some_and(|s| s.contains("PanelWindow") || s.contains("DockWindow"))
+            {
+                r.dock.anotar(Estado::Indicio, ruta.clone());
             }
             if nombre=="kwinrc" && leer(&p,512*1024).is_some_and(|s|s.lines().any(|l|l.starts_with("ButtonsOnLeft=")||l.starts_with("ButtonsOnRight="))){
                 r.botones.anotar(Estado::Indicio,ruta);continue
@@ -206,34 +209,6 @@ pub fn activar_vitreus()->Result<(),String>{
     }
     if hecho_vitreus("cdk_on")==Some(true){Ok(())}else{Err("No se verificó la activación / Activation not verified".into())}
 }
-#[cfg(test)]
-mod tests{
-    use super::*;
-    fn repo(n:&str)->PathBuf{let p=std::env::temp_dir().join(format!("gea-componentes-{}-{n}",std::process::id()));fs::create_dir_all(&p).unwrap();p}
-    fn escribir(p:&Path,n:&str,s:&str){let p=p.join(n);fs::create_dir_all(p.parent().unwrap()).unwrap();fs::write(p,s).unwrap()}
-    #[test]fn detecta_noctalia_chezmoi_sin_expandir_plantillas(){
-        let p=repo("noctalia");escribir(&p,".chezmoiignore","");escribir(&p,"dot_config/noctalia/dock.toml.tmpl","[dock]\nenabled = true\n{{ output \"evil\" }}");
-        let r=analizar(&p).unwrap();assert!(r.formato_chezmoi);assert_eq!(r.dock.estado,Estado::Declarado);assert_eq!(r.botones.estado,Estado::NoDetectado);assert!(crate::instalar::planificar(&p,&p.join("destino")).is_err());fs::remove_dir_all(p).unwrap();
-    }
-    #[test]fn no_confunde_barra_y_dock(){
-        let p=repo("waybar");escribir(&p,".config/waybar/config.jsonc",r#"{"modules-left":["wlr/taskbar"]}"#);
-        let r=analizar(&p).unwrap();assert_eq!(r.barra_tareas.estado,Estado::Indicio);assert_eq!(r.dock.estado,Estado::NoDetectado);fs::remove_dir_all(p).unwrap();
-    }
-    #[test]fn manifiesto_conflictivo_no_habilita(){
-        let p=repo("conflicto");escribir(&p,".gea/componentes.json",r#"{"version":1,"dock":false}"#);escribir(&p,".config/noctalia/dock.toml","[dock]\nenabled = true");
-        assert_eq!(analizar(&p).unwrap().dock.estado,Estado::Conflicto);fs::remove_dir_all(p).unwrap();
-    }
-    #[test]fn desactivado_explicito(){
-        let p=repo("off");escribir(&p,".config/noctalia/dock.toml","[dock]\nenabled = false\n[otro]\nenabled = true");
-        assert_eq!(analizar(&p).unwrap().dock.estado,Estado::DesactivadoDeclarado);fs::remove_dir_all(p).unwrap();
-    }
-    #[test]fn no_sigue_enlaces(){
-        let p=repo("link");let fuera=repo("exterior");escribir(&fuera,"noctalia/dock.toml","[dock]\nenabled=true");
-        std::os::unix::fs::symlink(&fuera,p.join("no_seguir")).unwrap();
-        assert_eq!(analizar(&p).unwrap().dock.estado,Estado::NoDetectado);fs::remove_dir_all(p).unwrap();fs::remove_dir_all(fuera).unwrap();
-    }
-}
-
 impl Estado{
     pub fn texto(self,l:crate::idioma::Idioma)->&'static str{
         match self{
@@ -266,5 +241,32 @@ impl Informe{
         else{v.push(l.elegir("Dock: comprobar el shell antes de añadir otro.","Dock: verify the shell before adding one.","Dock: verificar a shell antes de adicionar outro.","Dock : vérifier le shell avant d'en ajouter un.").into())}
         v.push(l.elegir("Los controles de cada aplicación dependen del cliente y del compositor. No se inyectarán decoraciones duplicadas.","Per-app controls depend on the client and compositor. Duplicate decorations will not be injected.","Os controlos de cada aplicação dependem do cliente e compositor. Não serão duplicados.","Les boutons dépendent du client et du compositeur. Aucune décoration en double ne sera injectée.").into());
         v.join("\n")
+    }
+}
+#[cfg(test)]
+mod tests{
+    use super::*;
+    fn repo(n:&str)->PathBuf{let p=std::env::temp_dir().join(format!("gea-componentes-{}-{n}",std::process::id()));fs::create_dir_all(&p).unwrap();p}
+    fn escribir(p:&Path,n:&str,s:&str){let p=p.join(n);fs::create_dir_all(p.parent().unwrap()).unwrap();fs::write(p,s).unwrap()}
+    #[test]fn detecta_noctalia_chezmoi_sin_expandir_plantillas(){
+        let p=repo("noctalia");escribir(&p,".chezmoiignore","");escribir(&p,"dot_config/noctalia/dock.toml.tmpl","[dock]\nenabled = true\n{{ output \"evil\" }}");
+        let r=analizar(&p).unwrap();assert!(r.formato_chezmoi);assert_eq!(r.dock.estado,Estado::Declarado);assert_eq!(r.botones.estado,Estado::NoDetectado);assert!(crate::instalar::planificar(&p,&p.join("destino")).is_err());fs::remove_dir_all(p).unwrap();
+    }
+    #[test]fn no_confunde_barra_y_dock(){
+        let p=repo("waybar");escribir(&p,".config/waybar/config.jsonc",r#"{"modules-left":["wlr/taskbar"]}"#);
+        let r=analizar(&p).unwrap();assert_eq!(r.barra_tareas.estado,Estado::Indicio);assert_eq!(r.dock.estado,Estado::NoDetectado);fs::remove_dir_all(p).unwrap();
+    }
+    #[test]fn manifiesto_conflictivo_no_habilita(){
+        let p=repo("conflicto");escribir(&p,".gea/componentes.json",r#"{"version":1,"dock":false}"#);escribir(&p,".config/noctalia/dock.toml","[dock]\nenabled = true");
+        assert_eq!(analizar(&p).unwrap().dock.estado,Estado::Conflicto);fs::remove_dir_all(p).unwrap();
+    }
+    #[test]fn desactivado_explicito(){
+        let p=repo("off");escribir(&p,".config/noctalia/dock.toml","[dock]\nenabled = false\n[otro]\nenabled = true");
+        assert_eq!(analizar(&p).unwrap().dock.estado,Estado::DesactivadoDeclarado);fs::remove_dir_all(p).unwrap();
+    }
+    #[test]fn no_sigue_enlaces(){
+        let p=repo("link");let fuera=repo("exterior");escribir(&fuera,"noctalia/dock.toml","[dock]\nenabled=true");
+        std::os::unix::fs::symlink(&fuera,p.join("no_seguir")).unwrap();
+        assert_eq!(analizar(&p).unwrap().dock.estado,Estado::NoDetectado);fs::remove_dir_all(p).unwrap();fs::remove_dir_all(fuera).unwrap();
     }
 }

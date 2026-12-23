@@ -38,8 +38,8 @@ impl Estado {
 
     fn comprimir(&mut self, datos: &[u8; 64]) {
         let mut w = [0u32; 64];
-        for (i, chunk) in datos.chunks_exact(4).enumerate() {
-            w[i] = u32::from_be_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+        for (i, chunk) in datos.as_chunks::<4>().0.iter().enumerate() {
+            w[i] = u32::from_be_bytes(*chunk);
         }
         for i in 16..64 {
             let s0 = w[i - 15].rotate_right(7) ^ w[i - 15].rotate_right(18) ^ (w[i - 15] >> 3);
