@@ -1,5 +1,6 @@
 pub mod biblioteca;
 pub mod buscar;
+pub mod capas;
 pub mod catalogo;
 pub mod busqueda;
 pub mod color;
@@ -14,6 +15,7 @@ pub mod juego;
 pub mod modelos;
 pub mod motor;
 pub mod pausa;
+pub mod perfiles;
 pub mod plataforma;
 pub mod rotar;
 pub mod tema;

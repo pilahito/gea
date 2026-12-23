@@ -52,6 +52,21 @@ pub fn dir_previews() -> PathBuf {
     dir_cache().join("previews")
 }
 
+/// Carpeta de perfiles propios y guardados (`$XDG_DATA_HOME/gea/perfiles`).
+pub fn dir_perfiles() -> PathBuf {
+    dir_datos().join("perfiles")
+}
+
+/// Ruta de capas acoplables (widgets/docks/temas/fondos) en configuración.
+pub fn ruta_capas() -> PathBuf {
+    dir_config().join("capas.json")
+}
+
+/// Ruta de ajustes generales de sistema en configuración.
+pub fn ruta_sistema() -> PathBuf {
+    dir_config().join("sistema.json")
+}
+
 /// Ruta de estado pendiente de auto-rollback (`$XDG_DATA_HOME/gea/pending.json`).
 pub fn ruta_pending() -> PathBuf {
     dir_datos().join("pending.json")
