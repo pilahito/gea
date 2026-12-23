@@ -391,6 +391,38 @@ pub const TEXTOS_UI: &[(&str, &str, &str)] = &[
     // Sistema / Configuración (main.rs)
     ("cfg.guardados", "Ajustes guardados.", "Settings saved."),
     ("cfg.avanzado_nota", "Modelos de reconocimiento de imágenes. Cada uno tiene su propia licencia.", "Image recognition models. Each model carries its own license."),
+    // Subpáginas de Sistema (main.rs)
+    ("sys.rotacion_titulo", "Rotación de escritorios", "Desktop rotation"),
+    ("sys.importar_titulo", "Importar dotfiles", "Import dotfiles"),
+    ("sys.hardware_titulo", "Hardware local", "Local hardware"),
+    // Biblioteca y Catálogo (ui_tienda.rs)
+    ("lib.filtro_creaciones", "Mis creaciones", "My creations"),
+    ("lib.filtro_descargados", "Descargados", "Downloaded"),
+    ("lib.filtro_favoritos", "Favoritos", "Favorites"),
+    ("lib.quitar", "Quitar", "Remove"),
+    ("lib.revisar", "Revisar", "Review"),
+    ("lib.copias_titulo", "Copias de seguridad", "Backups"),
+    ("lib.capas_expander", "Capas acoplables (widgets, docks, temas y fondos)", "Dockable layers (widgets, docks, themes & wallpapers)"),
+    ("lib.editar_perfil", "Editar perfil", "Edit profile"),
+    ("lib.anadir_perfil", "Añadir a perfil", "Add to profile"),
+    ("lib.mantener_titulo", "¿Mantener los cambios?", "Keep these changes?"),
+    ("lib.mantener_btn", "Mantener cambios", "Keep changes"),
+    ("lib.revertir_btn", "Revertir ahora", "Revert now"),
+    ("cat.fuentes_btn", "Fuentes e importar catálogo", "Sources & import catalog"),
+    ("cat.fuentes_titulo", "Fuentes de la comunidad", "Community sources"),
+    ("cat.anterior", "Anterior", "Previous"),
+    ("cat.siguiente", "Siguiente", "Next"),
+    ("cat.flatpak_titulo", "Revisar instalación Flatpak", "Review Flatpak installation"),
+    ("cat.subtitulo_explorar", "Encuentra dotfiles, escritorios, temas y complementos de la comunidad.", "Discover community dotfiles, desktops, themes and add-ons."),
+    ("cat.todas_categorias", "Todas las categorías", "All categories"),
+    ("cat.filtro_hint", "Buscar por nombre, tema…", "Filter by name, theme…"),
+    ("cat.solo_licencia", "Solo licencia declarada", "Declared license only"),
+    ("cat.todas_fuentes", "Todas las fuentes", "All sources"),
+    ("cat.sin_resultados", "No hay resultados todavía", "No results yet"),
+    ("cat.sin_resultados_sub", "Inicia una barrida en esta categoría o cambia los filtros.", "Run a search in this category or adjust filters."),
+    ("cat.buscando", "Buscando proyectos en las fuentes seleccionadas…", "Searching selected sources…"),
+    ("cat.otras_fuentes", "Otras", "Other"),
+    ("app.pie", "Linux · escritorio personal", "Linux · personal desktop"),
 ];
 
 pub fn tr_para(idioma: Idioma, clave: &'static str) -> &'static str {

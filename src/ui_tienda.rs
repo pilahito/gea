@@ -474,7 +474,7 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
 /// Si expira o el usuario pulsa «Revertir ahora», restaura la copia validando su SHA-256.
 fn mostrar_cuenta_atras_rollback(padre: Option<gtk4::Window>, copia: PathBuf, segundos: u64) {
     let d = gtk4::Dialog::builder()
-        .title("¿Mantener los cambios?")
+        .title(gea::idioma::tr("lib.mantener_titulo"))
         .modal(true)
         .deletable(false)
         .default_width(480)
@@ -482,9 +482,15 @@ fn mostrar_cuenta_atras_rollback(padre: Option<gtk4::Window>, copia: PathBuf, se
     if let Some(w) = padre.as_ref() {
         d.set_transient_for(Some(w));
     }
-    let revertir = d.add_button("Revertir ahora", gtk4::ResponseType::Reject);
+    let revertir = d.add_button(
+        gea::idioma::tr("lib.revertir_btn"),
+        gtk4::ResponseType::Reject,
+    );
     revertir.add_css_class("destructive-action");
-    let mantener = d.add_button("Mantener cambios", gtk4::ResponseType::Accept);
+    let mantener = d.add_button(
+        gea::idioma::tr("lib.mantener_btn"),
+        gtk4::ResponseType::Accept,
+    );
     mantener.add_css_class("suggested-action");
 
     let c = GBox::new(Orientation::Vertical, 12);
@@ -749,7 +755,7 @@ fn vista_previa_dialog(b: &Button, info: InfoVistaPrevia<'_>) {
 
 fn guardar_actual_dialog(b: &Button, refrescar: Rc<dyn Fn()>, estado: Label) {
     let d = gtk4::Dialog::builder()
-        .title("Guardar escritorio actual")
+        .title(gea::idioma::tr("lib.guardar_actual"))
         .modal(true)
         .default_width(460)
         .build();
@@ -835,7 +841,7 @@ fn guardar_actual_dialog(b: &Button, refrescar: Rc<dyn Fn()>, estado: Label) {
 
 fn crear_perfil_dialog(b: &Button, refrescar: Rc<dyn Fn()>, estado: Label) {
     let d = gtk4::Dialog::builder()
-        .title("Crear perfil propio")
+        .title(gea::idioma::tr("lib.crear_perfil"))
         .modal(true)
         .default_width(480)
         .build();
@@ -925,7 +931,7 @@ fn editar_perfil_dialog(
     estado: Label,
 ) {
     let d = gtk4::Dialog::builder()
-        .title("Editar perfil")
+        .title(gea::idioma::tr("lib.editar_perfil"))
         .modal(true)
         .default_width(480)
         .build();
@@ -1025,7 +1031,12 @@ pub fn biblioteca_ui() -> GBox {
     controles.append(&restaurar);
     p.append(&controles);
 
-    let filtros = DropDown::from_strings(&["Todos", "Mis creaciones", "Descargados", "Favoritos"]);
+    let filtros = DropDown::from_strings(&[
+        gea::idioma::tr("cat.todos"),
+        gea::idioma::tr("lib.filtro_creaciones"),
+        gea::idioma::tr("lib.filtro_descargados"),
+        gea::idioma::tr("lib.filtro_favoritos"),
+    ]);
     let fila_filtros = GBox::new(Orientation::Horizontal, 8);
     fila_filtros.append(&filtros);
     let estado = secundario("");
@@ -1036,7 +1047,7 @@ pub fn biblioteca_ui() -> GBox {
     let capas_box = GBox::new(Orientation::Vertical, 6);
     capas_box.set_margin_top(6);
     capas_box.set_margin_bottom(6);
-    let capas_exp = gtk4::Expander::new(Some("Capas acoplables (widgets, docks, temas y fondos)"));
+    let capas_exp = gtk4::Expander::new(Some(gea::idioma::tr("lib.capas_expander")));
     capas_exp.set_child(Some(&capas_box));
     p.append(&capas_exp);
 
@@ -1068,7 +1079,7 @@ pub fn biblioteca_ui() -> GBox {
                     sw.set_valign(gtk4::Align::Center);
                     let lbl = texto(&format!("{} · {}", capa.nombre, capa.tipo.etiqueta()));
                     lbl.set_hexpand(true);
-                    let quitar = boton("Quitar");
+                    let quitar = boton(gea::idioma::tr("lib.quitar"));
                     {
                         let id = capa.id.clone();
                         let nom = capa.nombre.clone();
@@ -1184,7 +1195,7 @@ pub fn biblioteca_ui() -> GBox {
                         c.append(&dsc);
                     }
                     let fila = GBox::new(Orientation::Horizontal, 6);
-                    let btn_aplicar = boton("Aplicar");
+                    let btn_aplicar = boton(gea::idioma::tr("cat.aplicar"));
                     btn_aplicar.add_css_class("suggested-action");
                     {
                         let id = perf.id.clone();
@@ -1247,7 +1258,7 @@ pub fn biblioteca_ui() -> GBox {
                             );
                         });
                     }
-                    let btn_edit = boton("Editar");
+                    let btn_edit = boton(gea::idioma::tr("cat.editar"));
                     {
                         let perf_ed = perf.clone();
                         let est = estado.clone();
@@ -1258,7 +1269,7 @@ pub fn biblioteca_ui() -> GBox {
                             }
                         });
                     }
-                    let btn_dup = boton("Duplicar");
+                    let btn_dup = boton(gea::idioma::tr("cat.duplicar"));
                     {
                         let id = perf.id.clone();
                         let est = estado.clone();
@@ -1278,7 +1289,7 @@ pub fn biblioteca_ui() -> GBox {
                             }
                         });
                     }
-                    let btn_del = boton("Eliminar");
+                    let btn_del = boton(gea::idioma::tr("cat.eliminar"));
                     {
                         let id = perf.id.clone();
                         let nom = perf.nombre.clone();
@@ -1397,7 +1408,7 @@ pub fn biblioteca_ui() -> GBox {
                         }
                     });
                     fila.append(&fav);
-                    let prev_btn = boton("Vista previa");
+                    let prev_btn = boton(gea::idioma::tr("cat.vista_previa"));
                     {
                         let e_prev = e.clone();
                         prev_btn.connect_clicked(move |b| {
@@ -1422,7 +1433,7 @@ pub fn biblioteca_ui() -> GBox {
                     }
                     fila.append(&prev_btn);
                     if disponible {
-                        let diagnostico = boton("Componentes");
+                        let diagnostico = boton(gea::idioma::tr("sys.componentes"));
                         let entrada = e.clone();
                         diagnostico.connect_clicked(move |b| {
                             let b = b.clone();
@@ -1446,7 +1457,7 @@ pub fn biblioteca_ui() -> GBox {
                         });
                         fila.append(&diagnostico);
                         if commits_nuevos > 0 {
-                            let btn_upd = boton("Actualizar");
+                            let btn_upd = boton(gea::idioma::tr("lib.actualizar"));
                             let entrada_upd = e.clone();
                             let estado_upd = estado.clone();
                             let debil_upd = debil.clone();
@@ -1517,13 +1528,13 @@ pub fn biblioteca_ui() -> GBox {
                             });
                             fila.append(&btn_upd);
                         }
-                        let aplicar = boton("Aplicar");
+                        let aplicar = boton(gea::idioma::tr("cat.aplicar"));
                         aplicar.add_css_class("suggested-action");
                         let entrada = e.clone();
                         aplicar.connect_clicked(move |b| plan_dialog(b, &entrada));
                         fila.append(&aplicar);
                     } else if gea::origen::repositorio(&e.url).is_ok() {
-                        let descargar = boton("Descargar");
+                        let descargar = boton(gea::idioma::tr("cat.descargar"));
                         descargar.add_css_class("suggested-action");
                         let url = e.url.clone();
                         let estado = estado.clone();
@@ -1537,7 +1548,7 @@ pub fn biblioteca_ui() -> GBox {
                         });
                         fila.append(&descargar);
                     } else if gea::paquetes::id_flathub(&e.url).is_some() {
-                        let b = boton("Revisar");
+                        let b = boton(gea::idioma::tr("lib.revisar"));
                         let u = e.url.clone();
                         let estado2 = estado.clone();
                         b.connect_clicked(move |b| flatpak_dialog(b, u.clone(), estado2.clone()));
@@ -1627,7 +1638,7 @@ pub fn biblioteca_ui() -> GBox {
 fn copias_dialog(b: &Button) {
     let base = biblioteca::ruta_datos().with_file_name("copias");
     let d = gtk4::Dialog::builder()
-        .title("Copias de seguridad")
+        .title(gea::idioma::tr("lib.copias_titulo"))
         .modal(true)
         .default_width(570)
         .default_height(430)
@@ -1727,7 +1738,7 @@ fn flatpak_dialog(b: &Button, url: String, estado: Label) {
                 }
             };
             let d = gtk4::Dialog::builder()
-                .title("Revisar instalación Flatpak")
+                .title(gea::idioma::tr("cat.flatpak_titulo"))
                 .modal(true)
                 .default_width(670)
                 .default_height(530)
@@ -1799,7 +1810,7 @@ Se descargarán la aplicación y sus dependencias. Sin sudo, sin iniciar la apli
 
 fn fuentes_dialog(b: &Button, actualizar: Rc<dyn Fn()>) {
     let d = gtk4::Dialog::builder()
-        .title("Fuentes de la comunidad")
+        .title(gea::idioma::tr("cat.fuentes_titulo"))
         .modal(true)
         .default_width(620)
         .default_height(530)
@@ -1872,15 +1883,15 @@ fn fuentes_dialog(b: &Button, actualizar: Rc<dyn Fn()>) {
 
 pub fn explorar_ui() -> GBox {
     let p = pagina(
-        "Explorar",
-        "Encuentra dotfiles, escritorios, temas y complementos de la comunidad.",
+        gea::idioma::tr("cat.titulo"),
+        gea::idioma::tr("cat.subtitulo_explorar"),
     );
     let fila = GBox::new(Orientation::Horizontal, 8);
-    let mut etiquetas = vec!["Todas las categorías"];
+    let mut etiquetas = vec![gea::idioma::tr("cat.todas_categorias")];
     etiquetas.extend(explorador::CATEGORIAS.iter().map(|(_, n, _)| *n));
     let categoria = DropDown::from_strings(&etiquetas);
     let filtro = Entry::builder()
-        .placeholder_text("Buscar por nombre, tema…")
+        .placeholder_text(gea::idioma::tr("cat.filtro_hint"))
         .hexpand(true)
         .build();
     if std::env::args().any(|a| a == "--dolphin") {
@@ -1898,28 +1909,28 @@ pub fn explorar_ui() -> GBox {
     fila.append(&barrer);
     p.append(&fila);
     let f2 = GBox::new(Orientation::Horizontal, 8);
-    let licencia = CheckButton::with_label("Solo licencia declarada");
+    let licencia = CheckButton::with_label(gea::idioma::tr("cat.solo_licencia"));
     licencia.set_active(false);
     f2.append(&licencia);
-    let mut fuentes = vec!["Todas las fuentes"];
+    let mut fuentes = vec![gea::idioma::tr("cat.todas_fuentes")];
     fuentes.extend(gea::proveedores::FUENTES.iter().map(|f| f.nombre()));
-    fuentes.push("Otras comunidades");
+    fuentes.push(gea::idioma::tr("cat.otras_fuentes"));
     let fuente = DropDown::from_strings(&fuentes);
     f2.append(&fuente);
-    let boton_fuentes = boton("Fuentes e importar catálogo");
+    let boton_fuentes = boton(gea::idioma::tr("cat.fuentes_btn"));
     f2.append(&boton_fuentes);
     p.append(&f2);
 
     let fila_rapida = GBox::new(Orientation::Horizontal, 6);
     for (etiq, id_cat) in [
-        ("Todos", ""),
-        ("Escritorios", "shells"),
-        ("Widgets", "widgets"),
-        ("Barras/Docks", "docks"),
-        ("Fondos", "fondos"),
-        ("Temas", "temas"),
-        ("Iconos", "iconos"),
-        ("Cursores", "cursores"),
+        (gea::idioma::tr("cat.todos"), ""),
+        (gea::idioma::tr("cat.escritorios"), "shells"),
+        (gea::idioma::tr("cat.widgets"), "widgets"),
+        (gea::idioma::tr("cat.docks"), "docks"),
+        (gea::idioma::tr("cat.fondos"), "fondos"),
+        (gea::idioma::tr("cat.temas"), "temas"),
+        (gea::idioma::tr("cat.iconos"), "iconos"),
+        (gea::idioma::tr("cat.cursores"), "cursores"),
     ] {
         let b = boton(etiq);
         let cat_dd = categoria.clone();
@@ -1942,24 +1953,27 @@ pub fn explorar_ui() -> GBox {
     p.append(&desplazar(&g));
     let pagina = Rc::new(Cell::new(0usize));
     let navegacion = GBox::new(Orientation::Horizontal, 8);
-    let anterior = boton("Anterior");
-    let siguiente = boton("Siguiente");
+    let anterior = boton(gea::idioma::tr("cat.anterior"));
+    let siguiente = boton(gea::idioma::tr("cat.siguiente"));
     let contador = secundario("");
     contador.set_hexpand(true);
     navegacion.append(&anterior);
     navegacion.append(&contador);
     navegacion.append(&siguiente);
     p.append(&navegacion);
+    let mezclar_curadas = |e: &mut explorador::Explorador| {
+        for s in gea::catalogo::cargar() {
+            let cand = gea::catalogo::a_candidato(&s);
+            let clave = gea::origen::identidad_enlace(&cand.url).unwrap_or_else(|| cand.id.clone());
+            e.fichas.entry(clave).or_insert(explorador::Ficha {
+                candidato: cand,
+                categorias: vec!["shells".into()],
+                ultima_vez: u64::MAX,
+            });
+        }
+    };
     let mut inicial = explorador::cargar(&explorador::ruta()).unwrap_or_default();
-    for s in gea::catalogo::cargar() {
-        let cand = gea::catalogo::a_candidato(&s);
-        let clave = gea::origen::identidad_enlace(&cand.url).unwrap_or_else(|| cand.id.clone());
-        inicial.fichas.entry(clave).or_insert(explorador::Ficha {
-            candidato: cand,
-            categorias: vec!["shells".into()],
-            ultima_vez: u64::MAX,
-        });
-    }
+    mezclar_curadas(&mut inicial);
     let cache = Rc::new(RefCell::new(inicial));
     let pintar: Rc<dyn Fn()> = Rc::new({
         let g = g.clone();
@@ -2022,11 +2036,19 @@ pub fn explorar_ui() -> GBox {
             let total = fichas.len();
             let actual = pagina.get().min(total.saturating_sub(1) / 20);
             pagina.set(actual);
-            contador.set_label(&format!(
-                "{total} resultados · página {} de {}",
-                actual + 1,
-                total.div_ceil(20).max(1)
-            ));
+            contador.set_label(&if gea::idioma::es_espanol() {
+                format!(
+                    "{total} resultados · página {} de {}",
+                    actual + 1,
+                    total.div_ceil(20).max(1)
+                )
+            } else {
+                format!(
+                    "{total} results · page {} of {}",
+                    actual + 1,
+                    total.div_ceil(20).max(1)
+                )
+            });
             anterior.set_sensitive(actual > 0);
             siguiente.set_sensitive((actual + 1) * 20 < total);
             if total == 0 {
@@ -2034,8 +2056,8 @@ pub fn explorar_ui() -> GBox {
                 cabecera(
                     &c,
                     "system-search-symbolic",
-                    "No hay resultados todavía",
-                    "Inicia una barrida en esta categoría o cambia los filtros.",
+                    gea::idioma::tr("cat.sin_resultados"),
+                    gea::idioma::tr("cat.sin_resultados_sub"),
                 );
                 g.insert(&c, -1);
             }
@@ -2069,8 +2091,8 @@ pub fn explorar_ui() -> GBox {
                     cand.licencia.as_deref().unwrap_or("Sin licencia declarada")
                 )));
                 let acciones = GBox::new(Orientation::Horizontal, 6);
-                let guardar = boton("Guardar");
-                let prev = boton("Vista previa");
+                let guardar = boton(gea::idioma::tr("cat.guardar"));
+                let prev = boton(gea::idioma::tr("cat.vista_previa"));
                 let descargable = gea::origen::repositorio(&cand.url).is_ok();
                 let flatpak = gea::paquetes::id_flathub(&cand.url).is_some();
                 let descargar = boton(if flatpak {
@@ -2140,7 +2162,7 @@ pub fn explorar_ui() -> GBox {
                 acciones.append(&guardar);
                 acciones.append(&descargar);
                 if explorador::es_widget_o_complemento(f) {
-                    let capa_btn = boton("+ Capa");
+                    let capa_btn = boton(gea::idioma::tr("cat.mas_capa"));
                     capa_btn
                         .set_tooltip_text(Some("Añadir a mi escritorio como capa independiente"));
                     let tipo_capa = tipo_capa_de_ficha(f);
@@ -2160,7 +2182,7 @@ pub fn explorar_ui() -> GBox {
                     });
                     acciones.append(&capa_btn);
 
-                    let perf_btn = boton("+ Perfil");
+                    let perf_btn = boton(gea::idioma::tr("cat.mas_perfil"));
                     perf_btn.set_tooltip_text(Some(
                         "Asociar este elemento a un perfil propio en Biblioteca",
                     ));
@@ -2180,7 +2202,7 @@ pub fn explorar_ui() -> GBox {
                             return;
                         }
                         let d = gtk4::Dialog::builder()
-                            .title("Añadir a perfil")
+                            .title(gea::idioma::tr("lib.anadir_perfil"))
                             .modal(true)
                             .default_width(380)
                             .build();
@@ -2242,7 +2264,8 @@ pub fn explorar_ui() -> GBox {
         let pintar = pintar.clone();
         let estado = estado.clone();
         move || match explorador::cargar(&explorador::ruta()) {
-            Ok(e) => {
+            Ok(mut e) => {
+                mezclar_curadas(&mut e);
                 *cache.borrow_mut() = e;
                 pintar();
             }
@@ -2304,7 +2327,7 @@ pub fn explorar_ui() -> GBox {
                 .get(fuente.selected().wrapping_sub(1) as usize)
                 .copied();
             b.set_sensitive(false);
-            estado.set_label("Buscando proyectos en las fuentes seleccionadas…");
+            estado.set_label(gea::idioma::tr("cat.buscando"));
             let id = explorador::CATEGORIAS
                 .get(categoria.selected().wrapping_sub(1) as usize)
                 .map(|(k, _, _)| k.to_string());

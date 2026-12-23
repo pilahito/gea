@@ -5,7 +5,7 @@
 Gestor visual y reversible de escritorios y dotfiles para Linux, escrito en Rust + GTK4.
 
 <!-- Sustituye por una captura o GIF real antes de publicar v1.0.0 -->
-<!-- ![Captura de Gea](assets/screenshot.png) -->
+![Captura de Gea](assets/screenshot.png)
 
 ## Qué hace Gea
 

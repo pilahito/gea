@@ -67,7 +67,7 @@ fn con_scroll(hijo: &impl IsA<gtk4::Widget>) -> ScrolledWindow {
 }
 
 fn pagina_rotacion() -> GBox {
-    let p = pagina("Rotación de escritorios");
+    let p = pagina(gea::idioma::tr("sys.rotacion_titulo"));
     p.append(&fila_suelta("Rotar escritorio al iniciar sesión", false));
     let aviso = etiqueta("No se cambia si hay un juego abierto.");
     p.append(&aviso);
@@ -294,7 +294,7 @@ fn pagina_opciones() -> GBox {
 
 /// Analiza una carpeta local o descarga un repositorio sin ejecutar su código.
 fn pagina_importar() -> GBox {
-    let p = pagina("Importar dotfiles");
+    let p = pagina(gea::idioma::tr("sys.importar_titulo"));
     p.append(&etiqueta("Pega un repositorio público de GitHub, GitLab o Codeberg, o indica una carpeta local. Los enlaces a otras comunidades se guardan sin instalar."));
     let ruta = gtk4::Entry::builder()
         .placeholder_text("Enlace HTTPS o /ruta/local")
@@ -359,7 +359,7 @@ fn pagina_importar() -> GBox {
 
 /// El gestor no dibuja decoraciones sobre clientes Wayland ajenos. Opera sobre la ventana elegida.
 fn pagina_ventanas() -> GBox {
-    let p = pagina("Ventanas");
+    let p = pagina(gea::idioma::tr("sys.ventanas"));
     p.append(&etiqueta("Carga controles para las ventanas abiertas, incluidas las que no traen sus propios botones. No se dibujan encima de otras aplicaciones."));
     let estado = etiqueta("");
     let actualizar = Button::with_label("Cargar / actualizar controles");
@@ -461,7 +461,7 @@ fn pagina_ventanas() -> GBox {
 }
 
 fn pagina_hardware() -> GBox {
-    let p = pagina("Hardware local");
+    let p = pagina(gea::idioma::tr("sys.hardware_titulo"));
     let dir_hw = gea::hardware::dir_hardware();
     p.append(&etiqueta(&format!(
         "Perfiles protegidos en {}. Los monitores, teclado/input y variables env/GPU nunca se sobrescriben al cambiar de escritorio.",
@@ -618,7 +618,7 @@ fn construir(app: &Application) -> ApplicationWindow {
     menu.set_stack(&stack);
     menu.set_vexpand(true);
     barra.append(&menu);
-    let sistema = etiqueta("Linux · escritorio personal");
+    let sistema = etiqueta(gea::idioma::tr("app.pie"));
     sistema.add_css_class("gea-sidebar-foot");
     barra.append(&sistema);
 

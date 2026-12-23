@@ -5,7 +5,7 @@
 Visual and reversible Linux desktop and dotfiles manager written in Rust + GTK4.
 
 <!-- Replace with a real screenshot or GIF before announcing v1.0.0 -->
-<!-- ![Gea screenshot](assets/screenshot.png) -->
+![Gea screenshot](assets/screenshot.png)
 
 ## What Gea Does
 
