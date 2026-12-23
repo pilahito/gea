@@ -149,6 +149,7 @@ pub fn a_candidato(s: &Shell) -> Candidato {
         descripcion,
         estrellas: 0,
         licencia: None,
+        preview_url: None,
     }
 }
 

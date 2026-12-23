@@ -191,6 +191,7 @@ impl Fuente {
                 descripcion: desc.unwrap_or("").into(),
                 estrellas: votos.unwrap_or(0),
                 licencia,
+                preview_url: None,
             }));
         }
         salida.sort_by_key(|c| std::cmp::Reverse(c.estrellas));
@@ -206,58 +207,195 @@ pub fn appid_valido(s:&str)->bool{
     let p:Vec<_>=s.split('.').collect();
     p.len()>=3 && s.len()<=255 && p.iter().all(|c|!c.is_empty()&&c.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'_'|b'-')))
 }
-fn candidato(f:Fuente,n:&str,url:String,desc:&str,metric:u64,lic:Option<String>)->Candidato{
-    acotar(Candidato{ id:format!("{}:{}",f.id(),url),nombre_completo:n.into(),url,descripcion:desc.into(),estrellas:metric,licencia:lic })
+fn preview_https(raw: &str) -> Option<String> {
+    let u = raw.trim();
+    if u.starts_with("https://") && !u.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        Some(u.to_string())
+    } else {
+        None
+    }
 }
-fn parsear_tienda(f:Fuente,json:&str)->Result<Vec<Candidato>,String>{
-    let v:Value=serde_json::from_str(json).map_err(|e|e.to_string())?;
-    let campo=match f{Fuente::Gnome=>"results",Fuente::Flathub=>"hits",Fuente::Lemmy=>"posts",_=>return Err("Proveedor inválido".into())};
-    let arr=v[campo].as_array().ok_or("Respuesta de tienda no reconocida")?;
-    let mut r=vec![];
-    for item in arr.iter().take(24){
-        let entrada=match f{
-            Fuente::Gnome=>{
-                let (Some(n),Some(id),Some(link))=(item["name"].as_str(),item["id"].as_u64(),item["link"].as_str()) else{continue};
-                if !link.starts_with(&format!("/extension/{id}/")){continue}
-                let u=format!("https://extensions.gnome.org{link}");
-                candidato(f,n,u,item["description"].as_str().unwrap_or(""),item["downloads"].as_u64().unwrap_or(0),None)
-            },
-            Fuente::Flathub=>{
-                let (Some(n),Some(id))=(item["name"].as_str(),item["app_id"].as_str())else{continue};
-                if !appid_valido(id)||item["type"].as_str()!=Some("desktop-application"){continue}
-                candidato(f,n,format!("https://flathub.org/apps/{id}"),item["summary"].as_str().unwrap_or(""),item["installs_last_month"].as_u64().unwrap_or(0),item["project_license"].as_str().map(str::to_owned))
-            },
-            Fuente::Lemmy=>{
-                let p=&item["post"];let c=&item["community"];
-                if p["nsfw"].as_bool()!=Some(false)||c["nsfw"].as_bool()!=Some(false)||p["deleted"].as_bool()!=Some(false)||p["removed"].as_bool()!=Some(false)||c["name"].as_str()!=Some("unixporn"){continue}
-                let (Some(n),Some(id))=(p["name"].as_str(),p["id"].as_u64())else{continue};
-                candidato(f,n,format!("https://lemmy.world/post/{id}"),p["body"].as_str().unwrap_or("Inspiración de la comunidad; puede no incluir dotfiles descargables."),item["counts"]["upvotes"].as_u64().unwrap_or(0),None)
-            },
-            _=>unreachable!()
+fn candidato(
+    f: Fuente,
+    n: &str,
+    url: String,
+    desc: &str,
+    metric: u64,
+    lic: Option<String>,
+    preview_url: Option<String>,
+) -> Candidato {
+    acotar(Candidato {
+        id: format!("{}:{}", f.id(), url),
+        nombre_completo: n.into(),
+        url,
+        descripcion: desc.into(),
+        estrellas: metric,
+        licencia: lic,
+        preview_url: preview_url.and_then(|u| preview_https(&u)),
+    })
+}
+fn parsear_tienda(f: Fuente, json: &str) -> Result<Vec<Candidato>, String> {
+    let v: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let campo = match f {
+        Fuente::Gnome => "results",
+        Fuente::Flathub => "hits",
+        Fuente::Lemmy => "posts",
+        _ => return Err("Proveedor inválido".into()),
+    };
+    let arr = v[campo]
+        .as_array()
+        .ok_or("Respuesta de tienda no reconocida")?;
+    let mut r = vec![];
+    for item in arr.iter().take(24) {
+        let entrada = match f {
+            Fuente::Gnome => {
+                let (Some(n), Some(id), Some(link)) = (
+                    item["name"].as_str(),
+                    item["id"].as_u64(),
+                    item["link"].as_str(),
+                ) else {
+                    continue;
+                };
+                if !link.starts_with(&format!("/extension/{id}/")) {
+                    continue;
+                }
+                let u = format!("https://extensions.gnome.org{link}");
+                let preview = item["screenshot"]
+                    .as_str()
+                    .or_else(|| item["icon"].as_str())
+                    .map(|p| {
+                        if p.starts_with('/') {
+                            format!("https://extensions.gnome.org{p}")
+                        } else {
+                            p.to_string()
+                        }
+                    });
+                candidato(
+                    f,
+                    n,
+                    u,
+                    item["description"].as_str().unwrap_or(""),
+                    item["downloads"].as_u64().unwrap_or(0),
+                    None,
+                    preview,
+                )
+            }
+            Fuente::Flathub => {
+                let (Some(n), Some(id)) = (item["name"].as_str(), item["app_id"].as_str()) else {
+                    continue;
+                };
+                if !appid_valido(id) || item["type"].as_str() != Some("desktop-application") {
+                    continue;
+                }
+                let preview = item["icon"].as_str().map(String::from);
+                candidato(
+                    f,
+                    n,
+                    format!("https://flathub.org/apps/{id}"),
+                    item["summary"].as_str().unwrap_or(""),
+                    item["installs_last_month"].as_u64().unwrap_or(0),
+                    item["project_license"].as_str().map(str::to_owned),
+                    preview,
+                )
+            }
+            Fuente::Lemmy => {
+                let p = &item["post"];
+                let c = &item["community"];
+                if p["nsfw"].as_bool() != Some(false)
+                    || c["nsfw"].as_bool() != Some(false)
+                    || p["deleted"].as_bool() != Some(false)
+                    || p["removed"].as_bool() != Some(false)
+                    || c["name"].as_str() != Some("unixporn")
+                {
+                    continue;
+                }
+                let (Some(n), Some(id)) = (p["name"].as_str(), p["id"].as_u64()) else {
+                    continue;
+                };
+                let preview = p["thumbnail_url"].as_str().map(String::from);
+                candidato(
+                    f,
+                    n,
+                    format!("https://lemmy.world/post/{id}"),
+                    p["body"]
+                        .as_str()
+                        .unwrap_or("Inspiración de la comunidad; puede no incluir dotfiles descargables."),
+                    item["counts"]["upvotes"].as_u64().unwrap_or(0),
+                    None,
+                    preview,
+                )
+            }
+            _ => unreachable!(),
         };
-        if origen::host_https(&entrada.url)==Some(f.host()){r.push(entrada)}
+        if origen::host_https(&entrada.url) == Some(f.host()) {
+            r.push(entrada)
+        }
     }
     Ok(r)
 }
-fn parsear_ocs(f:Fuente,xml:&str)->Result<Vec<Candidato>,String>{
-    if xml.len()>8*1024*1024{return Err("Respuesta OCS demasiado grande".into())}
+fn parsear_ocs(f: Fuente, xml: &str) -> Result<Vec<Candidato>, String> {
+    if xml.len() > 8 * 1024 * 1024 {
+        return Err("Respuesta OCS demasiado grande".into());
+    }
     // roxmltree no admite DTD por defecto. No hay entidades externas ni apertura de archivos.
-    let doc=roxmltree::Document::parse(xml).map_err(|e|e.to_string())?;
-    let root=doc.root_element();
-    if root.tag_name().name()!="ocs"{return Err("Respuesta OCS no reconocida".into())}
-    let meta=root.children().find(|n|n.has_tag_name("meta")).ok_or("OCS sin estado")?;
-    let codigo=meta.children().find(|n|n.has_tag_name("statuscode")).and_then(|n|n.text()).unwrap_or("");
-    if codigo!="100" {return Err(if codigo=="200"{"HTTP 429: límite OCS".into()}else{"OCS rechazó la consulta".into()})}
-    let data=root.children().find(|n|n.has_tag_name("data")).ok_or("OCS sin datos")?;
-    let mut r=vec![];
-    for el in data.children().filter(|n|n.has_tag_name("content")).take(24){
-        let campo=|k:&str|el.children().find(|n|n.has_tag_name(k)).and_then(|n|n.text()).unwrap_or("");
-        let (id,nombre)=(campo("id"),campo("name"));
-        if id.is_empty()||!id.bytes().all(|b|b.is_ascii_digit())||nombre.is_empty(){continue}
-        let descripcion=format!("{} · {}",campo("typename"),campo("summary"));
+    let doc = roxmltree::Document::parse(xml).map_err(|e| e.to_string())?;
+    let root = doc.root_element();
+    if root.tag_name().name() != "ocs" {
+        return Err("Respuesta OCS no reconocida".into());
+    }
+    let meta = root
+        .children()
+        .find(|n| n.has_tag_name("meta"))
+        .ok_or("OCS sin estado")?;
+    let codigo = meta
+        .children()
+        .find(|n| n.has_tag_name("statuscode"))
+        .and_then(|n| n.text())
+        .unwrap_or("");
+    if codigo != "100" {
+        return Err(if codigo == "200" {
+            "HTTP 429: límite OCS".into()
+        } else {
+            "OCS rechazó la consulta".into()
+        });
+    }
+    let data = root
+        .children()
+        .find(|n| n.has_tag_name("data"))
+        .ok_or("OCS sin datos")?;
+    let mut r = vec![];
+    for el in data.children().filter(|n| n.has_tag_name("content")).take(24) {
+        let campo = |k: &str| {
+            el.children()
+                .find(|n| n.has_tag_name(k))
+                .and_then(|n| n.text())
+                .unwrap_or("")
+        };
+        let (id, nombre) = (campo("id"), campo("name"));
+        if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) || nombre.is_empty() {
+            continue;
+        }
+        let descripcion = format!("{} · {}", campo("typename"), campo("summary"));
         // Se ignoran enlaces de descarga temporales, precios y tokens contenidos en OCS.
-        let licencia=campo("licence");
-        r.push(candidato(f,nombre,format!("https://{}/p/{id}",f.host()),&descripcion,campo("downloads").parse().unwrap_or(0),if licencia.trim().is_empty(){None}else{Some(licencia.to_owned())}));
+        let licencia = campo("licence");
+        let preview = ["previewpic1", "smallpreviewpic1"]
+            .into_iter()
+            .map(campo)
+            .find(|u| !u.trim().is_empty())
+            .map(String::from);
+        r.push(candidato(
+            f,
+            nombre,
+            format!("https://{}/p/{id}", f.host()),
+            &descripcion,
+            campo("downloads").parse().unwrap_or(0),
+            if licencia.trim().is_empty() {
+                None
+            } else {
+                Some(licencia.to_owned())
+            },
+            preview,
+        ));
     }
     Ok(r)
 }
@@ -354,6 +492,7 @@ pub fn acotar(mut c: Candidato) -> Candidato {
         .take(600)
         .collect();
     c.licencia = c.licencia.map(|s| s.chars().take(100).collect());
+    c.preview_url = c.preview_url.and_then(|u| preview_https(&u));
     c
 }
 /// Catálogo comunitario abierto: solo metadatos declarativos; no código, descargas ni comandos.
@@ -410,6 +549,7 @@ pub fn importar_catalogo(json: &str) -> Result<Vec<(Candidato, Vec<String>)>, St
                 descripcion: p.descripcion,
                 estrellas: 0,
                 licencia: p.licencia,
+                preview_url: None,
             }),
             categorias,
         ));

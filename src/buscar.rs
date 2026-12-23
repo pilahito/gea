@@ -75,6 +75,7 @@ mod pruebas {
             descripcion: desc.into(),
             estrellas: est,
             licencia: lic.map(String::from),
+            preview_url: None,
         }
     }
 

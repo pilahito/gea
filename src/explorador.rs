@@ -157,6 +157,79 @@ pub struct Ficha {
     #[serde(default)]
     pub ultima_vez: u64,
 }
+
+/// Corrige etiquetas de categoría cuando una tienda/búsqueda devolvió un tema, cursor, icono,
+/// widget o fondo bajo una consulta amplia (p. ej. `Dotfiles · Hyprland`).
+pub fn etiqueta_categoria_real(f: &Ficha) -> String {
+    let texto = format!(
+        "{} {}",
+        f.candidato.nombre_completo, f.candidato.descripcion
+    )
+    .to_lowercase();
+    let inferida = if texto.contains("cursor theme")
+        || texto.contains("cursor")
+        || texto.contains("xcursor")
+        || texto.contains("hyprcursor")
+    {
+        Some("cursores")
+    } else if texto.contains("icon theme") || texto.contains("icons pack") || texto.contains("iconos")
+    {
+        Some("iconos")
+    } else if texto.contains("wallpaper") || texto.contains("fondo de pantalla") || texto.contains("fondos")
+    {
+        Some("fondos")
+    } else if texto.contains("gtk theme") || texto.contains("gtk-theme") || texto.contains("gtk4 theme")
+    {
+        Some("temas")
+    } else if texto.contains("waybar") || texto.contains("polybar") || texto.contains("dock") {
+        Some("docks")
+    } else if texto.contains("widget")
+        || texto.contains("plasmoid")
+        || texto.contains("conky")
+        || texto.contains("eww")
+    {
+        Some("widgets")
+    } else {
+        None
+    };
+
+    if let Some(id) = inferida {
+        if let Some((_, nombre, _)) = CATEGORIAS.iter().find(|(k, _, _)| *k == id) {
+            return (*nombre).to_string();
+        }
+    }
+    let labels: Vec<&str> = f
+        .categorias
+        .iter()
+        .filter_map(|k| CATEGORIAS.iter().find(|(id, _, _)| id == k).map(|(_, n, _)| *n))
+        .collect();
+    if labels.is_empty() {
+        "Otros".to_string()
+    } else {
+        labels.join(" · ")
+    }
+}
+
+/// Clasificación rápida para filtros de la portada de Catálogo.
+pub fn es_widget_o_complemento(f: &Ficha) -> bool {
+    let texto = format!(
+        "{} {}",
+        f.candidato.nombre_completo, f.candidato.descripcion
+    )
+    .to_lowercase();
+    let cats = f.categorias.iter().map(String::as_str);
+    cats.clone().any(|c| {
+        matches!(
+            c,
+            "widgets" | "docks" | "barras" | "temas" | "qt" | "iconos" | "cursores" | "fondos" | "conky" | "extensiones"
+        )
+    }) || texto.contains("widget")
+        || texto.contains("cursor")
+        || texto.contains("icon theme")
+        || texto.contains("wallpaper")
+        || texto.contains("waybar")
+        || texto.contains("dock")
+}
 #[derive(Default, Debug, Serialize, Deserialize)]
 pub struct Explorador {
     pub fichas: BTreeMap<String, Ficha>,

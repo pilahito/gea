@@ -41,7 +41,7 @@ mod pruebas {
     use super::*;
 
     fn cand(nombre: &str, desc: &str) -> Candidato {
-        Candidato { id: nombre.into(), nombre_completo: nombre.into(), url: String::new(), descripcion: desc.into(), estrellas: 0, licencia: None }
+        Candidato { id: nombre.into(), nombre_completo: nombre.into(), url: String::new(), descripcion: desc.into(), estrellas: 0, licencia: None, preview_url: None }
     }
 
     #[test]

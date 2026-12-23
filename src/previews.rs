@@ -282,6 +282,114 @@ pub fn guardar_preview(dir_cache: &Path, id: &str, bytes: &[u8]) -> Result<PathB
     Ok(destino)
 }
 
+/// Busca una miniatura ya cacheada en `<dir_cache>/previews/<id>.<ext>`.
+pub fn buscar_en_cache(dir_cache: &Path, id: &str) -> Option<PathBuf> {
+    if !id_cache_seguro(id) {
+        return None;
+    }
+    for ext in ["png", "jpg", "webp", "gif"] {
+        if let Ok(p) = ruta_preview(dir_cache, id, ext) {
+            if fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
+                return Some(p);
+            }
+        }
+    }
+    None
+}
+
+/// Genera un identificador de caché estable y seguro a partir de una clave o URL.
+pub fn clave_preview(texto: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in texto.bytes() {
+        h ^= u64::from(b);
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("p-{h:016x}")
+}
+
+/// Descarga un `README.md` de GitHub/GitLab/Codeberg (rama `main` o `master`) y extrae su
+/// primera captura válida.
+pub fn obtener_preview_readme(repo_url: &str) -> Option<String> {
+    let repo = origen::repositorio(repo_url).ok()?;
+    for rama in ["main", "master"] {
+        let raw_readme = match repo.host.as_str() {
+            "github.com" => format!(
+                "https://raw.githubusercontent.com/{}/{rama}/README.md",
+                repo.ruta
+            ),
+            "gitlab.com" => format!("https://gitlab.com/{}/-/raw/{rama}/README.md", repo.ruta),
+            "codeberg.org" => {
+                format!(
+                    "https://codeberg.org/{}/raw/branch/{rama}/README.md",
+                    repo.ruta
+                )
+            }
+            _ => return None,
+        };
+        let out = Command::new("curl")
+            .args([
+                "-fsSL",
+                "-m",
+                "10",
+                "--max-filesize",
+                "524288",
+                "-H",
+                "User-Agent: Gea",
+                &raw_readme,
+            ])
+            .output()
+            .ok()?;
+        if out.status.success() && !out.stdout.is_empty() {
+            let md = String::from_utf8_lossy(&out.stdout);
+            if let Some(u) = extraer_primera_imagen_readme(&md, repo_url, rama) {
+                return Some(u);
+            }
+        }
+    }
+    None
+}
+
+/// Resuelve y cachea bajo demanda la miniatura de un elemento (directa o vía README).
+pub fn obtener_o_descargar(
+    dir_cache: &Path,
+    clave: &str,
+    repo_url: &str,
+    preview_url: Option<&str>,
+) -> Option<PathBuf> {
+    if let Some(hit) = buscar_en_cache(dir_cache, clave) {
+        return Some(hit);
+    }
+    let url = match preview_url {
+        Some(u) if u.starts_with("https://") => u.to_string(),
+        _ => obtener_preview_readme(repo_url)?,
+    };
+    let bytes = descargar_preview_con_curl(&url).ok()?;
+    guardar_preview(dir_cache, clave, &bytes).ok()
+}
+
+/// Elimina las miniaturas cacheadas en `<dir_cache>/previews/` y devuelve cuántas se borraron.
+pub fn limpiar_cache(dir_cache: &Path) -> Result<usize, String> {
+    let dir_prev = dir_cache.join("previews");
+    if !dir_prev.exists() {
+        return Ok(0);
+    }
+    if fs::symlink_metadata(&dir_prev).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("La carpeta de caché de miniaturas es un enlace simbólico.".into());
+    }
+    let mut n = 0;
+    for e in fs::read_dir(&dir_prev)
+        .map_err(|e| e.to_string())?
+        .flatten()
+    {
+        let p = e.path();
+        if fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
+            fs::remove_file(&p).map_err(|er| er.to_string())?;
+            n += 1;
+        }
+    }
+    Ok(n)
+}
+
 /// Descarga una captura HTTPS con `curl` respetando el límite de tamaño.
 pub fn descargar_preview_con_curl(url: &str) -> Result<Vec<u8>, String> {
     if !url.starts_with("https://") {
@@ -374,6 +482,11 @@ mod pruebas {
 
         // ID peligroso rechazado.
         assert!(guardar_preview(&base, "../malo", png).is_err());
+        assert_eq!(
+            buscar_en_cache(&base, "u-r").as_deref(),
+            Some(ruta.as_path())
+        );
+        assert_eq!(buscar_en_cache(&base, "no-existe"), None);
 
         // Symlink rechazado.
         #[cfg(unix)]
@@ -384,6 +497,8 @@ mod pruebas {
             std::os::unix::fs::symlink(&otro, &enlace).unwrap();
             assert!(guardar_preview(&base, "sym", png).is_err());
         }
+        assert_eq!(limpiar_cache(&base).unwrap(), 1);
+        assert_eq!(buscar_en_cache(&base, "u-r"), None);
         fs::remove_dir_all(base).unwrap();
     }
 }

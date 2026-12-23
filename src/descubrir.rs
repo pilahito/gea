@@ -15,6 +15,8 @@ pub struct Candidato {
     pub descripcion: String,
     pub estrellas: u64,
     pub licencia: Option<String>,
+    #[serde(default)]
+    pub preview_url: Option<String>,
 }
 
 pub fn parsear_busqueda(json: &str) -> Result<Vec<Candidato>, String> {
@@ -37,6 +39,7 @@ pub fn parsear_busqueda(json: &str) -> Result<Vec<Candidato>, String> {
                 descripcion: i["description"].as_str().unwrap_or("").to_string(),
                 estrellas: i["stargazers_count"].as_u64().unwrap_or(0),
                 licencia: i["license"]["spdx_id"].as_str().map(String::from),
+                preview_url: None,
             })
         })
         .collect())
