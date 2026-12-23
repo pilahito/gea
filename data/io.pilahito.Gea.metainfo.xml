@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.pilahito.Gea</id>
+  <name>Gea</name>
+  <name xml:lang="es">Gea</name>
+  <summary>Visual and reversible Linux desktop and dotfiles manager</summary>
+  <summary xml:lang="es">Gestor visual y reversible de escritorios y dotfiles para Linux</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-only</project_license>
+  <developer id="org.pilahito">
+    <name>pilahito</name>
+  </developer>
+  <launchable type="desktop-id">io.pilahito.Gea.desktop</launchable>
+  <description>
+    <p>
+      Gea helps you discover, preview, customize, and safely apply Linux desktop configurations,
+      shells, bars, docks, widgets, themes, icons, cursors, and wallpapers across Hyprland, Sway,
+      Niri, Umbriel, KDE Plasma, and more.
+    </p>
+    <p>
+      Every change is reversible by design: no sudo commands, strict symlink and path traversal
+      checks, SHA-256 backup manifests, protected hardware configuration, 30-second auto-rollback
+      watchdog, and an instant TTY recovery command (gea panic).
+    </p>
+    <p xml:lang="es">
+      Gea te ayuda a descubrir, previsualizar, personalizar y aplicar de forma segura escritorios,
+      shells, barras, docks, widgets, temas, iconos, cursores y fondos en Hyprland, Sway, Niri,
+      Umbriel, KDE Plasma y más.
+    </p>
+    <p xml:lang="es">
+      Cada cambio es reversible por diseño: sin sudo, protección contra path traversal y enlaces
+      simbólicos, copias verificadas con SHA-256, capa de hardware intocable, auto-rollback de 30 s
+      y rescate instantáneo en TTY (gea panic).
+    </p>
+  </description>
+  <url type="homepage">https://pilahito.org</url>
+  <url type="vcs-browser">https://github.com/pilahito/gea</url>
+  <url type="bugtracker">https://github.com/pilahito/gea/issues</url>
+  <provides>
+    <binary>gea</binary>
+  </provides>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="1.0.0" date="2026-12-23">
+      <description>
+        <p>First unified release ready for Arch, AUR, and CachyOS packaging.</p>
+        <p xml:lang="es">Primera versión unificada lista para Arch, AUR y CachyOS.</p>
+      </description>
+    </release>
+  </releases>
+</component>

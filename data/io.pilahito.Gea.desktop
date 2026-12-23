@@ -1,9 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Gea
-Comment=Gestor de dotfiles y escritorios Linux
+Name[es]=Gea
+GenericName=Desktop Manager
+GenericName[es]=Gestor de escritorios
+Comment=Visual and reversible Linux desktop and dotfiles manager
+Comment[es]=Gestor visual y reversible de escritorios y dotfiles para Linux
 Exec=gea
-Icon=preferences-desktop
+Icon=io.pilahito.Gea
 Terminal=false
-Categories=Settings;DesktopSettings;
+Categories=Settings;DesktopSettings;GTK;
+Keywords=dotfiles;desktop;themes;hyprland;sway;niri;kde;quickshell;
+Keywords[es]=dotfiles;escritorio;temas;hyprland;sway;niri;kde;quickshell;
 StartupWMClass=io.pilahito.Gea

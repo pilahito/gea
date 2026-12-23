@@ -1,9 +1,12 @@
 [package]
 name = "gea"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 license = "GPL-3.0-only"
-description = "Gea: motor de descubrimiento y personalización de escritorios Linux"
+description = "Visual and reversible Linux desktop and dotfiles manager"
+homepage = "https://pilahito.org"
+repository = "https://github.com/pilahito/gea"
+readme = "README.md"
 
 [dependencies]
 gtk4 = "0.9"
