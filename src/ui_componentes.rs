@@ -38,9 +38,11 @@ where
     });
 }
 pub fn crear() -> GBox {
-    let idioma = Rc::new(Cell::new(
-        Idioma::desde(&idioma::cargar_ajustes().idioma).unwrap_or_default(),
-    ));
+    let idioma = Rc::new(Cell::new(if idioma::ruta_ajustes().exists() {
+        Idioma::desde(&idioma::cargar_ajustes().idioma).unwrap_or_else(idioma::idioma_sistema)
+    } else {
+        idioma::idioma_sistema()
+    }));
     let informe = Rc::new(RefCell::new(None::<Informe>));
     let p = GBox::new(Orientation::Vertical, 12);
     for f in [

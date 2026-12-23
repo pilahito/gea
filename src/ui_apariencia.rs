@@ -1,4 +1,5 @@
 //! Apariencia persistente. Gea puede seguir los colores que Vitreus ya publica, sin otro dock.
+use gea::idioma::tr;
 use gea::paleta::{self, Paleta, Rgb};
 use gtk4::{
     glib, prelude::*, Box as GBox, Button, CssProvider, DropDown, Entry, Label, Orientation,
@@ -12,16 +13,18 @@ struct Ajustes {
     #[serde(default)]
     personalizada: Option<Paleta>,
 }
-const NOMBRES: &[&str] = &[
-    "Automático · Vitreus o GTK",
-    "Grafito",
-    "Claro",
-    "Azul noche",
-    "Verde bosque",
-    "Alto contraste",
-    "Seguir Vitreus / Iris",
-    "Paleta personalizada",
-];
+fn nombres_tema() -> [&'static str; 8] {
+    [
+        tr("apr.tema_0"),
+        tr("apr.tema_1"),
+        tr("apr.tema_2"),
+        tr("apr.tema_3"),
+        tr("apr.tema_4"),
+        tr("apr.tema_5"),
+        tr("apr.tema_6"),
+        tr("apr.tema_7"),
+    ]
+}
 fn ruta() -> PathBuf {
     gea::rutas::ruta_apariencia()
 }
@@ -88,10 +91,10 @@ fn etiqueta(s: &str) -> Label {
 }
 fn elegir_archivo(b: &Button, campo: &Entry) {
     let chooser = gtk4::FileChooserNative::builder()
-        .title("Elegir imagen o paleta del dotfile")
+        .title(tr("apr.chooser_titulo"))
         .action(gtk4::FileChooserAction::Open)
-        .accept_label("Elegir")
-        .cancel_label("Cancelar")
+        .accept_label(tr("apr.elegir"))
+        .cancel_label(tr("apr.cancelar"))
         .build();
     if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
         chooser.set_transient_for(Some(&w));
@@ -110,7 +113,8 @@ fn elegir_archivo(b: &Button, campo: &Entry) {
 pub fn crear() -> (CssProvider, GBox) {
     let proveedor = CssProvider::new();
     let prefs = Rc::new(RefCell::new(cargar()));
-    if prefs.borrow().tema >= NOMBRES.len() {
+    let nombres = nombres_tema();
+    if prefs.borrow().tema >= nombres.len() {
         prefs.borrow_mut().tema = 0;
     }
     let actual = Rc::new(RefCell::new(None));
@@ -126,16 +130,16 @@ pub fn crear() -> (CssProvider, GBox) {
     p.set_margin_top(24);
     p.set_margin_start(24);
     p.set_margin_end(24);
-    let h = etiqueta("Apariencia");
+    let h = etiqueta(tr("apr.titulo"));
     h.add_css_class("gea-page-title");
     p.append(&h);
-    p.append(&etiqueta("Unifica los colores de Gea y del dock nativo. Vitreus/Iris sigue el fondo o la paleta elegida; Gea puede leer sus colores sin modificar el shell."));
+    p.append(&etiqueta(tr("apr.subtitulo")));
     let tarjeta = GBox::new(Orientation::Vertical, 10);
     tarjeta.add_css_class("gea-card");
-    let l = etiqueta("Paleta de interfaz y botones");
+    let l = etiqueta(tr("apr.paleta_titulo"));
     l.add_css_class("gea-card-title");
     tarjeta.append(&l);
-    let lista = DropDown::from_strings(NOMBRES);
+    let lista = DropDown::from_strings(&nombres);
     lista.set_selected(prefs.borrow().tema as u32);
     tarjeta.append(&lista);
     let estado = etiqueta("");
@@ -157,9 +161,9 @@ pub fn crear() -> (CssProvider, GBox) {
                     p.mint.hex()
                 ));
             } else if prefs.borrow().tema == 6 {
-                l.set_label("Vitreus no detectado; usando la paleta de reserva.");
+                l.set_label(tr("apr.no_vitreus"));
             } else {
-                l.set_label("Paleta local de Gea.");
+                l.set_label(tr("apr.local"));
             }
         }
     });
@@ -167,23 +171,23 @@ pub fn crear() -> (CssProvider, GBox) {
     p.append(&tarjeta);
     let import = GBox::new(Orientation::Vertical, 10);
     import.add_css_class("gea-card");
-    let t = etiqueta("Generar desde un fondo o dotfile");
+    let t = etiqueta(tr("apr.generar_titulo"));
     t.add_css_class("gea-card-title");
     import.append(&t);
     let fila = GBox::new(Orientation::Horizontal, 6);
     let campo = Entry::builder()
-        .placeholder_text("Imagen, palette.plm o #RRGGBB")
+        .placeholder_text(tr("apr.generar_hint"))
         .hexpand(true)
         .width_chars(12)
         .build();
-    let elegir = Button::with_label("Elegir archivo");
-    let generar = Button::with_label("Generar");
+    let elegir = Button::with_label(tr("apr.elegir_archivo"));
+    let generar = Button::with_label(tr("apr.generar"));
     generar.add_css_class("suggested-action");
     import.append(&campo);
     fila.append(&elegir);
     fila.append(&generar);
     import.append(&fila);
-    import.append(&etiqueta("Para un dotfile, elige su paleta de Vitreus o una imagen de su fondo. No se ejecutan los archivos de configuración."));
+    import.append(&etiqueta(tr("apr.generar_nota")));
     p.append(&import);
     let c = campo.clone();
     elegir.connect_clicked(move |b| elegir_archivo(b, &c));
@@ -196,7 +200,7 @@ pub fn crear() -> (CssProvider, GBox) {
         a.borrow_mut().tema = l.selected() as usize;
         aplicar(&pr, &a.borrow(), &ac);
         ms();
-        st.set_label("Apariencia guardada.");
+        st.set_label(tr("apr.guardada"));
         guardar(&a.borrow(), &st);
     });
     let a = prefs.clone();
@@ -208,12 +212,12 @@ pub fn crear() -> (CssProvider, GBox) {
     generar.connect_clicked(move |b| {
         let input = campo.text().trim().to_owned();
         if input.is_empty() {
-            st.set_label("Elige un color, una imagen o una paleta.");
+            st.set_label(tr("apr.elige_entrada"));
             return;
         }
         let claro = !oscuro();
         b.set_sensitive(false);
-        st.set_label("Generando colores…");
+        st.set_label(tr("apr.generando"));
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let r = if let Some(c) = Rgb::leer(&input) {
@@ -256,7 +260,7 @@ pub fn crear() -> (CssProvider, GBox) {
                     list.set_selected(7);
                     aplicar(&pr, &a.borrow(), &ac);
                     ms();
-                    st.set_label("Paleta personalizada guardada.");
+                    st.set_label(tr("apr.paleta_guardada"));
                     guardar(&a.borrow(), &st);
                     b.set_sensitive(true);
                     glib::ControlFlow::Break
@@ -268,7 +272,7 @@ pub fn crear() -> (CssProvider, GBox) {
                 }
                 Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                     b.set_sensitive(true);
-                    st.set_label("No se pudo generar la paleta.");
+                    st.set_label(tr("apr.paleta_error"));
                     glib::ControlFlow::Break
                 }
                 Err(_) => glib::ControlFlow::Continue,
@@ -277,22 +281,44 @@ pub fn crear() -> (CssProvider, GBox) {
     });
     let dock = GBox::new(Orientation::Vertical, 10);
     dock.add_css_class("gea-card");
-    let t = etiqueta("Dock de Vitreus");
+    let t = etiqueta(tr("apr.dock_titulo"));
     t.add_css_class("gea-card-title");
     dock.append(&t);
-    dock.append(&etiqueta("Con Iris activo y un fondo reconocido por Vitreus, el dock sigue los colores de la imagen. El modo Automático o Seguir Vitreus hace que Gea use esa misma paleta. Para compartir una paleta personalizada, expórtala y elígela en Ajustes → Tema → Yours de Vitreus."));
-    let exportar = Button::with_label("Exportar paleta para Vitreus");
+    dock.append(&etiqueta(tr("apr.dock_desc")));
+    let exportar = Button::with_label(tr("apr.exportar"));
     dock.append(&exportar);
     let a = actual.clone();
     let st = estado.clone();
-    exportar.connect_clicked(move|b|{
-        let Some(pal)=a.borrow().clone()else{st.set_label("Genera una paleta personalizada o elige Seguir Vitreus primero.");return};
-        let Some(home)=std::env::var_os("HOME")else{st.set_label("No se conoce tu HOME.");return};
-        let dir=PathBuf::from(home).join(".config/pleamar/vitreus-palettes");
-        let d=gtk4::MessageDialog::builder().modal(true).text("¿Exportar una paleta de colores nueva?").secondary_text(format!("Se creará un archivo TOML en {}. No cambiará la paleta activa ni sobrescribirá ninguna existente.",dir.display())).buttons(gtk4::ButtonsType::YesNo).build();
-        if let Some(w)=b.root().and_then(|r|r.downcast::<gtk4::Window>().ok()){d.set_transient_for(Some(&w));}
-        let st=st.clone();
-        d.connect_response(move|d,r|{d.close();if r==gtk4::ResponseType::Yes{st.set_label(&match paleta::exportar(&pal,&dir){Ok(p)=>format!("Exportada: {}. Selecciónala en Vitreus.",p.display()),Err(e)=>e});}});d.present();
+    exportar.connect_clicked(move |b| {
+        let Some(pal) = a.borrow().clone() else {
+            st.set_label(tr("apr.exportar_aviso"));
+            return;
+        };
+        let Some(home) = std::env::var_os("HOME") else {
+            st.set_label("HOME not set");
+            return;
+        };
+        let dir = PathBuf::from(home).join(".config/pleamar/vitreus-palettes");
+        let d = gtk4::MessageDialog::builder()
+            .modal(true)
+            .text(tr("apr.exportar_q"))
+            .secondary_text(format!("TOML -> {}", dir.display()))
+            .buttons(gtk4::ButtonsType::YesNo)
+            .build();
+        if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+            d.set_transient_for(Some(&w));
+        }
+        let st = st.clone();
+        d.connect_response(move |d, r| {
+            d.close();
+            if r == gtk4::ResponseType::Yes {
+                st.set_label(&match paleta::exportar(&pal, &dir) {
+                    Ok(p) => format!("Exportada: {}. Selecciónala en Vitreus.", p.display()),
+                    Err(e) => e,
+                });
+            }
+        });
+        d.present();
     });
     p.append(&dock);
 

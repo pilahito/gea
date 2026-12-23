@@ -92,12 +92,12 @@ fn panel_ajustes_visuales() -> GBox {
 
     let tarjeta_geom = GBox::new(Orientation::Vertical, 10);
     tarjeta_geom.add_css_class("gea-card");
-    let t_geom = etiqueta("Ventanas y efectos");
+    let t_geom = etiqueta(gea::idioma::tr("cust.ventanas_efectos"));
     t_geom.add_css_class("gea-card-title");
     tarjeta_geom.append(&t_geom);
 
     let (f, gaps_in) = fila_spin(
-        "Espacio interior (gaps_in)",
+        gea::idioma::tr("cust.gaps_in"),
         actual.gaps_in.unwrap_or(6) as f64,
         0.0,
         64.0,
@@ -106,7 +106,7 @@ fn panel_ajustes_visuales() -> GBox {
     );
     tarjeta_geom.append(&f);
     let (f, gaps_out) = fila_spin(
-        "Espacio exterior (gaps_out)",
+        gea::idioma::tr("cust.gaps_out"),
         actual.gaps_out.unwrap_or(12) as f64,
         0.0,
         96.0,
@@ -115,7 +115,7 @@ fn panel_ajustes_visuales() -> GBox {
     );
     tarjeta_geom.append(&f);
     let (f, borde) = fila_spin(
-        "Grosor de borde",
+        gea::idioma::tr("cust.borde"),
         actual.borde.unwrap_or(2) as f64,
         0.0,
         16.0,
@@ -124,7 +124,7 @@ fn panel_ajustes_visuales() -> GBox {
     );
     tarjeta_geom.append(&f);
     let (f, redondeo) = fila_spin(
-        "Redondeo de esquinas",
+        gea::idioma::tr("cust.redondeo"),
         actual.redondeo.unwrap_or(8) as f64,
         0.0,
         32.0,
@@ -133,7 +133,7 @@ fn panel_ajustes_visuales() -> GBox {
     );
     tarjeta_geom.append(&f);
     let (f, op_act) = fila_spin(
-        "Opacidad activa",
+        gea::idioma::tr("cust.op_act"),
         actual.opacidad_activa.unwrap_or(1.0) as f64,
         0.1,
         1.0,
@@ -142,7 +142,7 @@ fn panel_ajustes_visuales() -> GBox {
     );
     tarjeta_geom.append(&f);
     let (f, op_inact) = fila_spin(
-        "Opacidad inactiva",
+        gea::idioma::tr("cust.op_inact"),
         actual.opacidad_inactiva.unwrap_or(0.95) as f64,
         0.1,
         1.0,
@@ -150,36 +150,45 @@ fn panel_ajustes_visuales() -> GBox {
         2,
     );
     tarjeta_geom.append(&f);
-    let (f, blur) = fila_switch("Desenfoque (blur)", actual.blur.unwrap_or(true));
+    let (f, blur) = fila_switch(gea::idioma::tr("cust.blur"), actual.blur.unwrap_or(true));
     tarjeta_geom.append(&f);
-    let (f, anim) = fila_switch("Animaciones", actual.animaciones.unwrap_or(true));
+    let (f, anim) = fila_switch(
+        gea::idioma::tr("cust.anim"),
+        actual.animaciones.unwrap_or(true),
+    );
     tarjeta_geom.append(&f);
     p.append(&tarjeta_geom);
 
     let tarjeta_col = GBox::new(Orientation::Vertical, 10);
     tarjeta_col.add_css_class("gea-card");
-    let t_col = etiqueta("Colores sincronizados (compositor / GTK / Kitty)");
+    let t_col = etiqueta(gea::idioma::tr("cust.colores_sinc"));
     t_col.add_css_class("gea-card-title");
     tarjeta_col.append(&t_col);
     let col_act = actual.colores.as_ref();
-    let (f, c_fondo) = fila_color("Fondo (#RRGGBB)", col_act.map_or("", |c| c.fondo.as_str()));
+    let (f, c_fondo) = fila_color(
+        gea::idioma::tr("cust.c_fondo"),
+        col_act.map_or("", |c| c.fondo.as_str()),
+    );
     tarjeta_col.append(&f);
-    let (f, c_texto) = fila_color("Texto (#RRGGBB)", col_act.map_or("", |c| c.texto.as_str()));
+    let (f, c_texto) = fila_color(
+        gea::idioma::tr("cust.c_texto"),
+        col_act.map_or("", |c| c.texto.as_str()),
+    );
     tarjeta_col.append(&f);
     let (f, c_acento) = fila_color(
-        "Acento (#RRGGBB)",
+        gea::idioma::tr("cust.c_acento"),
         col_act.map_or("", |c| c.acento.as_str()),
     );
     tarjeta_col.append(&f);
     let (f, c_bact) = fila_color(
-        "Borde activo (opcional)",
+        gea::idioma::tr("cust.c_bact"),
         col_act
             .and_then(|c| c.borde_activo.as_deref())
             .unwrap_or(""),
     );
     tarjeta_col.append(&f);
     let (f, c_binact) = fila_color(
-        "Borde inactivo (opcional)",
+        gea::idioma::tr("cust.c_binact"),
         col_act
             .and_then(|c| c.borde_inactivo.as_deref())
             .unwrap_or(""),
@@ -191,13 +200,13 @@ fn panel_ajustes_visuales() -> GBox {
     let dn_act = actual.dia_noche.clone().unwrap_or_default();
     let tarjeta_dn = GBox::new(Orientation::Vertical, 10);
     tarjeta_dn.add_css_class("gea-card");
-    let t_dn = etiqueta("Alternancia Día / Noche automática");
+    let t_dn = etiqueta(gea::idioma::tr("cust.dia_noche"));
     t_dn.add_css_class("gea-card-title");
     tarjeta_dn.append(&t_dn);
-    let (f, dn_activo) = fila_switch("Activar cambio por franja horaria", dn_act.activo);
+    let (f, dn_activo) = fila_switch(gea::idioma::tr("cust.dn_activo"), dn_act.activo);
     tarjeta_dn.append(&f);
     let (f, dn_hora_dia) = fila_spin(
-        "Inicio del día (hora 0–23)",
+        gea::idioma::tr("cust.dn_dia"),
         dn_act.hora_dia as f64,
         0.0,
         23.0,
@@ -206,7 +215,7 @@ fn panel_ajustes_visuales() -> GBox {
     );
     tarjeta_dn.append(&f);
     let (f, dn_hora_noche) = fila_spin(
-        "Inicio de la noche (hora 0–23)",
+        gea::idioma::tr("cust.dn_noche"),
         dn_act.hora_noche as f64,
         0.0,
         23.0,
@@ -214,11 +223,14 @@ fn panel_ajustes_visuales() -> GBox {
         0,
     );
     tarjeta_dn.append(&f);
-    let (f, dn_estilo_dia) = fila_color("Paleta / estilo de día", &dn_act.estilo_dia);
+    let (f, dn_estilo_dia) = fila_color(gea::idioma::tr("cust.dn_estilo_dia"), &dn_act.estilo_dia);
     tarjeta_dn.append(&f);
-    let (f, dn_estilo_noche) = fila_color("Paleta / estilo de noche", &dn_act.estilo_noche);
+    let (f, dn_estilo_noche) = fila_color(
+        gea::idioma::tr("cust.dn_estilo_noche"),
+        &dn_act.estilo_noche,
+    );
     tarjeta_dn.append(&f);
-    let nota_dn = etiqueta("Si hay un juego abierto, el cambio se pospone automáticamente.");
+    let nota_dn = etiqueta(gea::idioma::tr("cust.dn_nota"));
     nota_dn.add_css_class("dim-label");
     tarjeta_dn.append(&nota_dn);
     p.append(&tarjeta_dn);
@@ -226,14 +238,20 @@ fn panel_ajustes_visuales() -> GBox {
     // Escala y monitor objetivo para barras, shells y docks
     let tarjeta_capas = GBox::new(Orientation::Vertical, 10);
     tarjeta_capas.add_css_class("gea-card");
-    let t_capas = etiqueta("Barras, shells y docks (escala y monitor)");
+    let t_capas = etiqueta(gea::idioma::tr("cust.escala_monitor"));
     t_capas.add_css_class("gea-card-title");
     tarjeta_capas.append(&t_capas);
 
     let fila_esc = GBox::new(Orientation::Horizontal, 12);
-    let lbl_esc = etiqueta("Escala preferida");
+    let lbl_esc = etiqueta(gea::idioma::tr("cust.escala"));
     lbl_esc.set_hexpand(true);
-    let dd_escala = DropDown::from_strings(&["Automática", "75%", "100%", "125%", "150%"]);
+    let dd_escala = DropDown::from_strings(&[
+        gea::idioma::tr("cust.escala_auto"),
+        "75%",
+        "100%",
+        "125%",
+        "150%",
+    ]);
     dd_escala.set_selected(match actual.escala_ui {
         Some(75) => 1,
         Some(100) => 2,
@@ -246,10 +264,14 @@ fn panel_ajustes_visuales() -> GBox {
     tarjeta_capas.append(&fila_esc);
 
     let fila_mon = GBox::new(Orientation::Horizontal, 12);
-    let lbl_mon = etiqueta("Monitor preferido");
+    let lbl_mon = etiqueta(gea::idioma::tr("cust.monitor"));
     lbl_mon.set_hexpand(true);
-    let dd_monitor =
-        DropDown::from_strings(&["Automático", "Principal", "Secundario", "Personalizado"]);
+    let dd_monitor = DropDown::from_strings(&[
+        gea::idioma::tr("cust.mon_auto"),
+        gea::idioma::tr("cust.mon_princ"),
+        gea::idioma::tr("cust.mon_sec"),
+        gea::idioma::tr("cust.mon_custom"),
+    ]);
     let mon_txt = actual.monitor_preferido.as_deref().unwrap_or("");
     let (mon_idx, mon_custom) = match mon_txt {
         "" => (0, ""),
@@ -262,23 +284,23 @@ fn panel_ajustes_visuales() -> GBox {
     fila_mon.append(&dd_monitor);
     tarjeta_capas.append(&fila_mon);
 
-    let (f, entry_mon) = fila_color("Nombre de salida (ej. HDMI-A-1, DP-1)", mon_custom);
+    let (f, entry_mon) = fila_color(gea::idioma::tr("cust.mon_salida"), mon_custom);
     entry_mon.set_placeholder_text(Some("HDMI-A-1 / DP-1"));
     tarjeta_capas.append(&f);
-    let nota_hw = etiqueta("Estas preferencias se aplican a las capas gestionadas por Gea sin modificar el bloque GEA HARDWARE.");
+    let nota_hw = etiqueta(gea::idioma::tr("cust.mon_nota"));
     nota_hw.add_css_class("dim-label");
     tarjeta_capas.append(&nota_hw);
     p.append(&tarjeta_capas);
 
     let acciones = GBox::new(Orientation::Horizontal, 8);
-    let aplicar = Button::with_label("Guardar y aplicar");
+    let aplicar = Button::with_label(gea::idioma::tr("cust.guardar_aplicar"));
     aplicar.add_css_class("suggested-action");
-    let restablecer = Button::with_label("Restablecer al estilo del autor");
+    let restablecer = Button::with_label(gea::idioma::tr("cust.restablecer"));
     acciones.append(&aplicar);
     acciones.append(&restablecer);
     p.append(&acciones);
 
-    let estado = etiqueta("Los cambios solo modifican el bloque delimitado de Gea.");
+    let estado = etiqueta(gea::idioma::tr("cust.estado_ini"));
     estado.add_css_class("dim-label");
     p.append(&estado);
 
@@ -297,7 +319,7 @@ fn panel_ajustes_visuales() -> GBox {
             }),
             (None, None, None) => None,
             _ => {
-                est.set_label("Para sincronizar colores completa fondo, texto y acento (#RRGGBB).");
+                est.set_label(gea::idioma::tr("cust.estado_colores"));
                 return;
             }
         };

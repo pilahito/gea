@@ -109,29 +109,26 @@ use gea::sistema::{self, AjustesSistema};
 
 fn guardar_sistema(a: &AjustesSistema, estado: &Label) {
     if let Err(e) = sistema::guardar(a) {
-        estado.set_label(&format!("No se pudo guardar: {e}"));
+        estado.set_label(&format!("Error: {e}"));
     } else {
-        estado.set_label("Ajustes guardados.");
+        estado.set_label(gea::idioma::tr("cfg.guardados"));
     }
 }
 
 fn pagina_opciones() -> GBox {
-    let p = pagina("Configuración");
-    let estado = etiqueta("Ajustes esenciales de Gea.");
+    let p = pagina(gea::idioma::tr("sys.configuracion"));
+    let estado = etiqueta(gea::idioma::tr("cfg.esenciales"));
     estado.add_css_class("dim-label");
 
     let sys = Rc::new(std::cell::RefCell::new(sistema::cargar()));
     let esenciales = GBox::new(Orientation::Vertical, 10);
     esenciales.add_css_class("gea-card");
-    let t_es = etiqueta("Uso diario");
+    let t_es = etiqueta(gea::idioma::tr("cfg.uso_diario"));
     t_es.add_css_class("gea-card-title");
     esenciales.append(&t_es);
 
     let lb_es = lista();
-    let sw_hw_row = fila_con_interruptor(
-        "Activar capa de hardware protegida al instalar",
-        sys.borrow().proteger_hardware,
-    );
+    let sw_hw_row = fila_con_interruptor(gea::idioma::tr("cfg.hw"), sys.borrow().proteger_hardware);
     if let Some(sw) = sw_hw_row
         .child()
         .and_then(|c| c.last_child())
@@ -148,7 +145,7 @@ fn pagina_opciones() -> GBox {
     lb_es.append(&sw_hw_row);
 
     let sw_juego_row = fila_con_interruptor(
-        "Pausar cambios si hay un juego abierto",
+        gea::idioma::tr("cfg.pausa_juegos"),
         sys.borrow().pausa_juegos,
     );
     if let Some(sw) = sw_juego_row
@@ -167,7 +164,7 @@ fn pagina_opciones() -> GBox {
     lb_es.append(&sw_juego_row);
 
     let sw_perf_row = fila_con_interruptor(
-        "Modo rendimiento automático al jugar (Hyprland)",
+        gea::idioma::tr("cfg.modo_rendimiento"),
         sys.borrow().modo_rendimiento_juegos,
     );
     if let Some(sw) = sw_perf_row
@@ -190,7 +187,7 @@ fn pagina_opciones() -> GBox {
     fila_rb.set_margin_bottom(8);
     fila_rb.set_margin_start(12);
     fila_rb.set_margin_end(12);
-    let lbl_rb = etiqueta("Duración de auto-rollback (segundos)");
+    let lbl_rb = etiqueta(gea::idioma::tr("cfg.rollback_seg"));
     lbl_rb.set_hexpand(true);
     let adj_rb = gtk4::Adjustment::new(
         sys.borrow().rollback_segundos as f64,
@@ -216,7 +213,7 @@ fn pagina_opciones() -> GBox {
     lb_es.append(&row_rb);
     esenciales.append(&lb_es);
 
-    let btn_limpiar = Button::with_label("Limpiar caché de miniaturas");
+    let btn_limpiar = Button::with_label(gea::idioma::tr("cfg.limpiar_cache"));
     {
         let e = estado.clone();
         btn_limpiar.connect_clicked(move |_| {
@@ -230,7 +227,7 @@ fn pagina_opciones() -> GBox {
     esenciales.append(&estado);
     p.append(&esenciales);
 
-    let expander = gtk4::Expander::new(Some("Reconocimiento de imágenes avanzado"));
+    let expander = gtk4::Expander::new(Some(gea::idioma::tr("cfg.clip_expander")));
     expander.set_expanded(false);
     let caja_clip = GBox::new(Orientation::Vertical, 8);
     caja_clip.set_margin_top(8);

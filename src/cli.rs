@@ -506,7 +506,13 @@ fn cmd_rotate(args: &[String], es: bool) -> Result<(), String> {
             Ok(())
         }
         Decision::Cambiar(e) => {
-            let perfil = e.perfil.clone().ok_or("sin perfil")?;
+            let perfil = e.perfil.clone().ok_or_else(|| {
+                if es {
+                    "sin perfil".to_string()
+                } else {
+                    "missing profile".to_string()
+                }
+            })?;
             let script = std::env::var("HOME")
                 .map(|h| format!("{h}/dotfiles-perfiles/cambiar-perfil.sh"))
                 .unwrap_or_default();
@@ -560,7 +566,13 @@ fn cmd_colors(args: &[String], es: bool) -> Result<(), String> {
     let filtro = args
         .get(1)
         .map(|c| {
-            Color::desde_nombre(c).ok_or_else(|| format!("unknown color / color desconocido: {c}"))
+            Color::desde_nombre(c).ok_or_else(|| {
+                if es {
+                    format!("color desconocido: {c}")
+                } else {
+                    format!("unknown color: {c}")
+                }
+            })
         })
         .transpose()?;
     let mut lista = Vec::new();
@@ -588,23 +600,44 @@ fn cmd_shells(args: &[String], es: bool) -> Result<(), String> {
     let todos = args.iter().any(|a| a == "--todos" || a == "--all");
     let shells = catalogo::cargar();
     if let Some(id) = args.iter().find(|a| !a.starts_with("--")) {
-        let s = catalogo::buscar(&shells, id).ok_or_else(|| format!("unknown shell: {id}"))?;
+        let s = catalogo::buscar(&shells, id).ok_or_else(|| {
+            if es {
+                format!("shell desconocido: {id}")
+            } else {
+                format!("unknown shell: {id}")
+            }
+        })?;
         println!("{} — {}", s.nombre, catalogo::a_candidato(&s).url);
         println!(
-            "Motor: {} ({})",
+            "{}: {} ({})",
+            if es { "Motor" } else { "Engine" },
             s.motor,
             if catalogo::motor_listo(&s) {
-                "OK"
+                if es {
+                    "listo"
+                } else {
+                    "ready"
+                }
+            } else if es {
+                "no instalado"
             } else {
                 "missing"
             }
         );
-        println!("Compositores: {}", s.compositores.join(", "));
+        println!(
+            "{}: {}",
+            if es { "Compositores" } else { "Compositors" },
+            s.compositores.join(", ")
+        );
         if !s.instalar.is_empty() {
-            println!("Install: {}", s.instalar);
+            println!(
+                "{}: {}",
+                if es { "Instalar" } else { "Install" },
+                s.instalar
+            );
         }
         if let Some(n) = &s.nota_compatibilidad {
-            println!("Note: {n}");
+            println!("{}: {n}", if es { "Nota" } else { "Note" });
         }
         return Ok(());
     }

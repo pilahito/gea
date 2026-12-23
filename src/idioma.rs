@@ -313,6 +313,84 @@ pub const TEXTOS_UI: &[(&str, &str, &str)] = &[
     ("cat.editar", "Editar", "Edit"),
     ("cat.duplicar", "Duplicar", "Duplicate"),
     ("cat.eliminar", "Eliminar", "Delete"),
+    // Apariencia (ui_apariencia.rs)
+    ("apr.titulo", "Apariencia", "Appearance"),
+    (
+        "apr.subtitulo",
+        "Unifica los colores de Gea y del dock nativo. Vitreus/Iris sigue el fondo o la paleta elegida; Gea puede leer sus colores sin modificar el shell.",
+        "Unifies colors for Gea and the native dock. Vitreus/Iris tracks the wallpaper or selected palette; Gea reads its colors without modifying the shell.",
+    ),
+    ("apr.paleta_titulo", "Paleta de interfaz y botones", "Interface & button palette"),
+    ("apr.tema_0", "Automático · Vitreus o GTK", "Automatic · Vitreus or GTK"),
+    ("apr.tema_1", "Grafito", "Graphite"),
+    ("apr.tema_2", "Claro", "Light"),
+    ("apr.tema_3", "Azul noche", "Midnight blue"),
+    ("apr.tema_4", "Verde bosque", "Forest green"),
+    ("apr.tema_5", "Alto contraste", "High contrast"),
+    ("apr.tema_6", "Seguir Vitreus / Iris", "Follow Vitreus / Iris"),
+    ("apr.tema_7", "Paleta personalizada", "Custom palette"),
+    ("apr.no_vitreus", "Vitreus no detectado; usando la paleta de reserva.", "Vitreus not detected; using fallback palette."),
+    ("apr.local", "Paleta local de Gea.", "Local Gea palette."),
+    ("apr.generar_titulo", "Generar desde un fondo o dotfile", "Generate from a wallpaper or dotfile"),
+    ("apr.generar_hint", "Imagen, palette.plm o #RRGGBB", "Image, palette.plm or #RRGGBB"),
+    ("apr.elegir_archivo", "Elegir archivo", "Choose file"),
+    ("apr.generar", "Generar", "Generate"),
+    (
+        "apr.generar_nota",
+        "Para un dotfile, elige su paleta de Vitreus o una imagen de su fondo. No se ejecutan los archivos de configuración.",
+        "For a dotfile, pick its Vitreus palette or wallpaper image. Configuration files are never executed.",
+    ),
+    ("apr.guardada", "Apariencia guardada.", "Appearance saved."),
+    ("apr.elige_entrada", "Elige un color, una imagen o una paleta.", "Pick a color, image, or palette."),
+    ("apr.generando", "Generando colores…", "Generating colors…"),
+    ("apr.paleta_guardada", "Paleta personalizada guardada.", "Custom palette saved."),
+    ("apr.paleta_error", "No se pudo generar la paleta.", "Could not generate palette."),
+    ("apr.dock_titulo", "Dock de Vitreus", "Vitreus dock"),
+    (
+        "apr.dock_desc",
+        "Con Iris activo y un fondo reconocido por Vitreus, el dock sigue los colores de la imagen. El modo Automático o Seguir Vitreus hace que Gea use esa misma paleta. Para compartir una paleta personalizada, expórtala y elígela en Ajustes → Tema → Yours de Vitreus.",
+        "With Iris active and a wallpaper recognized by Vitreus, the dock tracks the image colors. Automatic or Follow Vitreus keeps Gea on the same palette. To share a custom palette, export it and select it in Vitreus under Settings → Theme → Yours.",
+    ),
+    ("apr.exportar", "Exportar paleta para Vitreus", "Export palette for Vitreus"),
+    ("apr.exportar_aviso", "Genera una paleta personalizada o elige Seguir Vitreus primero.", "Generate a custom palette or choose Follow Vitreus first."),
+    ("apr.exportar_q", "¿Exportar una paleta de colores nueva?", "Export a new color palette?"),
+    ("apr.chooser_titulo", "Elegir imagen o paleta del dotfile", "Choose image or dotfile palette"),
+    ("apr.elegir", "Elegir", "Choose"),
+    ("apr.cancelar", "Cancelar", "Cancel"),
+    // Personalizar (ui_personalizar.rs)
+    ("cust.gaps_in", "Espacio interior (gaps_in)", "Inner gaps (gaps_in)"),
+    ("cust.gaps_out", "Espacio exterior (gaps_out)", "Outer gaps (gaps_out)"),
+    ("cust.borde", "Grosor de borde", "Border width"),
+    ("cust.redondeo", "Redondeo de esquinas", "Corner rounding"),
+    ("cust.op_act", "Opacidad activa", "Active opacity"),
+    ("cust.op_inact", "Opacidad inactiva", "Inactive opacity"),
+    ("cust.blur", "Desenfoque (blur)", "Blur"),
+    ("cust.anim", "Animaciones", "Animations"),
+    ("cust.c_fondo", "Fondo (#RRGGBB)", "Background (#RRGGBB)"),
+    ("cust.c_texto", "Texto (#RRGGBB)", "Foreground (#RRGGBB)"),
+    ("cust.c_acento", "Acento (#RRGGBB)", "Accent (#RRGGBB)"),
+    ("cust.c_bact", "Borde activo (opcional)", "Active border (optional)"),
+    ("cust.c_binact", "Borde inactivo (opcional)", "Inactive border (optional)"),
+    ("cust.dn_activo", "Activar cambio por franja horaria", "Enable schedule-based switching"),
+    ("cust.dn_dia", "Inicio del día (hora 0–23)", "Day start (hour 0–23)"),
+    ("cust.dn_noche", "Inicio de la noche (hora 0–23)", "Night start (hour 0–23)"),
+    ("cust.dn_estilo_dia", "Paleta / estilo de día", "Day palette / style"),
+    ("cust.dn_estilo_noche", "Paleta / estilo de noche", "Night palette / style"),
+    ("cust.dn_nota", "Si hay un juego abierto, el cambio se pospone automáticamente.", "If a game is running, switching is automatically deferred."),
+    ("cust.escala", "Escala preferida", "Preferred scale"),
+    ("cust.escala_auto", "Automática", "Automatic"),
+    ("cust.monitor", "Monitor preferido", "Preferred monitor"),
+    ("cust.mon_auto", "Automático", "Automatic"),
+    ("cust.mon_princ", "Principal", "Primary"),
+    ("cust.mon_sec", "Secundario", "Secondary"),
+    ("cust.mon_custom", "Personalizado", "Custom"),
+    ("cust.mon_salida", "Nombre de salida (ej. HDMI-A-1, DP-1)", "Output name (e.g. HDMI-A-1, DP-1)"),
+    ("cust.mon_nota", "Estas preferencias se aplican a las capas gestionadas por Gea sin modificar el bloque GEA HARDWARE.", "These preferences apply to Gea-managed layers without modifying the GEA HARDWARE block."),
+    ("cust.estado_ini", "Los cambios solo modifican el bloque delimitado de Gea.", "Changes only modify Gea's delimited block."),
+    ("cust.estado_colores", "Para sincronizar colores completa fondo, texto y acento (#RRGGBB).", "To sync colors, fill background, foreground, and accent (#RRGGBB)."),
+    // Sistema / Configuración (main.rs)
+    ("cfg.guardados", "Ajustes guardados.", "Settings saved."),
+    ("cfg.avanzado_nota", "Modelos de reconocimiento de imágenes. Cada uno tiene su propia licencia.", "Image recognition models. Each model carries its own license."),
 ];
 
 pub fn tr_para(idioma: Idioma, clave: &'static str) -> &'static str {
@@ -370,5 +448,11 @@ mod pruebas_locale {
         }
         assert_eq!(tr_para(Idioma::Es, "tab.catalogo"), "Catálogo");
         assert_eq!(tr_para(Idioma::En, "tab.catalogo"), "Catalog");
+        assert_eq!(tr_para(Idioma::En, "apr.titulo"), "Appearance");
+        assert_eq!(tr_para(Idioma::En, "cust.guardar_aplicar"), "Save & apply");
+        assert_eq!(
+            tr_para(Idioma::Es, "cust.guardar_aplicar"),
+            "Guardar y aplicar"
+        );
     }
 }
