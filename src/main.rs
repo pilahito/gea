@@ -3,6 +3,7 @@
 
 mod ui_apariencia;
 mod ui_componentes;
+mod ui_personalizar;
 mod ui_tienda;
 
 use gea::biblioteca;
@@ -317,6 +318,83 @@ fn pagina_ventanas() -> GBox {
     p
 }
 
+fn pagina_hardware() -> GBox {
+    let p = pagina("Hardware local");
+    let dir_hw = gea::hardware::dir_hardware();
+    p.append(&etiqueta(&format!(
+        "Perfiles protegidos en {}. Los monitores, teclado/input y variables env/GPU nunca se sobrescriben al cambiar de escritorio.",
+        dir_hw.display()
+    )));
+    let estado = etiqueta("Sin acciones ejecutadas en esta sesión.");
+    estado.add_css_class("dim-label");
+    let fila = GBox::new(Orientation::Horizontal, 8);
+    let capturar = Button::with_label("Capturar perfil actual");
+    capturar.add_css_class("suggested-action");
+    let actualizar = Button::with_label("Recapturar (sobrescribir)");
+    fila.append(&capturar);
+    fila.append(&actualizar);
+    p.append(&fila);
+    p.append(&estado);
+
+    let capturar_fn = |forzar: bool, est: &Label| {
+        let cfg = std::env::var_os("XDG_CONFIG_HOME")
+            .filter(|v| !v.is_empty() && std::path::Path::new(v).is_absolute())
+            .map(std::path::PathBuf::from)
+            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
+        let Some(cfg) = cfg else {
+            est.set_label("No se pudo determinar ~/.config.");
+            return;
+        };
+        match gea::hardware::capturar_hardware(&cfg, &gea::hardware::dir_hardware(), forzar) {
+            Ok(r) if r.escrito => est.set_label(&format!(
+                "Perfil guardado en {} ({} líneas extraídas).",
+                r.archivo_perfil.display(),
+                r.lineas_extraidas
+            )),
+            Ok(r) => est.set_label(&format!(
+                "Ya existía {} (no se sobrescribió; usa Recapturar para actualizar).",
+                r.archivo_perfil.display()
+            )),
+            Err(e) => est.set_label(&format!("No se pudo capturar: {e}")),
+        }
+    };
+
+    let e1 = estado.clone();
+    capturar.connect_clicked(move |_| capturar_fn(false, &e1));
+    actualizar.connect_clicked(move |_| capturar_fn(true, &estado));
+    p
+}
+
+fn pagina_sistema() -> (GBox, Stack) {
+    let raiz = GBox::new(Orientation::Vertical, 10);
+    raiz.set_margin_top(12);
+    let sub = Stack::new();
+    sub.set_vexpand(true);
+    sub.set_hexpand(true);
+    let switcher = gtk4::StackSwitcher::new();
+    switcher.set_stack(Some(&sub));
+    switcher.set_halign(gtk4::Align::Start);
+    switcher.set_margin_start(24);
+    switcher.set_margin_end(24);
+    let sw_scroll = ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Automatic)
+        .vscrollbar_policy(gtk4::PolicyType::Never)
+        .child(&switcher)
+        .build();
+
+    sub.add_titled(&pagina_opciones(), Some("opciones"), "Configuración");
+    sub.add_titled(&pagina_hardware(), Some("hardware"), "Hardware");
+    sub.add_titled(&pagina_importar(), Some("importar"), "Importar");
+    sub.add_titled(&pagina_ventanas(), Some("ventanas"), "Ventanas");
+    sub.add_titled(&ui_componentes::crear(), Some("componentes"), "Componentes");
+    sub.add_titled(&pagina_rotacion(), Some("rotacion"), "Rotación");
+    sub.add_titled(&pagina_widgets(), Some("widgets"), "Widgets");
+
+    raiz.append(&sw_scroll);
+    raiz.append(&sub);
+    (raiz, sub)
+}
+
 fn construir(app: &Application) -> ApplicationWindow {
     let (_proveedor, apariencia) = ui_apariencia::crear();
     let stack = Stack::new();
@@ -325,24 +403,31 @@ fn construir(app: &Application) -> ApplicationWindow {
     stack.set_vhomogeneous(false);
     stack.set_transition_type(gtk4::StackTransitionType::Crossfade);
     stack.set_transition_duration(160);
-    stack.add_titled(
-        &ui_tienda::biblioteca_ui(),
-        Some("biblioteca"),
-        "Mi biblioteca",
-    );
-    stack.add_titled(&ui_tienda::explorar_ui(), Some("descubrir"), "Explorar");
-    stack.add_titled(&pagina_importar(), Some("importar"), "Importar dotfiles");
-    stack.add_titled(&pagina_ventanas(), Some("ventanas"), "Ventanas");
-    stack.add_titled(&pagina_rotacion(), Some("rotacion"), "Rotación");
-    stack.add_titled(&pagina_widgets(), Some("widgets"), "Widgets");
-    stack.add_titled(&pagina_opciones(), Some("opciones"), "Configuración");
+    let (sistema_ui, sistema_sub) = pagina_sistema();
 
-    stack.add_titled(&apariencia, Some("apariencia"), "Apariencia");
-    stack.add_titled(&ui_componentes::crear(), Some("componentes"), "Componentes");
-    if std::env::args().any(|a| a == "--componentes") {stack.set_visible_child_name("componentes");}
-    if std::env::args().any(|a| a == "--ventanas") {stack.set_visible_child_name("ventanas");}
-    if std::env::args().any(|a| a == "--explorar") {stack.set_visible_child_name("descubrir");}
-    if std::env::args().any(|a| a == "--apariencia") {stack.set_visible_child_name("apariencia");}
+    stack.add_titled(&ui_tienda::explorar_ui(), Some("catalogo"), "Catálogo");
+    stack.add_titled(&ui_tienda::biblioteca_ui(), Some("biblioteca"), "Biblioteca");
+    stack.add_titled(
+        &ui_personalizar::crear(apariencia),
+        Some("personalizar"),
+        "Personalizar",
+    );
+    stack.add_titled(&sistema_ui, Some("sistema"), "Sistema");
+
+    if std::env::args().any(|a| a == "--explorar") {
+        stack.set_visible_child_name("catalogo");
+    }
+    if std::env::args().any(|a| a == "--apariencia") {
+        stack.set_visible_child_name("personalizar");
+    }
+    if std::env::args().any(|a| a == "--componentes") {
+        stack.set_visible_child_name("sistema");
+        sistema_sub.set_visible_child_name("componentes");
+    }
+    if std::env::args().any(|a| a == "--ventanas") {
+        stack.set_visible_child_name("sistema");
+        sistema_sub.set_visible_child_name("ventanas");
+    }
     let barra = GBox::new(Orientation::Vertical, 0);
     barra.add_css_class("gea-navigation");
     barra.set_width_request(196);

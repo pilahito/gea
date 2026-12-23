@@ -265,13 +265,202 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
         if bloqueado||!acepta.is_active(){return;}
         let elegidas:Vec<String>=opciones.iter().filter(|(_,c)|c.is_active()).map(|(n,_)|n.clone()).collect();if elegidas.is_empty(){return;}
         let Some(mut plan)=plan.borrow_mut().take()else{return};plan.pasos.retain(|p|elegidas.iter().any(|n|p.destino.file_name().is_some_and(|x|x==n.as_str())));
-        let base=match biblioteca::ruta_datos().parent(){Some(p)=>p.to_path_buf(),None=>return};let sello=std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();let copia=base.join("copias").join(format!("perfil-{sello}"));
-        confirmado.set(true);aplicar.set_sensitive(false);d.set_deletable(false);if let Some(w)=d.widget_for_response(gtk4::ResponseType::Cancel){w.set_sensitive(false);}estado2.set_label("Preparando copia y aplicando…");for (_,c) in opciones.iter(){c.set_sensitive(false);}acepta.set_sensitive(false);
-        let d=d.clone();let estado=estado2.clone();fondo(move||{if gea::juego::hay_juego(){return Err("Hay un juego abierto o no se pudo comprobar. No se cambió nada.".into());}instalar::aplicar(&plan,&copia)},move|r|{
-            estado.set_label(&match r{Ok(p)=>format!("Aplicado. Copia: {}. Cierra sesión y vuelve a entrar si el perfil lo necesita; reinicia solo si lo requiere el sistema. Puedes restaurarlo desde Biblioteca.",p.display()),Err(e)=>format!("No se completó: {e}")});
-            // Permitir cerrar una vez terminado.
-            d.set_deletable(true);if let Some(w)=d.widget_for_response(gtk4::ResponseType::Cancel){w.set_sensitive(true);}d.add_button("Cerrar",gtk4::ResponseType::Close);d.connect_response(|d,r|if r==gtk4::ResponseType::Close||r==gtk4::ResponseType::Cancel{d.close()});
-        });
+        let base = match biblioteca::ruta_datos().parent() {
+            Some(p) => p.to_path_buf(),
+            None => return,
+        };
+        let sello = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let copia_id = format!("perfil-{sello}");
+        let copia = base.join("copias").join(&copia_id);
+        let plat = plan
+            .plataformas
+            .first()
+            .map(|p| p.nombre.to_string())
+            .unwrap_or_else(|| "desconocida".into());
+        let destino_cfg = config().ok();
+        confirmado.set(true);
+        aplicar.set_sensitive(false);
+        d.set_deletable(false);
+        if let Some(w) = d.widget_for_response(gtk4::ResponseType::Cancel) {
+            w.set_sensitive(false);
+        }
+        estado2.set_label("Preparando copia, aplicando hardware y activando resguardo…");
+        for (_, c) in opciones.iter() {
+            c.set_sensitive(false);
+        }
+        acepta.set_sensitive(false);
+        let d = d.clone();
+        let estado = estado2.clone();
+        fondo(
+            move || -> Result<(PathBuf, Option<String>), String> {
+                if gea::juego::hay_juego() {
+                    return Err(
+                        "Hay un juego abierto o no se pudo comprobar. No se cambió nada.".into(),
+                    );
+                }
+                let dir_hw = gea::hardware::dir_hardware();
+                if let Some(cfg) = &destino_cfg {
+                    let _ = gea::hardware::capturar_hardware(cfg, &dir_hw, false);
+                }
+                let (copia_creada, _) = instalar::aplicar_con_hardware(&plan, &copia, &dir_hw)?;
+                let aviso_rb = if let Some(cfg) = &destino_cfg {
+                    gea::rollback::iniciar_transaccion(
+                        &copia_id,
+                        &plat,
+                        cfg,
+                        gea::rollback::SEGUNDOS_POR_DEFECTO,
+                    )
+                    .err()
+                } else {
+                    None
+                };
+                Ok((copia_creada, aviso_rb))
+            },
+            move |r| {
+                d.set_deletable(true);
+                if let Some(w) = d.widget_for_response(gtk4::ResponseType::Cancel) {
+                    w.set_sensitive(true);
+                }
+                match r {
+                    Ok((p, aviso_rb)) => {
+                        if let Some(aviso) = aviso_rb {
+                            estado.set_label(&format!(
+                                "Aplicado. Copia: {}. No se pudo activar auto-rollback: {aviso}",
+                                p.display()
+                            ));
+                            d.add_button("Cerrar", gtk4::ResponseType::Close);
+                            d.connect_response(|d, r| {
+                                if r == gtk4::ResponseType::Close
+                                    || r == gtk4::ResponseType::Cancel
+                                {
+                                    d.close();
+                                }
+                            });
+                        } else {
+                            let padre = d.transient_for();
+                            d.close();
+                            mostrar_cuenta_atras_rollback(padre, p);
+                        }
+                    }
+                    Err(e) => {
+                        estado.set_label(&format!("No se completó: {e}"));
+                        d.add_button("Cerrar", gtk4::ResponseType::Close);
+                        d.connect_response(|d, r| {
+                            if r == gtk4::ResponseType::Close || r == gtk4::ResponseType::Cancel {
+                                d.close();
+                            }
+                        });
+                    }
+                }
+            },
+        );
+    });
+    d.present();
+}
+
+/// Diálogo modal de confirmación con cuenta atrás de 30 s tras aplicar un cambio.
+/// Si expira o el usuario pulsa «Revertir ahora», restaura la copia validando su SHA-256.
+fn mostrar_cuenta_atras_rollback(padre: Option<gtk4::Window>, copia: PathBuf) {
+    let d = gtk4::Dialog::builder()
+        .title("¿Mantener los cambios?")
+        .modal(true)
+        .deletable(false)
+        .default_width(480)
+        .build();
+    if let Some(w) = padre.as_ref() {
+        d.set_transient_for(Some(w));
+    }
+    let revertir = d.add_button("Revertir ahora", gtk4::ResponseType::Reject);
+    revertir.add_css_class("destructive-action");
+    let mantener = d.add_button("Mantener cambios", gtk4::ResponseType::Accept);
+    mantener.add_css_class("suggested-action");
+
+    let c = GBox::new(Orientation::Vertical, 12);
+    c.set_margin_top(18);
+    c.set_margin_bottom(18);
+    c.set_margin_start(20);
+    c.set_margin_end(20);
+    let restantes = Rc::new(Cell::new(gea::rollback::SEGUNDOS_POR_DEFECTO));
+    let contador = texto(&format!(
+        "Quedan {} s antes de revertir automáticamente a tu configuración anterior.",
+        restantes.get()
+    ));
+    let detalle = secundario(&format!(
+        "Copia de seguridad: {}\nSi la sesión se bloquea, el guardián restaurará automáticamente o puedes ejecutar: gea panic",
+        copia.display()
+    ));
+    c.append(&contador);
+    c.append(&detalle);
+    d.content_area().append(&c);
+
+    let resuelto = Rc::new(Cell::new(false));
+    let r_timer = resuelto.clone();
+    let rest_timer = restantes.clone();
+    let cont_timer = contador.clone();
+    let d_timer = d.clone();
+    let rev_timer = revertir.clone();
+    let man_timer = mantener.clone();
+    glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
+        if r_timer.get() {
+            return glib::ControlFlow::Break;
+        }
+        let n = rest_timer.get().saturating_sub(1);
+        rest_timer.set(n);
+        if n == 0 {
+            r_timer.set(true);
+            rev_timer.set_sensitive(false);
+            man_timer.set_sensitive(false);
+            cont_timer.set_label("Tiempo agotado. Revirtiendo a la copia anterior…");
+            let d_done = d_timer.clone();
+            let c_done = cont_timer.clone();
+            fondo(gea::rollback::revertir_ahora, move |res| {
+                match res {
+                    Ok(_) => d_done.close(),
+                    Err(e) => {
+                        c_done.set_label(&format!("No se pudo revertir: {e}"));
+                        d_done.set_deletable(true);
+                    }
+                }
+            });
+            return glib::ControlFlow::Break;
+        }
+        cont_timer.set_label(&format!(
+            "Quedan {n} s antes de revertir automáticamente a tu configuración anterior."
+        ));
+        glib::ControlFlow::Continue
+    });
+
+    d.connect_response(move |d, resp| {
+        if resuelto.get() {
+            return;
+        }
+        resuelto.set(true);
+        revertir.set_sensitive(false);
+        mantener.set_sensitive(false);
+        if resp == gtk4::ResponseType::Accept {
+            if let Err(e) = gea::rollback::confirmar_cambio() {
+                contador.set_label(&format!("Error al confirmar: {e}"));
+                d.set_deletable(true);
+                return;
+            }
+            d.close();
+        } else {
+            contador.set_label("Revirtiendo a la copia anterior…");
+            let d_done = d.clone();
+            let c_done = contador.clone();
+            fondo(gea::rollback::revertir_ahora, move |res| {
+                match res {
+                    Ok(_) => d_done.close(),
+                    Err(e) => {
+                        c_done.set_label(&format!("No se pudo revertir: {e}"));
+                        d_done.set_deletable(true);
+                    }
+                }
+            });
+        }
     });
     d.present();
 }
@@ -693,9 +882,17 @@ pub fn explorar_ui() -> GBox {
     navegacion.append(&contador);
     navegacion.append(&siguiente);
     p.append(&navegacion);
-    let cache = Rc::new(RefCell::new(
-        explorador::cargar(&explorador::ruta()).unwrap_or_default(),
-    ));
+    let mut inicial = explorador::cargar(&explorador::ruta()).unwrap_or_default();
+    for s in gea::catalogo::cargar() {
+        let cand = gea::catalogo::a_candidato(&s);
+        let clave = gea::origen::identidad_enlace(&cand.url).unwrap_or_else(|| cand.id.clone());
+        inicial.fichas.entry(clave).or_insert(explorador::Ficha {
+            candidato: cand,
+            categorias: vec!["shells".into()],
+            ultima_vez: 0,
+        });
+    }
+    let cache = Rc::new(RefCell::new(inicial));
     let pintar: Rc<dyn Fn()> = Rc::new({
         let g = g.clone();
         let categoria = categoria.clone();
