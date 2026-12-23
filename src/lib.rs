@@ -33,3 +33,4 @@ pub mod paquetes;
 pub mod paleta;
 
 pub mod componentes;
+pub mod rutas;

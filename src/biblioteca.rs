@@ -88,11 +88,7 @@ impl Biblioteca {
 }
 
 pub fn ruta_datos() -> PathBuf {
-    let base = std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".local/share")))
-        .unwrap_or_else(|| PathBuf::from("."));
-    base.join("gea").join("biblioteca.json")
+    crate::rutas::dir_datos().join("biblioteca.json")
 }
 
 pub fn cargar(ruta: &Path) -> Result<Biblioteca, String> {

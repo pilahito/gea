@@ -9,8 +9,17 @@ struct Ajustes{
     #[serde(default)] personalizada:Option<Paleta>,
 }
 const NOMBRES:&[&str]=&["Automático · Vitreus o GTK","Grafito","Claro","Azul noche","Verde bosque","Alto contraste","Seguir Vitreus / Iris","Paleta personalizada"];
-fn ruta()->PathBuf{gea::biblioteca::ruta_datos().with_file_name("apariencia.json")}
-fn cargar()->Ajustes{std::fs::read(ruta()).ok().and_then(|b|serde_json::from_slice(&b).ok()).unwrap_or_default()}
+fn ruta() -> PathBuf {
+    gea::rutas::ruta_apariencia()
+}
+fn ruta_legado() -> PathBuf {
+    gea::rutas::ruta_apariencia_legado()
+}
+fn cargar() -> Ajustes {
+    gea::rutas::leer_con_fallback(&ruta(), &ruta_legado())
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
 fn oscuro()->bool{gtk4::Settings::default().is_some_and(|s|s.is_gtk_application_prefer_dark_theme()||s.gtk_theme_name().is_some_and(|t|t.to_lowercase().contains("dark")))}
 fn dinamica(a:&Ajustes)->Option<Paleta>{
     match a.tema{0|6=>paleta::leer_vitreus().ok(),7=>a.personalizada.clone(),_=>None}
