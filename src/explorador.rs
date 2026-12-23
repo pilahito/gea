@@ -597,5 +597,28 @@ mod tests {
         e.ultima_barrida=0;
         assert_eq!(e.barrer_fuentes(Some("ia"),Some(Fuente::Lemmy),|_|panic!("fuente incompatible")).consultadas,0);
     }
+    #[test]
+    fn clasificacion_real_no_etiqueta_cursores_como_dotfiles() {
+        let mut f = Ficha {
+            candidato: Candidato {
+                id: "1".into(),
+                nombre_completo: "Bibata-Cursor".into(),
+                url: "https://github.com/ful1e5/Bibata_Cursor".into(),
+                descripcion: "Modern cursor theme for Linux".into(),
+                estrellas: 10,
+                licencia: None,
+                preview_url: None,
+            },
+            categorias: vec!["hyprland".into()],
+            ultima_vez: 0,
+        };
+        assert_eq!(etiqueta_categoria_real(&f), "Cursores");
+        assert!(es_widget_o_complemento(&f));
+        f.candidato.nombre_completo = "mi-dotfiles".into();
+        f.candidato.descripcion = "Hyprland dotfiles setup".into();
+        f.candidato.url = "https://github.com/user/hypr-dots".into();
+        assert_eq!(etiqueta_categoria_real(&f), "Dotfiles · Hyprland");
+        assert!(!es_widget_o_complemento(&f));
+    }
 
 }

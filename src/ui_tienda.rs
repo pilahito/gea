@@ -79,6 +79,11 @@ fn limpiar(g: &FlowBox) {
         g.remove(&h);
     }
 }
+fn limpiar_box(b: &GBox) {
+    while let Some(h) = b.first_child() {
+        b.remove(&h);
+    }
+}
 fn fondo<T: Send + 'static>(
     trabajo: impl FnOnce() -> T + Send + 'static,
     fin: impl FnOnce(T) + 'static,
@@ -482,35 +487,478 @@ fn descargar_en(b: &Button, url: String, estado: Label, fin: Rc<dyn Fn()>) {
     );
 }
 
+/// Crea una cabecera visual 16:9 con placeholder limpio y carga la miniatura en segundo plano.
+fn miniatura_16_9(clave: String, url_repo: String, preview_url: Option<String>, altura: i32) -> GBox {
+    let marco = GBox::new(Orientation::Vertical, 0);
+    marco.set_height_request(altura);
+    marco.set_hexpand(true);
+    marco.add_css_class("gea-preview-box");
+    marco.set_valign(gtk4::Align::Center);
+    let placeholder = gtk4::Image::from_icon_name("image-x-generic-symbolic");
+    placeholder.set_pixel_size(32);
+    placeholder.set_vexpand(true);
+    placeholder.set_halign(gtk4::Align::Center);
+    placeholder.set_valign(gtk4::Align::Center);
+    placeholder.add_css_class("dim-label");
+    marco.append(&placeholder);
+
+    let dir_cache = gea::rutas::dir_cache();
+    if let Some(hit) = gea::previews::buscar_en_cache(&dir_cache, &clave) {
+        let pic = gtk4::Picture::for_filename(hit);
+        pic.set_height_request(altura);
+        pic.set_can_shrink(true);
+        marco.remove(&placeholder);
+        marco.append(&pic);
+        return marco;
+    }
+
+    if url_repo.starts_with("https://") || preview_url.as_deref().is_some_and(|u| u.starts_with("https://")) {
+        let debil = marco.downgrade();
+        fondo(
+            move || gea::previews::obtener_o_descargar(&dir_cache, &clave, &url_repo, preview_url.as_deref()),
+            move |res| {
+                if let (Some(ruta), Some(m)) = (res, debil.upgrade()) {
+                    while let Some(h) = m.first_child() {
+                        m.remove(&h);
+                    }
+                    let pic = gtk4::Picture::for_filename(ruta);
+                    pic.set_height_request(altura);
+                    pic.set_can_shrink(true);
+                    m.append(&pic);
+                }
+            },
+        );
+    }
+    marco
+}
+
+fn miniatura_local(ruta: Option<PathBuf>, altura: i32) -> GBox {
+    let marco = GBox::new(Orientation::Vertical, 0);
+    marco.set_height_request(altura);
+    marco.set_hexpand(true);
+    marco.add_css_class("gea-preview-box");
+    if let Some(img) = ruta {
+        let pic = gtk4::Picture::for_filename(img);
+        pic.set_height_request(altura);
+        pic.set_can_shrink(true);
+        marco.append(&pic);
+    } else {
+        let ph = gtk4::Image::from_icon_name("image-x-generic-symbolic");
+        ph.set_pixel_size(32);
+        ph.set_vexpand(true);
+        ph.set_halign(gtk4::Align::Center);
+        ph.set_valign(gtk4::Align::Center);
+        ph.add_css_class("dim-label");
+        marco.append(&ph);
+    }
+    marco
+}
+
+fn tipo_capa_de_ficha(f: &explorador::Ficha) -> gea::capas::TipoCapa {
+    let t = format!("{} {}", f.candidato.nombre_completo, f.candidato.descripcion).to_lowercase();
+    if t.contains("cursor") {
+        gea::capas::TipoCapa::Cursores
+    } else if t.contains("icon") {
+        gea::capas::TipoCapa::Iconos
+    } else if t.contains("wallpaper") || t.contains("fondo") {
+        gea::capas::TipoCapa::Fondo
+    } else if t.contains("gtk") {
+        gea::capas::TipoCapa::TemaGtk
+    } else if t.contains("dock") || t.contains("waybar") || t.contains("polybar") {
+        gea::capas::TipoCapa::Dock
+    } else {
+        gea::capas::TipoCapa::Widget
+    }
+}
+
+type AccionVistaPrevia = Box<dyn Fn(&Button) + 'static>;
+
+struct InfoVistaPrevia<'a> {
+    titulo: &'a str,
+    subtitulo: &'a str,
+    descripcion: &'a str,
+    url: &'a str,
+    clave_preview: String,
+    preview_url: Option<String>,
+    accion_texto: Option<&'a str>,
+    accion: Option<AccionVistaPrevia>,
+}
+
+fn vista_previa_dialog(b: &Button, info: InfoVistaPrevia<'_>) {
+    let d = gtk4::Dialog::builder()
+        .title(info.titulo)
+        .modal(true)
+        .default_width(640)
+        .default_height(520)
+        .build();
+    if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+        d.set_transient_for(Some(&w));
+    }
+    d.add_button("Cerrar", gtk4::ResponseType::Close);
+    d.connect_response(|d, _| d.close());
+    let c = GBox::new(Orientation::Vertical, 12);
+    c.set_margin_top(16);
+    c.set_margin_bottom(16);
+    c.set_margin_start(18);
+    c.set_margin_end(18);
+    c.append(&miniatura_16_9(
+        info.clave_preview,
+        info.url.to_string(),
+        info.preview_url,
+        240,
+    ));
+    let h = texto(info.titulo);
+    h.add_css_class("gea-page-title");
+    c.append(&h);
+    c.append(&secundario(info.subtitulo));
+    c.append(&texto(info.descripcion));
+    let fila = GBox::new(Orientation::Horizontal, 8);
+    if !info.url.is_empty() && info.url.starts_with("https://") {
+        fila.append(&gtk4::LinkButton::with_label(info.url, "Abrir enlace"));
+    }
+    if let (Some(lbl), Some(cb)) = (info.accion_texto, info.accion) {
+        let btn = boton(lbl);
+        btn.add_css_class("suggested-action");
+        btn.connect_clicked(move |b| cb(b));
+        fila.append(&btn);
+    }
+    c.append(&fila);
+    d.content_area().append(&desplazar(&c));
+    d.present();
+}
+
+fn guardar_actual_dialog(b: &Button, refrescar: Rc<dyn Fn()>, estado: Label) {
+    let d = gtk4::Dialog::builder()
+        .title("Guardar escritorio actual")
+        .modal(true)
+        .default_width(460)
+        .build();
+    if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+        d.set_transient_for(Some(&w));
+    }
+    d.add_button("Cancelar", gtk4::ResponseType::Cancel);
+    let ok = d.add_button("Guardar", gtk4::ResponseType::Accept);
+    ok.add_css_class("suggested-action");
+    let c = GBox::new(Orientation::Vertical, 10);
+    c.set_margin_top(16);
+    c.set_margin_bottom(16);
+    c.set_margin_start(18);
+    c.set_margin_end(18);
+    let nombre = Entry::builder().placeholder_text("Nombre (p. ej. Mi escritorio hoy)").build();
+    let desc = Entry::builder().placeholder_text("Descripción opcional").build();
+    let captura = CheckButton::with_label("Intentar captura automática con grim (si hay sesión gráfica)");
+    captura.set_active(true);
+    c.append(&texto("Guarda tu compositor, ajustes visuales de Gea y capas activas."));
+    c.append(&nombre);
+    c.append(&desc);
+    c.append(&captura);
+    d.content_area().append(&c);
+    d.connect_response(move |d, r| {
+        if r != gtk4::ResponseType::Accept {
+            d.close();
+            return;
+        }
+        let n = nombre.text().trim().to_string();
+        let ds = desc.text().trim().to_string();
+        let cap = captura.is_active();
+        if n.is_empty() {
+            estado.set_label("Escribe un nombre para guardar el escritorio.");
+            return;
+        }
+        d.close();
+        let est = estado.clone();
+        let ref_fn = refrescar.clone();
+        fondo(
+            move || {
+                let cfg = config()?;
+                let capas_act = gea::capas::cargar_en(&gea::capas::ruta_capas())
+                    .unwrap_or_default()
+                    .capas
+                    .into_iter()
+                    .filter(|c| c.activa)
+                    .map(|c| c.nombre)
+                    .collect();
+                gea::perfiles::guardar_actual_en(
+                    &gea::perfiles::dir_perfiles(),
+                    &cfg,
+                    &gea::personalizacion::dir_personalizacion(),
+                    &n,
+                    &ds,
+                    (capas_act, Vec::new()),
+                    cap,
+                )
+            },
+            move |res| {
+                match res {
+                    Ok((p, true)) => est.set_label(&format!("Escritorio guardado como «{}» (con miniatura).", p.nombre)),
+                    Ok((p, false)) => est.set_label(&format!("Escritorio guardado como «{}».", p.nombre)),
+                    Err(e) => est.set_label(&format!("No se pudo guardar: {e}")),
+                }
+                ref_fn();
+            },
+        );
+    });
+    d.present();
+}
+
+fn crear_perfil_dialog(b: &Button, refrescar: Rc<dyn Fn()>, estado: Label) {
+    let d = gtk4::Dialog::builder()
+        .title("Crear perfil propio")
+        .modal(true)
+        .default_width(480)
+        .build();
+    if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+        d.set_transient_for(Some(&w));
+    }
+    d.add_button("Cancelar", gtk4::ResponseType::Cancel);
+    let ok = d.add_button("Crear", gtk4::ResponseType::Accept);
+    ok.add_css_class("suggested-action");
+    let c = GBox::new(Orientation::Vertical, 10);
+    c.set_margin_top(16);
+    c.set_margin_bottom(16);
+    c.set_margin_start(18);
+    c.set_margin_end(18);
+    let nombre = Entry::builder().placeholder_text("Nombre del perfil").build();
+    let desc = Entry::builder().placeholder_text("Descripción").build();
+    let comp = DropDown::from_strings(&["Hyprland", "Sway", "Niri", "Umbriel", "Otro"]);
+    let fondo_in = Entry::builder().placeholder_text("Ruta de fondo opcional").build();
+    let widgets_in = Entry::builder().placeholder_text("Widgets separados por coma (ej. waybar, conky)").build();
+    c.append(&nombre);
+    c.append(&desc);
+    c.append(&comp);
+    c.append(&fondo_in);
+    c.append(&widgets_in);
+    d.content_area().append(&c);
+    d.connect_response(move |d, r| {
+        if r != gtk4::ResponseType::Accept {
+            d.close();
+            return;
+        }
+        let n = nombre.text().trim().to_string();
+        if n.is_empty() {
+            estado.set_label("El perfil necesita un nombre.");
+            return;
+        }
+        let compositor = ["Hyprland", "Sway", "Niri", "Umbriel", "Otro"]
+            .get(comp.selected() as usize)
+            .copied()
+            .unwrap_or("Hyprland")
+            .to_string();
+        let fondo_opt = {
+            let t = fondo_in.text().trim().to_string();
+            (!t.is_empty()).then_some(t)
+        };
+        let widgets: Vec<String> = widgets_in
+            .text()
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let perfil = gea::perfiles::Perfil {
+            id: String::new(),
+            nombre: n,
+            descripcion: desc.text().trim().to_string(),
+            origen: gea::perfiles::OrigenPerfil::Creado,
+            compositor,
+            fondo: fondo_opt,
+            ajustes: gea::personalizacion::cargar_ajustes(&gea::personalizacion::dir_personalizacion())
+                .unwrap_or_default(),
+            widgets,
+            complementos: Vec::new(),
+            activo: false,
+            fecha_utc: String::new(),
+        };
+        d.close();
+        match gea::perfiles::crear_perfil_en(&gea::perfiles::dir_perfiles(), perfil) {
+            Ok(p) => estado.set_label(&format!("Perfil «{}» creado.", p.nombre)),
+            Err(e) => estado.set_label(&format!("No se pudo crear: {e}")),
+        }
+        refrescar();
+    });
+    d.present();
+}
+
+fn editar_perfil_dialog(
+    b: &Button,
+    perfil: gea::perfiles::Perfil,
+    refrescar: Rc<dyn Fn()>,
+    estado: Label,
+) {
+    let d = gtk4::Dialog::builder()
+        .title("Editar perfil")
+        .modal(true)
+        .default_width(480)
+        .build();
+    if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+        d.set_transient_for(Some(&w));
+    }
+    d.add_button("Cancelar", gtk4::ResponseType::Cancel);
+    let ok = d.add_button("Guardar cambios", gtk4::ResponseType::Accept);
+    ok.add_css_class("suggested-action");
+    let c = GBox::new(Orientation::Vertical, 10);
+    c.set_margin_top(16);
+    c.set_margin_bottom(16);
+    c.set_margin_start(18);
+    c.set_margin_end(18);
+    let nombre = Entry::builder()
+        .text(&perfil.nombre)
+        .placeholder_text("Nombre del perfil")
+        .build();
+    let desc = Entry::builder()
+        .text(&perfil.descripcion)
+        .placeholder_text("Descripción")
+        .build();
+    let widgets_in = Entry::builder()
+        .text(perfil.widgets.join(", "))
+        .placeholder_text("Widgets separados por coma (ej. waybar, conky)")
+        .build();
+    let comp_in = Entry::builder()
+        .text(perfil.complementos.join(", "))
+        .placeholder_text("Complementos separados por coma (ej. iconos, cursores)")
+        .build();
+    c.append(&nombre);
+    c.append(&desc);
+    c.append(&widgets_in);
+    c.append(&comp_in);
+    d.content_area().append(&c);
+    d.connect_response(move |d, r| {
+        if r != gtk4::ResponseType::Accept {
+            d.close();
+            return;
+        }
+        let n = nombre.text().trim().to_string();
+        if n.is_empty() {
+            estado.set_label("El perfil necesita un nombre.");
+            return;
+        }
+        let widgets: Vec<String> = widgets_in
+            .text()
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        let complementos: Vec<String> = comp_in
+            .text()
+            .split(',')
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+        d.close();
+        match gea::perfiles::editar_perfil_en(
+            &gea::perfiles::dir_perfiles(),
+            &perfil.id,
+            &n,
+            desc.text().trim(),
+            perfil.ajustes.clone(),
+            widgets,
+            complementos,
+        ) {
+            Ok(p) => estado.set_label(&format!("Perfil «{}» actualizado.", p.nombre)),
+            Err(e) => estado.set_label(&format!("No se pudo editar: {e}")),
+        }
+        refrescar();
+    });
+    d.present();
+}
+
 pub fn biblioteca_ui() -> GBox {
     let p = pagina(
         "Mi biblioteca",
-        "Guarda perfiles y complementos para tenerlos disponibles otro día.",
+        "Perfiles descargados, guardados del sistema y tus propias creaciones.",
     );
     let controles = GBox::new(Orientation::Horizontal, 8);
     let buscar = Entry::builder()
         .placeholder_text("Buscar en mi biblioteca")
         .hexpand(true)
         .build();
+    let guardar_actual = boton("Guardar escritorio actual");
+    guardar_actual.add_css_class("suggested-action");
+    let crear_perfil = boton("Crear perfil");
     let actualizar = boton("Actualizar");
-    let restaurar = boton("Copias de seguridad");
+    let restaurar = boton("Copias");
     controles.append(&buscar);
+    controles.append(&guardar_actual);
+    controles.append(&crear_perfil);
     controles.append(&actualizar);
     controles.append(&restaurar);
     p.append(&controles);
+
+    let filtros = DropDown::from_strings(&["Todos", "Mis creaciones", "Descargados", "Favoritos"]);
+    let fila_filtros = GBox::new(Orientation::Horizontal, 8);
+    fila_filtros.append(&filtros);
     let estado = secundario("");
-    p.append(&estado);
+    estado.set_hexpand(true);
+    fila_filtros.append(&estado);
+    p.append(&fila_filtros);
+
+    let capas_box = GBox::new(Orientation::Vertical, 6);
+    capas_box.set_margin_top(6);
+    capas_box.set_margin_bottom(6);
+    let capas_exp = gtk4::Expander::new(Some("Capas acoplables (widgets, docks, temas y fondos)"));
+    capas_exp.set_child(Some(&capas_box));
+    p.append(&capas_exp);
+
     let g = grilla();
     p.append(&desplazar(&g));
     type Refrescar = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
     let refrescar: Refrescar = Rc::new(RefCell::new(None));
     let r: Rc<dyn Fn()> = Rc::new({
         let g = g.clone();
+        let capas_box = capas_box.clone();
         let estado = estado.clone();
         let buscar = buscar.clone();
+        let filtros = filtros.clone();
         let debil = Rc::downgrade(&refrescar);
         move || {
             limpiar(&g);
+            limpiar_box(&capas_box);
+            let reg_capas = gea::capas::cargar_en(&gea::capas::ruta_capas()).unwrap_or_default();
+            if reg_capas.capas.is_empty() {
+                capas_box.append(&secundario("Sin capas independientes. Añade widgets o complementos desde Catálogo con «+ Capa»."));
+            } else {
+                for capa in reg_capas.capas {
+                    let row = GBox::new(Orientation::Horizontal, 8);
+                    let sw = gtk4::Switch::new();
+                    sw.set_active(capa.activa);
+                    sw.set_valign(gtk4::Align::Center);
+                    let lbl = texto(&format!("{} · {}", capa.nombre, capa.tipo.etiqueta()));
+                    lbl.set_hexpand(true);
+                    let quitar = boton("Quitar");
+                    {
+                        let id = capa.id.clone();
+                        let nom = capa.nombre.clone();
+                        let est = estado.clone();
+                        sw.connect_state_set(move |_, _| {
+                            match gea::capas::alternar_en(&gea::capas::ruta_capas(), &id) {
+                                Ok(act) => est.set_label(&format!(
+                                    "Capa «{nom}» {}.",
+                                    if act { "activada" } else { "desactivada" }
+                                )),
+                                Err(e) => est.set_label(&e),
+                            }
+                            glib::Propagation::Proceed
+                        });
+                    }
+                    {
+                        let id = capa.id.clone();
+                        let est = estado.clone();
+                        let debil2 = debil.clone();
+                        quitar.connect_clicked(move |_| {
+                            match gea::capas::quitar_en(&gea::capas::ruta_capas(), &id) {
+                                Ok(()) => est.set_label("Capa quitada."),
+                                Err(e) => est.set_label(&e),
+                            }
+                            if let Some(rf) = debil2.upgrade().and_then(|x| x.borrow().clone()) {
+                                rf();
+                            }
+                        });
+                    }
+                    row.append(&sw);
+                    row.append(&lbl);
+                    row.append(&quitar);
+                    capas_box.append(&row);
+                }
+            }
             let l = match biblioteca::cargar(&biblioteca::ruta_datos()) {
                 Ok(l) => l,
                 Err(e) => {
@@ -518,108 +966,307 @@ pub fn biblioteca_ui() -> GBox {
                     return;
                 }
             };
+            let propios = gea::perfiles::listar_perfiles_en(&gea::perfiles::dir_perfiles());
             let filtro = buscar.text().to_lowercase();
-            let total = l.entradas.len();
+            let modo = filtros.selected(); // 0 Todos, 1 Mis creaciones, 2 Descargados, 3 Favoritos
+            let total_propios = propios.len();
+            let total_lib = l.entradas.len();
             let descargadas = l.entradas.iter().filter(|e| galeria::descargado(e)).count();
-            estado.set_label(&format!("{total} guardados · {descargadas} descargados"));
-            if total == 0 {
+            estado.set_label(&format!(
+                "{total_propios} perfiles propios · {total_lib} guardados · {descargadas} descargados"
+            ));
+
+            let mut mostrados = 0usize;
+            if matches!(modo, 0 | 1) {
+                for perf in propios.into_iter().filter(|pf| {
+                    format!("{} {} {}", pf.nombre, pf.descripcion, pf.compositor)
+                        .to_lowercase()
+                        .contains(&filtro)
+                }) {
+                    mostrados += 1;
+                    let c = caja_tarjeta();
+                    c.append(&miniatura_local(
+                        gea::perfiles::ruta_preview(&gea::perfiles::dir_perfiles(), &perf.id),
+                        130,
+                    ));
+                    let etiqueta_sub = if perf.activo {
+                        format!("ACTIVO · {} · {}", perf.origen.etiqueta(), perf.compositor)
+                    } else {
+                        format!("{} · {}", perf.origen.etiqueta(), perf.compositor)
+                    };
+                    cabecera(&c, "preferences-desktop-display-symbolic", &perf.nombre, &etiqueta_sub);
+                    if !perf.descripcion.is_empty() {
+                        let dsc = texto(&perf.descripcion);
+                        dsc.set_lines(2);
+                        dsc.set_ellipsize(gtk4::pango::EllipsizeMode::End);
+                        c.append(&dsc);
+                    }
+                    let fila = GBox::new(Orientation::Horizontal, 6);
+                    let btn_aplicar = boton("Aplicar");
+                    btn_aplicar.add_css_class("suggested-action");
+                    {
+                        let id = perf.id.clone();
+                        let nom = perf.nombre.clone();
+                        let comp = perf.compositor.clone();
+                        let est = estado.clone();
+                        let debil2 = debil.clone();
+                        btn_aplicar.connect_clicked(move |b| {
+                            let padre = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok());
+                            let id = id.clone();
+                            let nom = nom.clone();
+                            let comp = comp.clone();
+                            let est = est.clone();
+                            let debil3 = debil2.clone();
+                            fondo(
+                                move || -> Result<(String, Option<PathBuf>), String> {
+                                    let cfg = config()?;
+                                    let (_, copia) = gea::perfiles::aplicar_perfil_en(
+                                        &gea::perfiles::dir_perfiles(),
+                                        &id,
+                                        &cfg,
+                                        &gea::personalizacion::dir_personalizacion(),
+                                        &gea::hardware::dir_hardware(),
+                                        &biblioteca::ruta_datos().with_file_name("copias"),
+                                    )?;
+                                    if let Some(cp) = &copia {
+                                        if let Some(cid) = cp.file_name().and_then(|n| n.to_str()) {
+                                            let _ = gea::rollback::iniciar_transaccion(
+                                                cid,
+                                                &comp,
+                                                &cfg,
+                                                gea::rollback::SEGUNDOS_POR_DEFECTO,
+                                            );
+                                        }
+                                    }
+                                    Ok((nom, copia))
+                                },
+                                move |res| {
+                                    match res {
+                                        Ok((nom, Some(cp))) => {
+                                            est.set_label(&format!("Perfil «{nom}» aplicado."));
+                                            mostrar_cuenta_atras_rollback(padre, cp);
+                                        }
+                                        Ok((nom, None)) => est.set_label(&format!("Perfil «{nom}» aplicado.")),
+                                        Err(e) => est.set_label(&format!("Error al aplicar perfil: {e}")),
+                                    }
+                                    if let Some(rf) = debil3.upgrade().and_then(|x| x.borrow().clone()) {
+                                        rf();
+                                    }
+                                },
+                            );
+                        });
+                    }
+                    let btn_edit = boton("Editar");
+                    {
+                        let perf_ed = perf.clone();
+                        let est = estado.clone();
+                        let debil2 = debil.clone();
+                        btn_edit.connect_clicked(move |b| {
+                            if let Some(rf) = debil2.upgrade().and_then(|x| x.borrow().clone()) {
+                                editar_perfil_dialog(b, perf_ed.clone(), rf, est.clone());
+                            }
+                        });
+                    }
+                    let btn_dup = boton("Duplicar");
+                    {
+                        let id = perf.id.clone();
+                        let est = estado.clone();
+                        let debil2 = debil.clone();
+                        btn_dup.connect_clicked(move |_| {
+                            match gea::perfiles::duplicar_perfil_en(&gea::perfiles::dir_perfiles(), &id) {
+                                Ok(np) => est.set_label(&format!("Duplicado como «{}».", np.nombre)),
+                                Err(e) => est.set_label(&e),
+                            }
+                            if let Some(rf) = debil2.upgrade().and_then(|x| x.borrow().clone()) {
+                                rf();
+                            }
+                        });
+                    }
+                    let btn_del = boton("Eliminar");
+                    {
+                        let id = perf.id.clone();
+                        let nom = perf.nombre.clone();
+                        let est = estado.clone();
+                        let debil2 = debil.clone();
+                        btn_del.connect_clicked(move |b| {
+                            let conf = gtk4::MessageDialog::builder()
+                                .modal(true)
+                                .message_type(gtk4::MessageType::Question)
+                                .text(format!("¿Eliminar «{nom}»?"))
+                                .buttons(gtk4::ButtonsType::YesNo)
+                                .build();
+                            if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+                                conf.set_transient_for(Some(&w));
+                            }
+                            let id = id.clone();
+                            let est = est.clone();
+                            let debil3 = debil2.clone();
+                            conf.connect_response(move |d, resp| {
+                                d.close();
+                                if resp == gtk4::ResponseType::Yes {
+                                    if let Err(e) = gea::perfiles::eliminar_perfil_en(
+                                        &gea::perfiles::dir_perfiles(),
+                                        &id,
+                                    ) {
+                                        est.set_label(&e);
+                                    }
+                                    if let Some(rf) = debil3.upgrade().and_then(|x| x.borrow().clone()) {
+                                        rf();
+                                    }
+                                }
+                            });
+                            conf.present();
+                        });
+                    }
+                    fila.append(&btn_aplicar);
+                    fila.append(&btn_edit);
+                    fila.append(&btn_dup);
+                    fila.append(&btn_del);
+                    c.append(&fila);
+                    g.insert(&c, -1);
+                }
+            }
+
+            if modo != 1 {
+                for e in l.entradas.into_iter().filter(|e| {
+                    let disp = galeria::descargado(e);
+                    let pasa_modo = match modo {
+                        2 => disp,
+                        3 => e.favorito,
+                        _ => true,
+                    };
+                    pasa_modo
+                        && format!("{} {}", e.nombre, e.url)
+                            .to_lowercase()
+                            .contains(&filtro)
+                }) {
+                    mostrados += 1;
+                    let c = caja_tarjeta();
+                    let disponible = galeria::descargado(&e);
+                    if disponible {
+                        let img = galeria::repo(&e).ok().and_then(|ruta| galeria::captura(&ruta));
+                        c.append(&miniatura_local(img, 130));
+                    } else {
+                        c.append(&miniatura_16_9(
+                            gea::previews::clave_preview(&e.url),
+                            e.url.clone(),
+                            None,
+                            130,
+                        ));
+                    }
+                    cabecera(
+                        &c,
+                        if disponible {
+                            "folder-symbolic"
+                        } else {
+                            "folder-download-symbolic"
+                        },
+                        &e.nombre,
+                        if disponible {
+                            "Descargado · listo para revisar"
+                        } else if gea::origen::repositorio(&e.url).is_ok() {
+                            "Guardado · disponible para descargar"
+                        } else {
+                            "Guardado · instalación externa"
+                        },
+                    );
+                    let fila = GBox::new(Orientation::Horizontal, 6);
+                    let fav = boton(if e.favorito { "★" } else { "☆" });
+                    fav.set_tooltip_text(Some("Favorito"));
+                    let id = e.id.clone();
+                    let debil2 = debil.clone();
+                    let estado2 = estado.clone();
+                    fav.connect_clicked(move |_| {
+                        if let Err(x) = galeria::marcar_favorito(&id, !e.favorito) {
+                            estado2.set_label(&x);
+                        }
+                        if let Some(r) = debil2.upgrade().and_then(|r| r.borrow().clone()) {
+                            r();
+                        }
+                    });
+                    fila.append(&fav);
+                    let prev_btn = boton("Vista previa");
+                    {
+                        let e_prev = e.clone();
+                        prev_btn.connect_clicked(move |b| {
+                            vista_previa_dialog(
+                                b,
+                                InfoVistaPrevia {
+                                    titulo: &e_prev.nombre,
+                                    subtitulo: &e_prev.url,
+                                    descripcion: if disponible {
+                                        "Repositorio descargado en tu equipo. Pulsa «Revisar y aplicar» para ver los cambios antes de instalar."
+                                    } else {
+                                        "Entrada guardada en tu biblioteca."
+                                    },
+                                    url: &e_prev.url,
+                                    clave_preview: gea::previews::clave_preview(&e_prev.url),
+                                    preview_url: None,
+                                    accion_texto: None,
+                                    accion: None,
+                                },
+                            );
+                        });
+                    }
+                    fila.append(&prev_btn);
+                    if disponible {
+                        let diagnostico = boton("Componentes");
+                        let entrada = e.clone();
+                        diagnostico.connect_clicked(move |b| {
+                            let b = b.clone();
+                            let entrada = entrada.clone();
+                            fondo(
+                                move || galeria::repo(&entrada).and_then(|p| gea::componentes::analizar(&p)),
+                                move |r| {
+                                    let l = gea::idioma::Idioma::desde(&gea::idioma::cargar_ajustes().idioma)
+                                        .unwrap_or_default();
+                                    match r {
+                                        Ok(i) => mensaje(&b, "Componentes del tema", &i.texto(l)),
+                                        Err(e) => mensaje(&b, "No se pudo analizar", &e),
+                                    }
+                                },
+                            );
+                        });
+                        fila.append(&diagnostico);
+                        let aplicar = boton("Aplicar");
+                        aplicar.add_css_class("suggested-action");
+                        let entrada = e.clone();
+                        aplicar.connect_clicked(move |b| plan_dialog(b, &entrada));
+                        fila.append(&aplicar);
+                    } else if gea::origen::repositorio(&e.url).is_ok() {
+                        let descargar = boton("Descargar");
+                        descargar.add_css_class("suggested-action");
+                        let url = e.url.clone();
+                        let estado = estado.clone();
+                        let debil = debil.clone();
+                        descargar.connect_clicked(move |b| {
+                            let f = debil
+                                .upgrade()
+                                .and_then(|r| r.borrow().clone())
+                                .unwrap_or_else(|| Rc::new(|| {}));
+                            descargar_en(b, url.clone(), estado.clone(), f);
+                        });
+                        fila.append(&descargar);
+                    } else if gea::paquetes::id_flathub(&e.url).is_some() {
+                        let b = boton("Revisar");
+                        let u = e.url.clone();
+                        let estado2 = estado.clone();
+                        b.connect_clicked(move |b| flatpak_dialog(b, u.clone(), estado2.clone()));
+                        fila.append(&b);
+                    }
+                    c.append(&fila);
+                    g.insert(&c, -1);
+                }
+            }
+
+            if mostrados == 0 {
                 let c = caja_tarjeta();
                 cabecera(
                     &c,
                     "folder-download-symbolic",
-                    "Tu biblioteca está vacía",
-                    "Abre Explorar y guarda los proyectos que te interesen.",
+                    "Sin elementos en este filtro",
+                    "Prueba otro filtro, guarda tu escritorio actual o explora Catálogo.",
                 );
-                g.insert(&c, -1);
-            }
-            for e in l.entradas.into_iter().filter(|e| {
-                format!("{} {}", e.nombre, e.url)
-                    .to_lowercase()
-                    .contains(&filtro)
-            }) {
-                let c = caja_tarjeta();
-                let disponible = galeria::descargado(&e);
-                cabecera(
-                    &c,
-                    if disponible {
-                        "folder-symbolic"
-                    } else {
-                        "folder-download-symbolic"
-                    },
-                    &e.nombre,
-                    if disponible {
-                        "Descargado · sin activar"
-                    } else if gea::origen::repositorio(&e.url).is_ok() {
-                        "Guardado · disponible para descargar"
-                    } else {
-                        "Guardado · instalación externa"
-                    },
-                );
-                // Solamente imágenes reales de repositorios descargados, no miniaturas inventadas.
-                if disponible {
-                    if let Ok(ruta) = galeria::repo(&e) {
-                        if let Some(img) = galeria::captura(&ruta) {
-                            let foto = gtk4::Picture::for_filename(img);
-                            foto.set_height_request(135);
-                            foto.set_can_shrink(true);
-                            c.append(&foto);
-                        }
-                    }
-                }
-                c.append(&gtk4::LinkButton::with_label(
-                    &e.url,
-                    "Ver publicación original",
-                ));
-                let fila = GBox::new(Orientation::Horizontal, 6);
-                let fav = boton(if e.favorito { "★" } else { "☆" });
-                fav.set_tooltip_text(Some("Favorito"));
-                let id = e.id.clone();
-                let debil2 = debil.clone();
-                let estado2 = estado.clone();
-                fav.connect_clicked(move |_| {
-                    if let Err(x) = galeria::marcar_favorito(&id, !e.favorito) {
-                        estado2.set_label(&x);
-                    }
-                    if let Some(r) = debil2.upgrade().and_then(|r| r.borrow().clone()) {
-                        r();
-                    }
-                });
-                fila.append(&fav);
-                if disponible {
-                    let diagnostico=boton("Componentes");
-                    let entrada=e.clone();
-                    diagnostico.connect_clicked(move|b|{
-                        let b=b.clone();let entrada=entrada.clone();
-                        fondo(move||galeria::repo(&entrada).and_then(|p|gea::componentes::analizar(&p)),move|r|{
-                            let l=gea::idioma::Idioma::desde(&gea::idioma::cargar_ajustes().idioma).unwrap_or_default();
-                            match r{Ok(i)=>mensaje(&b,"Componentes del tema",&i.texto(l)),Err(e)=>mensaje(&b,"No se pudo analizar",&e)}
-                        });
-                    });
-                    c.append(&diagnostico);
-                    let aplicar = boton("Revisar y aplicar");
-                    aplicar.add_css_class("suggested-action");
-                    let entrada = e.clone();
-                    aplicar.connect_clicked(move |b| plan_dialog(b, &entrada));
-                    fila.append(&aplicar);
-                } else if gea::origen::repositorio(&e.url).is_ok() {
-                    let descargar = boton("Descargar");
-                    descargar.add_css_class("suggested-action");
-                    let url = e.url.clone();
-                    let estado = estado.clone();
-                    let debil = debil.clone();
-                    descargar.connect_clicked(move |b| {
-                        let f = debil
-                            .upgrade()
-                            .and_then(|r| r.borrow().clone())
-                            .unwrap_or_else(|| Rc::new(|| {}));
-                        descargar_en(b, url.clone(), estado.clone(), f);
-                    });
-                    fila.append(&descargar);
-                } else if gea::paquetes::id_flathub(&e.url).is_some() {
-                    let b=boton("Revisar instalación");let u=e.url.clone();let estado2=estado.clone();
-                    b.connect_clicked(move|b|flatpak_dialog(b,u.clone(),estado2.clone()));fila.append(&b);
-                }
-                c.append(&fila);
                 g.insert(&c, -1);
             }
         }
@@ -628,7 +1275,15 @@ pub fn biblioteca_ui() -> GBox {
     let rr = r.clone();
     buscar.connect_changed(move |_| rr());
     let rr = r.clone();
+    filtros.connect_selected_notify(move |_| rr());
+    let rr = r.clone();
     actualizar.connect_clicked(move |_| rr());
+    let rr = r.clone();
+    let est = estado.clone();
+    guardar_actual.connect_clicked(move |b| guardar_actual_dialog(b, rr.clone(), est.clone()));
+    let rr = r.clone();
+    let est = estado.clone();
+    crear_perfil.connect_clicked(move |b| crear_perfil_dialog(b, rr.clone(), est.clone()));
     let rr = r.clone();
     let mantener = refrescar.clone();
     p.connect_map(move |_| {
@@ -868,6 +1523,33 @@ pub fn explorar_ui() -> GBox {
     let boton_fuentes = boton("Fuentes e importar catálogo");
     f2.append(&boton_fuentes);
     p.append(&f2);
+
+    let fila_rapida = GBox::new(Orientation::Horizontal, 6);
+    for (etiq, id_cat) in [
+        ("Todos", ""),
+        ("Escritorios", "shells"),
+        ("Widgets", "widgets"),
+        ("Barras/Docks", "docks"),
+        ("Fondos", "fondos"),
+        ("Temas", "temas"),
+        ("Iconos", "iconos"),
+        ("Cursores", "cursores"),
+    ] {
+        let b = boton(etiq);
+        let cat_dd = categoria.clone();
+        let target_idx = if id_cat.is_empty() {
+            0
+        } else {
+            explorador::CATEGORIAS
+                .iter()
+                .position(|(k, _, _)| *k == id_cat)
+                .map(|i| i as u32 + 1)
+                .unwrap_or(0)
+        };
+        b.connect_clicked(move |_| cat_dd.set_selected(target_idx));
+        fila_rapida.append(&b);
+    }
+    p.append(&fila_rapida);
     let estado = secundario("");
     p.append(&estado);
     let g = grilla();
@@ -889,7 +1571,7 @@ pub fn explorar_ui() -> GBox {
         inicial.fichas.entry(clave).or_insert(explorador::Ficha {
             candidato: cand,
             categorias: vec!["shells".into()],
-            ultima_vez: 0,
+            ultima_vez: u64::MAX,
         });
     }
     let cache = Rc::new(RefCell::new(inicial));
@@ -965,41 +1647,45 @@ pub fn explorar_ui() -> GBox {
             for f in fichas.into_iter().skip(actual * 20).take(20) {
                 let c = caja_tarjeta();
                 let cand = &f.candidato;
-                let categoria = f
-                    .categorias
-                    .iter()
-                    .filter_map(|k| {
-                        explorador::CATEGORIAS
-                            .iter()
-                            .find(|(id, _, _)| id == k)
-                            .map(|(_, n, _)| *n)
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" · ");
+                let categoria_txt = explorador::etiqueta_categoria_real(f);
+                let clave_prev = gea::previews::clave_preview(&cand.url);
+                c.append(&miniatura_16_9(
+                    clave_prev.clone(),
+                    cand.url.clone(),
+                    cand.preview_url.clone(),
+                    135,
+                ));
                 cabecera(
                     &c,
                     "package-x-generic-symbolic",
                     &cand.nombre_completo,
-                    &format!("{} · {}", gea::origen::etiqueta(&cand.url), categoria),
+                    &format!("{} · {categoria_txt}", gea::origen::etiqueta(&cand.url)),
                 );
                 let desc = texto(&cand.descripcion);
-                desc.set_lines(3);
+                desc.set_lines(2);
                 desc.set_ellipsize(gtk4::pango::EllipsizeMode::End);
                 c.append(&desc);
                 c.append(&secundario(&format!(
                     "{} {}  ·  {}",
-                    gea::proveedores::fuente_url(&cand.url).map(|p|p.indicador()).unwrap_or("Popularidad no verificada"),
+                    gea::proveedores::fuente_url(&cand.url)
+                        .map(|p| p.indicador())
+                        .unwrap_or("Catálogo curado"),
                     cand.estrellas,
                     cand.licencia.as_deref().unwrap_or("Sin licencia declarada")
                 )));
                 let acciones = GBox::new(Orientation::Horizontal, 6);
                 let guardar = boton("Guardar");
-                let descargar = boton("Descargar");
-                descargar.add_css_class("suggested-action");
+                let prev = boton("Vista previa");
                 let descargable = gea::origen::repositorio(&cand.url).is_ok();
-                let flatpak=gea::paquetes::id_flathub(&cand.url).is_some();
-                if flatpak {descargar.set_label("Revisar instalación");}
-                else if !descargable {descargar.set_label("Abrir publicación");}
+                let flatpak = gea::paquetes::id_flathub(&cand.url).is_some();
+                let descargar = boton(if flatpak {
+                    "Revisar"
+                } else if descargable {
+                    "Descargar"
+                } else {
+                    "Abrir"
+                });
+                descargar.add_css_class("suggested-action");
                 let url = cand.url.clone();
                 let estado2 = estado.clone();
                 guardar.connect_clicked(move |b| match galeria::guardar_url(&url, true) {
@@ -1016,7 +1702,7 @@ pub fn explorar_ui() -> GBox {
                     if descargable {
                         descargar_en(b, url.clone(), estado2.clone(), Rc::new(|| {}));
                     } else if flatpak {
-                        flatpak_dialog(b,url.clone(),estado2.clone());
+                        flatpak_dialog(b, url.clone(), estado2.clone());
                     } else {
                         let _ = gtk4::gio::AppInfo::launch_default_for_uri(
                             &url,
@@ -1024,10 +1710,58 @@ pub fn explorar_ui() -> GBox {
                         );
                     }
                 });
+                {
+                    let nom = cand.nombre_completo.clone();
+                    let sub = format!("{} · {categoria_txt}", gea::origen::etiqueta(&cand.url));
+                    let dsc = cand.descripcion.clone();
+                    let u = cand.url.clone();
+                    let purl = cand.preview_url.clone();
+                    let kp = clave_prev;
+                    let est = estado.clone();
+                    prev.connect_clicked(move |b| {
+                        let u_cb = u.clone();
+                        let e_cb = est.clone();
+                        vista_previa_dialog(
+                            b,
+                            InfoVistaPrevia {
+                                titulo: &nom,
+                                subtitulo: &sub,
+                                descripcion: &dsc,
+                                url: &u,
+                                clave_preview: kp.clone(),
+                                preview_url: purl.clone(),
+                                accion_texto: Some("Guardar en biblioteca"),
+                                accion: Some(Box::new(move |_| match galeria::guardar_url(&u_cb, true) {
+                                    Ok(_) => e_cb.set_label("Guardado en Biblioteca."),
+                                    Err(err) => e_cb.set_label(&err),
+                                })),
+                            },
+                        );
+                    });
+                }
+                acciones.append(&prev);
                 acciones.append(&guardar);
                 acciones.append(&descargar);
+                if explorador::es_widget_o_complemento(f) {
+                    let capa_btn = boton("+ Capa");
+                    capa_btn.set_tooltip_text(Some("Añadir a mi escritorio como capa independiente"));
+                    let capa = gea::capas::Capa {
+                        id: gea::previews::clave_preview(&cand.url),
+                        nombre: cand.nombre_completo.clone(),
+                        tipo: tipo_capa_de_ficha(f),
+                        url: cand.url.clone(),
+                        activa: true,
+                    };
+                    let est = estado.clone();
+                    capa_btn.connect_clicked(move |_| {
+                        match gea::capas::agregar_en(&gea::capas::ruta_capas(), capa.clone()) {
+                            Ok(()) => est.set_label(&format!("Añadido como capa: {}", capa.nombre)),
+                            Err(e) => est.set_label(&e),
+                        }
+                    });
+                    acciones.append(&capa_btn);
+                }
                 c.append(&acciones);
-                c.append(&gtk4::LinkButton::with_label(&cand.url, "Ver proyecto"));
                 g.insert(&c, -1);
             }
         }
@@ -1111,15 +1845,25 @@ pub fn explorar_ui() -> GBox {
                 move || if consulta.is_empty(){explorador::actualizar(id.as_deref(), origen)}else{explorador::buscar_texto(&consulta,id.as_deref(),origen)},
                 move |r| {
                     b.set_sensitive(true);
-                    estado.set_label(&match r {
-                        Ok(r) => format!(
-                            "{} proyectos nuevos · {} búsquedas{}",
-                            r.nuevos,
-                            r.consultadas,
-                            r.aviso.map(|a| format!(" · {a}")).unwrap_or_default()
-                        ),
-                        Err(e) => e,
-                    });
+                    match r {
+                        Ok(res) => {
+                            estado.set_label(&format!(
+                                "{} proyectos nuevos · {} búsquedas{}",
+                                res.nuevos,
+                                res.consultadas,
+                                if res.aviso.is_some() {
+                                    " · avisos disponibles en tooltip"
+                                } else {
+                                    ""
+                                }
+                            ));
+                            estado.set_tooltip_text(res.aviso.as_deref());
+                        }
+                        Err(e) => {
+                            estado.set_label("Error al actualizar fuentes (pasa el ratón para ver detalle).");
+                            estado.set_tooltip_text(Some(&e));
+                        }
+                    }
                     p();
                 },
             );

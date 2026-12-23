@@ -105,9 +105,143 @@ fn pagina_widgets() -> GBox {
     p
 }
 
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+struct AjustesSistema {
+    #[serde(default = "si")]
+    proteger_hardware: bool,
+    #[serde(default = "treinta")]
+    rollback_segundos: u64,
+    #[serde(default = "si")]
+    pausa_juegos: bool,
+}
+
+fn si() -> bool {
+    true
+}
+
+fn treinta() -> u64 {
+    gea::rollback::SEGUNDOS_POR_DEFECTO
+}
+
+impl Default for AjustesSistema {
+    fn default() -> Self {
+        Self {
+            proteger_hardware: true,
+            rollback_segundos: gea::rollback::SEGUNDOS_POR_DEFECTO,
+            pausa_juegos: true,
+        }
+    }
+}
+
+fn cargar_sistema() -> AjustesSistema {
+    std::fs::read(gea::rutas::ruta_sistema())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn guardar_sistema(a: &AjustesSistema, estado: &Label) {
+    if let Err(e) = gea::biblioteca::guardar_json(&gea::rutas::ruta_sistema(), a) {
+        estado.set_label(&format!("No se pudo guardar: {e}"));
+    } else {
+        estado.set_label("Ajustes guardados.");
+    }
+}
+
 fn pagina_opciones() -> GBox {
     let p = pagina("Configuración");
-    p.append(&etiqueta(
+    let estado = etiqueta("Ajustes esenciales de Gea.");
+    estado.add_css_class("dim-label");
+
+    let sys = Rc::new(std::cell::RefCell::new(cargar_sistema()));
+    let esenciales = GBox::new(Orientation::Vertical, 10);
+    esenciales.add_css_class("gea-card");
+    let t_es = etiqueta("Uso diario");
+    t_es.add_css_class("gea-card-title");
+    esenciales.append(&t_es);
+
+    let lb_es = lista();
+    let sw_hw_row = fila_con_interruptor(
+        "Activar capa de hardware protegida al instalar",
+        sys.borrow().proteger_hardware,
+    );
+    if let Some(sw) = sw_hw_row
+        .child()
+        .and_then(|c| c.last_child())
+        .and_then(|w| w.downcast::<Switch>().ok())
+    {
+        let s = sys.clone();
+        let e = estado.clone();
+        sw.connect_state_set(move |_, val| {
+            s.borrow_mut().proteger_hardware = val;
+            guardar_sistema(&s.borrow(), &e);
+            gtk4::glib::Propagation::Proceed
+        });
+    }
+    lb_es.append(&sw_hw_row);
+
+    let sw_juego_row = fila_con_interruptor(
+        "Pausar cambios si hay un juego abierto",
+        sys.borrow().pausa_juegos,
+    );
+    if let Some(sw) = sw_juego_row
+        .child()
+        .and_then(|c| c.last_child())
+        .and_then(|w| w.downcast::<Switch>().ok())
+    {
+        let s = sys.clone();
+        let e = estado.clone();
+        sw.connect_state_set(move |_, val| {
+            s.borrow_mut().pausa_juegos = val;
+            guardar_sistema(&s.borrow(), &e);
+            gtk4::glib::Propagation::Proceed
+        });
+    }
+    lb_es.append(&sw_juego_row);
+
+    let fila_rb = GBox::new(Orientation::Horizontal, 12);
+    fila_rb.set_margin_top(8);
+    fila_rb.set_margin_bottom(8);
+    fila_rb.set_margin_start(12);
+    fila_rb.set_margin_end(12);
+    let lbl_rb = etiqueta("Duración de auto-rollback (segundos)");
+    lbl_rb.set_hexpand(true);
+    let adj_rb = gtk4::Adjustment::new(sys.borrow().rollback_segundos as f64, 10.0, 120.0, 5.0, 10.0, 0.0);
+    let spin_rb = gtk4::SpinButton::new(Some(&adj_rb), 5.0, 0);
+    {
+        let s = sys.clone();
+        let e = estado.clone();
+        spin_rb.connect_value_changed(move |sp| {
+            s.borrow_mut().rollback_segundos = sp.value().round() as u64;
+            guardar_sistema(&s.borrow(), &e);
+        });
+    }
+    fila_rb.append(&lbl_rb);
+    fila_rb.append(&spin_rb);
+    let row_rb = ListBoxRow::new();
+    row_rb.set_child(Some(&fila_rb));
+    lb_es.append(&row_rb);
+    esenciales.append(&lb_es);
+
+    let btn_limpiar = Button::with_label("Limpiar caché de miniaturas");
+    {
+        let e = estado.clone();
+        btn_limpiar.connect_clicked(move |_| {
+            match gea::previews::limpiar_cache(&gea::rutas::dir_cache()) {
+                Ok(n) => e.set_label(&format!("Caché limpia ({n} miniaturas eliminadas).")),
+                Err(err) => e.set_label(&format!("No se pudo limpiar caché: {err}")),
+            }
+        });
+    }
+    esenciales.append(&btn_limpiar);
+    esenciales.append(&estado);
+    p.append(&esenciales);
+
+    let expander = gtk4::Expander::new(Some("Reconocimiento de imágenes avanzado"));
+    expander.set_expanded(false);
+    let caja_clip = GBox::new(Orientation::Vertical, 8);
+    caja_clip.set_margin_top(8);
+    caja_clip.append(&etiqueta(
         "Modelos de reconocimiento de imágenes. Cada uno tiene su propia licencia. \
          Nada se descarga hasta que confirmes.",
     ));
@@ -119,8 +253,10 @@ fn pagina_opciones() -> GBox {
             m.nombre, m.descripcion, m.tamano, m.licencia, aviso
         )));
     }
-    p.append(&con_scroll(&lb));
-    p.append(&fila_suelta("Usar reconocimiento de imágenes", false));
+    caja_clip.append(&con_scroll(&lb));
+    caja_clip.append(&fila_suelta("Usar reconocimiento de imágenes", false));
+    expander.set_child(Some(&caja_clip));
+    p.append(&expander);
 
     let acerca = GBox::new(Orientation::Vertical, 8);
     acerca.add_css_class("gea-card");
