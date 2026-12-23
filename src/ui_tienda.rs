@@ -879,11 +879,13 @@ pub fn biblioteca_ui() -> GBox {
     let guardar_actual = boton("Guardar escritorio actual");
     guardar_actual.add_css_class("suggested-action");
     let crear_perfil = boton("Crear perfil");
+    let buscar_upd = boton("Buscar actualizaciones");
     let actualizar = boton("Actualizar");
     let restaurar = boton("Copias");
     controles.append(&buscar);
     controles.append(&guardar_actual);
     controles.append(&crear_perfil);
+    controles.append(&buscar_upd);
     controles.append(&actualizar);
     controles.append(&restaurar);
     p.append(&controles);
@@ -907,6 +909,8 @@ pub fn biblioteca_ui() -> GBox {
     p.append(&desplazar(&g));
     type Refrescar = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
     let refrescar: Refrescar = Rc::new(RefCell::new(None));
+    let pendientes_upd: Rc<RefCell<std::collections::HashMap<String, u64>>> =
+        Rc::new(RefCell::new(std::collections::HashMap::new()));
     let r: Rc<dyn Fn()> = Rc::new({
         let g = g.clone();
         let capas_box = capas_box.clone();
@@ -914,6 +918,7 @@ pub fn biblioteca_ui() -> GBox {
         let buscar = buscar.clone();
         let filtros = filtros.clone();
         let debil = Rc::downgrade(&refrescar);
+        let pendientes_upd = pendientes_upd.clone();
         move || {
             limpiar(&g);
             limpiar_box(&capas_box);
@@ -1168,6 +1173,16 @@ pub fn biblioteca_ui() -> GBox {
                             130,
                         ));
                     }
+                    let commits_nuevos = pendientes_upd.borrow().get(&e.id).copied().unwrap_or(0);
+                    let sub_txt = if commits_nuevos > 0 {
+                        format!("Actualización disponible (+{commits_nuevos})")
+                    } else if disponible {
+                        "Descargado · listo para revisar".into()
+                    } else if gea::origen::repositorio(&e.url).is_ok() {
+                        "Guardado · disponible para descargar".into()
+                    } else {
+                        "Guardado · instalación externa".into()
+                    };
                     cabecera(
                         &c,
                         if disponible {
@@ -1176,14 +1191,14 @@ pub fn biblioteca_ui() -> GBox {
                             "folder-download-symbolic"
                         },
                         &e.nombre,
-                        if disponible {
-                            "Descargado · listo para revisar"
-                        } else if gea::origen::repositorio(&e.url).is_ok() {
-                            "Guardado · disponible para descargar"
-                        } else {
-                            "Guardado · instalación externa"
-                        },
+                        &sub_txt,
                     );
+                    if commits_nuevos > 0 {
+                        let badge = secundario(&format!(
+                            "★ Actualización disponible ({commits_nuevos} commits nuevos)"
+                        ));
+                        c.append(&badge);
+                    }
                     let fila = GBox::new(Orientation::Horizontal, 6);
                     let fav = boton(if e.favorito { "★" } else { "☆" });
                     fav.set_tooltip_text(Some("Favorito"));
@@ -1242,6 +1257,78 @@ pub fn biblioteca_ui() -> GBox {
                             );
                         });
                         fila.append(&diagnostico);
+                        if commits_nuevos > 0 {
+                            let btn_upd = boton("Actualizar");
+                            let entrada_upd = e.clone();
+                            let estado_upd = estado.clone();
+                            let debil_upd = debil.clone();
+                            let mapa_upd = pendientes_upd.clone();
+                            btn_upd.connect_clicked(move |b| {
+                                b.set_sensitive(false);
+                                estado_upd.set_label(&format!(
+                                    "Actualizando «{}»…",
+                                    entrada_upd.nombre
+                                ));
+                                let b2 = b.clone();
+                                let e_job = entrada_upd.clone();
+                                let e_ui = entrada_upd.clone();
+                                let est = estado_upd.clone();
+                                let debil2 = debil_upd.clone();
+                                let mapa2 = mapa_upd.clone();
+                                fondo(
+                                    move || galeria::actualizar_repo(&e_job),
+                                    move |res| {
+                                        b2.set_sensitive(true);
+                                        match res {
+                                            Ok(_) => {
+                                                mapa2.borrow_mut().remove(&e_ui.id);
+                                                est.set_label(&format!(
+                                                    "«{}» actualizado correctamente.",
+                                                    e_ui.nombre
+                                                ));
+                                                if let Some(rf) =
+                                                    debil2.upgrade().and_then(|x| x.borrow().clone())
+                                                {
+                                                    rf();
+                                                }
+                                                let q = gtk4::MessageDialog::builder()
+                                                    .modal(true)
+                                                    .message_type(gtk4::MessageType::Question)
+                                                    .text(format!(
+                                                        "«{}» actualizado",
+                                                        e_ui.nombre
+                                                    ))
+                                                    .secondary_text("¿Quieres revisar y reaplicar esta versión ahora con copia de seguridad y auto-rollback?")
+                                                    .buttons(gtk4::ButtonsType::YesNo)
+                                                    .build();
+                                                if let Some(w) = b2
+                                                    .root()
+                                                    .and_then(|r| r.downcast::<gtk4::Window>().ok())
+                                                {
+                                                    q.set_transient_for(Some(&w));
+                                                }
+                                                let e_ap = e_ui.clone();
+                                                let b_ap = b2.clone();
+                                                q.connect_response(move |d, resp| {
+                                                    d.close();
+                                                    if resp == gtk4::ResponseType::Yes {
+                                                        plan_dialog(&b_ap, &e_ap);
+                                                    }
+                                                });
+                                                q.present();
+                                            }
+                                            Err(err) => {
+                                                est.set_label(&format!(
+                                                    "No se pudo actualizar «{}»: {err}",
+                                                    e_ui.nombre
+                                                ));
+                                            }
+                                        }
+                                    },
+                                );
+                            });
+                            fila.append(&btn_upd);
+                        }
                         let aplicar = boton("Aplicar");
                         aplicar.add_css_class("suggested-action");
                         let entrada = e.clone();
@@ -1292,6 +1379,47 @@ pub fn biblioteca_ui() -> GBox {
     filtros.connect_selected_notify(move |_| rr());
     let rr = r.clone();
     actualizar.connect_clicked(move |_| rr());
+    {
+        let est = estado.clone();
+        let mapa = pendientes_upd.clone();
+        let rr = r.clone();
+        buscar_upd.connect_clicked(move |b| {
+            let entradas = match biblioteca::cargar(&biblioteca::ruta_datos()) {
+                Ok(l) => l.entradas,
+                Err(e) => {
+                    est.set_label(&e);
+                    return;
+                }
+            };
+            b.set_sensitive(false);
+            est.set_label("Comprobando actualizaciones en los repositorios descargados…");
+            let b2 = b.clone();
+            let est2 = est.clone();
+            let mapa2 = mapa.clone();
+            let rr2 = rr.clone();
+            fondo(
+                move || galeria::buscar_actualizaciones(&entradas),
+                move |lista| {
+                    b2.set_sensitive(true);
+                    let n = lista.len();
+                    let mut m = mapa2.borrow_mut();
+                    m.clear();
+                    for (id, commits) in lista {
+                        m.insert(id, commits);
+                    }
+                    drop(m);
+                    rr2();
+                    if n == 0 {
+                        est2.set_label("Todos los repositorios descargados están al día.");
+                    } else {
+                        est2.set_label(&format!(
+                            "{n} repositorio(s) con actualizaciones disponibles."
+                        ));
+                    }
+                },
+            );
+        });
+    }
     let rr = r.clone();
     let est = estado.clone();
     guardar_actual.connect_clicked(move |b| guardar_actual_dialog(b, rr.clone(), est.clone()));
