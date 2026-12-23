@@ -166,6 +166,25 @@ fn pagina_opciones() -> GBox {
     }
     lb_es.append(&sw_juego_row);
 
+    let sw_perf_row = fila_con_interruptor(
+        "Modo rendimiento automático al jugar (Hyprland)",
+        sys.borrow().modo_rendimiento_juegos,
+    );
+    if let Some(sw) = sw_perf_row
+        .child()
+        .and_then(|c| c.last_child())
+        .and_then(|w| w.downcast::<Switch>().ok())
+    {
+        let s = sys.clone();
+        let e = estado.clone();
+        sw.connect_state_set(move |_, val| {
+            s.borrow_mut().modo_rendimiento_juegos = val;
+            guardar_sistema(&s.borrow(), &e);
+            gtk4::glib::Propagation::Proceed
+        });
+    }
+    lb_es.append(&sw_perf_row);
+
     let fila_rb = GBox::new(Orientation::Horizontal, 12);
     fila_rb.set_margin_top(8);
     fila_rb.set_margin_bottom(8);
@@ -678,6 +697,98 @@ fn construir(app: &Application) -> ApplicationWindow {
     ventana
 }
 
+fn dir_config_usuario() -> Option<std::path::PathBuf> {
+    std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty() && std::path::Path::new(v).is_absolute())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")))
+}
+
+/// Evalúa en segundo plano la alternancia Día/Noche y el modo rendimiento en juegos sin bloquear GTK4.
+fn iniciar_temporizador_dia_noche() {
+    use std::sync::{Arc, Mutex};
+    let ultimo: Arc<Mutex<Option<gea::personalizacion::TurnoVisual>>> = Arc::new(Mutex::new(None));
+    let estado_perf: Arc<Mutex<gea::juego::EstadoRendimiento>> =
+        Arc::new(Mutex::new(gea::juego::EstadoRendimiento::Reposo));
+    glib::timeout_add_local(std::time::Duration::from_secs(60), move || {
+        let ultimo_bg = ultimo.clone();
+        let perf_bg = estado_perf.clone();
+        std::thread::spawn(move || {
+            let sys = gea::sistema::cargar();
+            let ajustes =
+                gea::personalizacion::cargar_ajustes(&gea::personalizacion::dir_personalizacion())
+                    .ok();
+            let dn_activo = ajustes
+                .as_ref()
+                .and_then(|a| a.dia_noche.as_ref())
+                .is_some_and(|p| p.activo);
+            let perf_actual = perf_bg
+                .lock()
+                .map(|g| *g)
+                .unwrap_or(gea::juego::EstadoRendimiento::Reposo);
+            let necesita_juego = (dn_activo && sys.pausa_juegos)
+                || sys.modo_rendimiento_juegos
+                || perf_actual == gea::juego::EstadoRendimiento::Activo;
+            let hay_juego = necesita_juego && gea::juego::hay_juego();
+
+            // 1) Modo rendimiento temporal en Hyprland (no toca archivos en disco ni spamea hyprctl).
+            let (nuevo_perf, accion) =
+                gea::juego::paso_rendimiento(perf_actual, sys.modo_rendimiento_juegos, hay_juego);
+            match accion {
+                gea::juego::AccionRendimiento::Activar => {
+                    if let Err(e) = gea::juego::activar_modo_rendimiento_hyprland() {
+                        eprintln!("[gea] Modo rendimiento no activado: {e}");
+                    } else if let Ok(mut g) = perf_bg.lock() {
+                        *g = nuevo_perf;
+                    }
+                }
+                gea::juego::AccionRendimiento::Restaurar => {
+                    if let Err(e) = gea::juego::restaurar_modo_rendimiento_hyprland() {
+                        eprintln!("[gea] Modo rendimiento no restaurado: {e}");
+                    } else if let Ok(mut g) = perf_bg.lock() {
+                        *g = nuevo_perf;
+                    }
+                }
+                gea::juego::AccionRendimiento::Nada => {}
+            }
+
+            // 2) Alternancia Día/Noche (pospuesta si hay juego abierto y pausa_juegos está activa).
+            let Some(ajustes) = ajustes else {
+                return;
+            };
+            let Some(prog) = ajustes.dia_noche.as_ref().filter(|p| p.activo) else {
+                return;
+            };
+            let Some(hora) = gea::personalizacion::hora_local_actual() else {
+                return;
+            };
+            let prev = ultimo_bg.lock().ok().and_then(|g| *g);
+            let Some((turno, estilo, colores)) =
+                gea::personalizacion::evaluar_turno_pendiente(
+                    prog,
+                    hora,
+                    sys.pausa_juegos && hay_juego,
+                    prev,
+                )
+            else {
+                return;
+            };
+            if let (Some(col), Some(cfg)) = (colores, dir_config_usuario()) {
+                let mut nuevo = ajustes.clone();
+                nuevo.colores = Some(col);
+                if let Err(e) = gea::personalizacion::aplicar_personalizacion(&cfg, &nuevo) {
+                    eprintln!("[gea] Día/Noche no aplicado ({estilo}): {e}");
+                    return;
+                }
+            }
+            if let Ok(mut g) = ultimo_bg.lock() {
+                *g = Some(turno);
+            }
+        });
+        glib::ControlFlow::Continue
+    });
+}
+
 fn main() -> glib::ExitCode {
     let args: Vec<String> = std::env::args().collect();
 
@@ -770,6 +881,7 @@ fn main() -> glib::ExitCode {
             println!("ventana OK");
             app.quit();
         } else {
+            iniciar_temporizador_dia_noche();
             ventana.present();
         }
     });

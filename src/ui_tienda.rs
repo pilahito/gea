@@ -234,6 +234,74 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
     contenido.append(&acepta);
     let dudas = plan.dudosas.clone();
     instalar::incluir(&mut plan, &dudas, &destino);
+
+    // Análisis asíncrono de binarios/fuentes y servicios de interfaz solapados (no bloquea GTK4).
+    let deps_box = GBox::new(Orientation::Vertical, 4);
+    deps_box.append(&secundario("Analizando programas, fuentes y servicios activos…"));
+    contenido.append(&deps_box);
+    let servicios_checks: Rc<RefCell<Vec<(String, CheckButton)>>> =
+        Rc::new(RefCell::new(Vec::new()));
+    let sustitutos: Vec<String> = plan
+        .pasos
+        .iter()
+        .filter_map(|p| p.destino.file_name().and_then(|n| n.to_str()))
+        .map(String::from)
+        .chain(plan.motores.iter().map(|m| m.nombre.to_string()))
+        .collect();
+    {
+        let origen_dep = origen.clone();
+        let deps_ui = deps_box.clone();
+        let srv_ui = servicios_checks.clone();
+        fondo(
+            move || {
+                let deps = gea::dependencias::analizar_repo(&origen_dep);
+                let conf = gea::servicios::detectar_conflictos_actuales(&sustitutos);
+                (deps, conf)
+            },
+            move |(deps, conflictos)| {
+                limpiar_box(&deps_ui);
+                if !deps.binarios_faltan.is_empty() {
+                    let msg = match &deps.comando_sugerido {
+                        Some(cmd) => format!(
+                            "Faltan programas: {} · Sugerido: {cmd}",
+                            deps.binarios_faltan.join(", ")
+                        ),
+                        None => format!("Faltan programas: {}", deps.binarios_faltan.join(", ")),
+                    };
+                    let l = texto(&msg);
+                    l.add_css_class("gea-banner-warn");
+                    deps_ui.append(&l);
+                }
+                if !deps.fuentes_faltan.is_empty() {
+                    let l = texto(&format!(
+                        "Faltan fuentes: {}",
+                        deps.fuentes_faltan.join(", ")
+                    ));
+                    l.add_css_class("gea-banner-warn");
+                    deps_ui.append(&l);
+                }
+                if deps.todo_listo() && conflictos.is_empty() {
+                    deps_ui.append(&secundario("Programas, fuentes y servicios sin conflictos."));
+                }
+                if !conflictos.is_empty() {
+                    deps_ui.append(&texto("Servicios solapados detectados (se restaurarán si reviertes con rollback/panic):"));
+                    let mut lista_srv = srv_ui.borrow_mut();
+                    for c in conflictos {
+                        let cb = CheckButton::with_label(&format!(
+                            "Detener {} ({}) — sustituido por {}",
+                            c.nombre,
+                            c.categoria.etiqueta(),
+                            c.sustituto
+                        ));
+                        cb.set_active(false);
+                        deps_ui.append(&cb);
+                        lista_srv.push((c.nombre, cb));
+                    }
+                }
+            },
+        );
+    }
+
     let estado =
         secundario("No se seguirá ningún enlace simbólico. No se reiniciará automáticamente.");
     contenido.append(&estado);
@@ -299,6 +367,12 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
         acepta.set_sensitive(false);
         let d = d.clone();
         let estado = estado2.clone();
+        let servicios_a_detener: Vec<String> = servicios_checks
+            .borrow()
+            .iter()
+            .filter(|(_, cb)| cb.is_active())
+            .map(|(n, _)| n.clone())
+            .collect();
         fondo(
             move || -> Result<(PathBuf, Option<String>, u64), String> {
                 let sys = gea::sistema::cargar();
@@ -307,6 +381,11 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
                         "Hay un juego abierto o no se pudo comprobar. No se cambió nada.".into(),
                     );
                 }
+                let detenidos = if servicios_a_detener.is_empty() {
+                    Vec::new()
+                } else {
+                    gea::servicios::detener_servicios(&servicios_a_detener)
+                };
                 let dir_hw = gea::hardware::dir_hardware();
                 let copia_creada = if sys.proteger_hardware {
                     if let Some(cfg) = &destino_cfg {
@@ -317,11 +396,12 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
                     instalar::aplicar(&plan, &copia)?
                 };
                 let aviso_rb = if let Some(cfg) = &destino_cfg {
-                    gea::rollback::iniciar_transaccion(
+                    gea::rollback::iniciar_transaccion_con_servicios(
                         &copia_id,
                         &plat,
                         cfg,
                         sys.rollback_segundos,
+                        &detenidos,
                     )
                     .err()
                 } else {

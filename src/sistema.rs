@@ -16,6 +16,8 @@ pub struct AjustesSistema {
     pub rollback_segundos: u64,
     #[serde(default = "por_defecto_true")]
     pub pausa_juegos: bool,
+    #[serde(default)]
+    pub modo_rendimiento_juegos: bool,
 }
 
 fn por_defecto_true() -> bool {
@@ -32,6 +34,7 @@ impl Default for AjustesSistema {
             proteger_hardware: true,
             rollback_segundos: rollback::SEGUNDOS_POR_DEFECTO,
             pausa_juegos: true,
+            modo_rendimiento_juegos: false,
         }
     }
 }
@@ -98,6 +101,7 @@ mod pruebas {
             proteger_hardware: false,
             rollback_segundos: 45,
             pausa_juegos: false,
+            modo_rendimiento_juegos: true,
         };
         guardar_en(&ruta, &a).unwrap();
         assert_eq!(cargar_en(&ruta), a);

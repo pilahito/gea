@@ -173,6 +173,39 @@ pub fn decidir_dia_noche(
     }
 }
 
+/// Lee la hora local actual (0..=23) usando `date +%H`.
+pub fn hora_local_actual() -> Option<u8> {
+    let out = std::process::Command::new("date")
+        .arg("+%H")
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let h = String::from_utf8_lossy(&out.stdout)
+        .trim()
+        .parse::<u8>()
+        .ok()?;
+    (h < 24).then_some(h)
+}
+
+/// Devuelve el nuevo turno solo si debe aplicarse ahora y es distinto de `ultimo_turno`.
+pub fn evaluar_turno_pendiente(
+    prog: &ProgramacionDiaNoche,
+    hora: u8,
+    hay_juego: bool,
+    ultimo_turno: Option<TurnoVisual>,
+) -> Option<(TurnoVisual, String, Option<ColoresSincronizados>)> {
+    match decidir_dia_noche(prog, hora, hay_juego) {
+        DecisionDiaNoche::Aplicar {
+            turno,
+            estilo,
+            colores,
+        } if ultimo_turno != Some(turno) => Some((turno, estilo, colores)),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct AjustesVisuales {
     #[serde(default)]
@@ -969,6 +1002,20 @@ mod pruebas {
             decidir_dia_noche(&p, 10, false),
             DecisionDiaNoche::Desactivado
         );
+        assert!(evaluar_turno_pendiente(&p, 10, false, None).is_none());
+
+        p.activo = true;
+        p.hora_dia = 7;
+        p.hora_noche = 20;
+        let prim = evaluar_turno_pendiente(&p, 10, false, None);
+        assert!(matches!(prim, Some((TurnoVisual::Dia, _, _))));
+        // Mismo turno -> no repite escritura innecesaria.
+        assert!(evaluar_turno_pendiente(&p, 11, false, Some(TurnoVisual::Dia)).is_none());
+        // Cambio de turno -> sí aplica.
+        let seg = evaluar_turno_pendiente(&p, 21, false, Some(TurnoVisual::Dia));
+        assert!(matches!(seg, Some((TurnoVisual::Noche, _, _))));
+        // Con juego abierto -> pospone incluso si toca cambiar.
+        assert!(evaluar_turno_pendiente(&p, 21, true, Some(TurnoVisual::Dia)).is_none());
     }
 
     #[test]
