@@ -72,7 +72,8 @@ pub fn convertir(texto: &str) -> Resultado {
             continue;
         }
         let Some((k, v)) = linea.split_once('=') else {
-            res.sin_verificar.push(format!("línea {num}: sin formato clave=valor: {linea}"));
+            res.sin_verificar
+                .push(format!("línea {num}: sin formato clave=valor: {linea}"));
             continue;
         };
         let (k, v) = (k.trim(), v.trim());
@@ -86,7 +87,8 @@ pub fn convertir(texto: &str) -> Resultado {
                 match vars.get(nombre) {
                     Some(r) => val = r.clone(),
                     None => {
-                        res.sin_verificar.push(format!("línea {num}: variable ${nombre} sin definir"));
+                        res.sin_verificar
+                            .push(format!("línea {num}: variable ${nombre} sin definir"));
                         continue;
                     }
                 }
@@ -108,7 +110,8 @@ pub fn convertir(texto: &str) -> Resultado {
                     p[0], p[1], p[2], p[3]
                 ));
             } else {
-                res.sin_verificar.push(format!("línea {num}: monitor con formato no estándar: {v}"));
+                res.sin_verificar
+                    .push(format!("línea {num}: monitor con formato no estándar: {v}"));
             }
             continue;
         }
@@ -127,7 +130,10 @@ pub fn convertir(texto: &str) -> Resultado {
     let mut por_seccion: Vec<(String, Vec<(String, String)>)> = Vec::new();
     for (ruta, k, v) in secciones {
         if ruta.len() != 1 {
-            res.sin_verificar.push(format!("sección anidada {}:{k} sin verificar", ruta.join(":")));
+            res.sin_verificar.push(format!(
+                "sección anidada {}:{k} sin verificar",
+                ruta.join(":")
+            ));
             continue;
         }
         let s = ruta[0].clone();
@@ -160,8 +166,7 @@ pub fn validar(dir_hypr: &Path) -> Result<bool, String> {
         .output()
         .map_err(|e| format!("no se pudo ejecutar Hyprland: {e}"))?;
     let _ = fs::remove_dir_all(&base);
-    Ok(salida.status.success()
-        && String::from_utf8_lossy(&salida.stdout).contains("config ok"))
+    Ok(salida.status.success() && String::from_utf8_lossy(&salida.stdout).contains("config ok"))
 }
 
 fn copiar(origen: &Path, destino: &Path) -> std::io::Result<()> {
@@ -190,7 +195,10 @@ mod pruebas {
         );
         assert!(r.lua.contains("gaps_in = 5"));
         assert!(r.lua.contains("hl.monitor"));
-        assert!(r.sin_verificar.iter().any(|l| l.contains("col.active_border")));
+        assert!(r
+            .sin_verificar
+            .iter()
+            .any(|l| l.contains("col.active_border")));
         assert!(r.sin_verificar.iter().any(|l| l.contains("bind")));
     }
 }

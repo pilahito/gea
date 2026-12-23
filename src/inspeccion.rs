@@ -50,8 +50,9 @@ pub fn informe(repo: &Path) -> Result<String, String> {
             p.display()
         ));
     }
-    if let Ok(c)=crate::componentes::analizar(repo){
-        let l=crate::idioma::Idioma::desde(&crate::idioma::cargar_ajustes().idioma).unwrap_or_default();
+    if let Ok(c) = crate::componentes::analizar(repo) {
+        let l = crate::idioma::Idioma::desde(&crate::idioma::cargar_ajustes().idioma)
+            .unwrap_or_default();
         res.push(c.texto(l));
         if c.formato_chezmoi {
             res.push("Plan bloqueado: materializa las plantillas en un directorio aislado y revisa sus scripts antes de aplicar.".into());

@@ -89,12 +89,24 @@ pub fn dominante(pixeles: &[[u8; 3]]) -> Color {
         };
         peso[i] += w;
     }
-    let (mejor, valor) = peso.iter().enumerate().fold((0, 0.0f32), |a, (i, &w)| if w > a.1 { (i, w) } else { a });
+    let (mejor, valor) =
+        peso.iter()
+            .enumerate()
+            .fold((0, 0.0f32), |a, (i, &w)| if w > a.1 { (i, w) } else { a });
     // Si el color ganador no llega al 5 % de los píxeles (ponderado), la imagen es neutra.
     if total == 0.0 || valor / total < 0.05 {
         return Color::Neutro;
     }
-    [Color::Rojo, Color::Naranja, Color::Amarillo, Color::Verde, Color::Cian, Color::Azul, Color::Morado, Color::Rosa][mejor]
+    [
+        Color::Rojo,
+        Color::Naranja,
+        Color::Amarillo,
+        Color::Verde,
+        Color::Cian,
+        Color::Azul,
+        Color::Morado,
+        Color::Rosa,
+    ][mejor]
 }
 
 /// Abre una imagen (png, jpeg, webp), la reduce y devuelve su color dominante.

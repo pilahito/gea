@@ -106,27 +106,56 @@ pub fn ejecutar(direccion: &str, accion: Accion) -> Result<(), String> {
     }
     Ok(())
 }
-#[derive(Debug,Deserialize)]
-struct Monitor {id:i64,name:String,x:i64}
-fn destino_horizontal(monitores:&[Monitor],actual:i64,derecha:bool)->Option<&Monitor>{
-    let origen=monitores.iter().find(|m|m.id==actual)?;
-    monitores.iter().filter(|m| if derecha{m.x>origen.x}else{m.x<origen.x})
+#[derive(Debug, Deserialize)]
+struct Monitor {
+    id: i64,
+    name: String,
+    x: i64,
+}
+fn destino_horizontal(monitores: &[Monitor], actual: i64, derecha: bool) -> Option<&Monitor> {
+    let origen = monitores.iter().find(|m| m.id == actual)?;
+    monitores
+        .iter()
+        .filter(|m| {
+            if derecha {
+                m.x > origen.x
+            } else {
+                m.x < origen.x
+            }
+        })
         .min_by_key(|m| m.x.abs_diff(origen.x))
 }
 /// Mueve únicamente el cliente elegido al monitor adyacente horizontal, no el workspace entero.
-pub fn mover_monitor(direccion:&str,derecha:bool)->Result<(),String>{
-    let v=listar()?.into_iter().find(|v|v.address==direccion).ok_or("La ventana ya no existe")?;
-    if v.minimizada(){return Err("Restaura la ventana antes de moverla".into())}
-    let actual=v.monitor.ok_or("Monitor no detectado")?;
-    let monitores:Vec<Monitor>=consulta("monitors")?;
-    let m=destino_horizontal(&monitores,actual,derecha).ok_or("No hay monitor en ese lado")?;
-    let nombre=&m.name;
-    if nombre.is_empty()||!nombre.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'|b'.')){return Err("Nombre de monitor no válido".into())}
-    let s=selector(direccion)?;
-    let expr=format!(r#"hl.dsp.window.move({{window="{s}",monitor="{nombre}",follow=true}})"#);
-    let r=Command::new("hyprctl").args(["dispatch",&expr]).output().map_err(|e|e.to_string())?;
-    if r.status.success()&&String::from_utf8_lossy(&r.stdout).trim()=="ok"{Ok(())}
-    else{Err(format!("Hyprland: {}",String::from_utf8_lossy(&r.stderr)))}
+pub fn mover_monitor(direccion: &str, derecha: bool) -> Result<(), String> {
+    let v = listar()?
+        .into_iter()
+        .find(|v| v.address == direccion)
+        .ok_or("La ventana ya no existe")?;
+    if v.minimizada() {
+        return Err("Restaura la ventana antes de moverla".into());
+    }
+    let actual = v.monitor.ok_or("Monitor no detectado")?;
+    let monitores: Vec<Monitor> = consulta("monitors")?;
+    let m = destino_horizontal(&monitores, actual, derecha).ok_or("No hay monitor en ese lado")?;
+    let nombre = &m.name;
+    if nombre.is_empty()
+        || !nombre
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
+    {
+        return Err("Nombre de monitor no válido".into());
+    }
+    let s = selector(direccion)?;
+    let expr = format!(r#"hl.dsp.window.move({{window="{s}",monitor="{nombre}",follow=true}})"#);
+    let r = Command::new("hyprctl")
+        .args(["dispatch", &expr])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if r.status.success() && String::from_utf8_lossy(&r.stdout).trim() == "ok" {
+        Ok(())
+    } else {
+        Err(format!("Hyprland: {}", String::from_utf8_lossy(&r.stderr)))
+    }
 }
 pub fn estado_gea() -> Result<Ventana, String> {
     listar()?
@@ -156,16 +185,27 @@ mod tests {
     fn acepta_workspace_especial_sin_id_de_hyprland_0572() {
         let v: Vec<Ventana> = serde_json::from_str(r#"[{"address":"0xA","class":"io.pilahito.Gea","title":"Gea","pid":11,"workspace":{"address":"special:gea-minimizadas","type":"special","name":"special:gea-minimizadas"},"fullscreen":0},{"address":"0xB","class":"io.pilahito.Gea","title":"Gea","pid":12,"workspace":{"address":"1","id":1,"type":"normal","name":"1"},"fullscreen":1}]"#).unwrap();
         assert!(v[0].minimizada());
-        assert_eq!(v[0].workspace.id,None);
-        assert_eq!(v[1].workspace.id,Some(1));
-        assert_eq!(v[1].fullscreen,1);
+        assert_eq!(v[0].workspace.id, None);
+        assert_eq!(v[1].workspace.id, Some(1));
+        assert_eq!(v[1].fullscreen, 1);
     }
     #[test]
-    fn mueve_a_monitor_adyacente(){
-        let m=vec![Monitor{id:1,name:"DP-1".into(),x:1920},Monitor{id:0,name:"HDMI-A-1".into(),x:0}];
-        assert_eq!(destino_horizontal(&m,0,true).unwrap().id,1);
-        assert_eq!(destino_horizontal(&m,1,false).unwrap().id,0);
-        assert!(destino_horizontal(&m,0,false).is_none());
+    fn mueve_a_monitor_adyacente() {
+        let m = vec![
+            Monitor {
+                id: 1,
+                name: "DP-1".into(),
+                x: 1920,
+            },
+            Monitor {
+                id: 0,
+                name: "HDMI-A-1".into(),
+                x: 0,
+            },
+        ];
+        assert_eq!(destino_horizontal(&m, 0, true).unwrap().id, 1);
+        assert_eq!(destino_horizontal(&m, 1, false).unwrap().id, 0);
+        assert!(destino_horizontal(&m, 0, false).is_none());
     }
     #[test]
     fn no_inyecta_lua() {

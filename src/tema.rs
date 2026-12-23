@@ -10,7 +10,10 @@ pub const TEMAS: &[(&str, &[&str])] = &[
     ("Gruvbox", &["gruvbox"]),
     ("Nord", &["nord"]),
     ("Tokyo Night", &["tokyonight", "tokyo-night", "tokyo night"]),
-    ("Rosé Pine", &["rose-pine", "rosepine", "rosé pine", "rose pine"]),
+    (
+        "Rosé Pine",
+        &["rose-pine", "rosepine", "rosé pine", "rose pine"],
+    ),
     ("Dracula", &["dracula"]),
     ("Everforest", &["everforest"]),
     ("Kanagawa", &["kanagawa"]),
@@ -41,20 +44,40 @@ mod pruebas {
     use super::*;
 
     fn cand(nombre: &str, desc: &str) -> Candidato {
-        Candidato { id: nombre.into(), nombre_completo: nombre.into(), url: String::new(), descripcion: desc.into(), estrellas: 0, licencia: None, preview_url: None }
+        Candidato {
+            id: nombre.into(),
+            nombre_completo: nombre.into(),
+            url: String::new(),
+            descripcion: desc.into(),
+            estrellas: 0,
+            licencia: None,
+            preview_url: None,
+        }
     }
 
     #[test]
     fn consulta_por_tema_conocido_y_desconocido() {
-        assert_eq!(consulta_para_tema("Catppuccin").unwrap(), "hyprland dotfiles catppuccin");
-        assert_eq!(consulta_para_tema("tokyo night").unwrap(), "hyprland dotfiles tokyonight");
+        assert_eq!(
+            consulta_para_tema("Catppuccin").unwrap(),
+            "hyprland dotfiles catppuccin"
+        );
+        assert_eq!(
+            consulta_para_tema("tokyo night").unwrap(),
+            "hyprland dotfiles tokyonight"
+        );
         assert!(consulta_para_tema("colorinche").is_none());
     }
 
     #[test]
     fn etiqueta_solo_si_el_autor_lo_declara() {
-        assert_eq!(etiquetar(&cand("a/dots", "Gruvbox rice for Hyprland")), Some("Gruvbox"));
-        assert_eq!(etiquetar(&cand("a/mocha-walls", "catppuccin wallpapers")), Some("Catppuccin"));
+        assert_eq!(
+            etiquetar(&cand("a/dots", "Gruvbox rice for Hyprland")),
+            Some("Gruvbox")
+        );
+        assert_eq!(
+            etiquetar(&cand("a/mocha-walls", "catppuccin wallpapers")),
+            Some("Catppuccin")
+        );
         assert_eq!(etiquetar(&cand("a/dots", "my config")), None);
     }
 }

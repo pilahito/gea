@@ -5,11 +5,26 @@
 use std::fs;
 
 /// Patrones de línea de órdenes que indican un juego (Steam/Proton, Wine, gamescope).
-const PATRONES: &[&str] = &["steam_app_", "gamescope", "proton waitforexitandrun", ".exe"];
+const PATRONES: &[&str] = &[
+    "steam_app_",
+    "gamescope",
+    "proton waitforexitandrun",
+    ".exe",
+];
 
 /// Procesos de Wine/Steam que llevan «.exe» pero no son juegos.
-const NO_JUEGO: &[&str] = &["steamwebhelper", "wineserver", "services.exe", "explorer.exe",
-    "winedevice.exe", "plugplay.exe", "rpcss.exe", "svchost.exe", "steam.exe", "start.exe"];
+const NO_JUEGO: &[&str] = &[
+    "steamwebhelper",
+    "wineserver",
+    "services.exe",
+    "explorer.exe",
+    "winedevice.exe",
+    "plugplay.exe",
+    "rpcss.exe",
+    "svchost.exe",
+    "steam.exe",
+    "start.exe",
+];
 
 pub fn es_linea_de_juego(cmdline: &str) -> bool {
     let l = cmdline.to_lowercase();
@@ -19,7 +34,12 @@ pub fn es_linea_de_juego(cmdline: &str) -> bool {
 fn hay_juego_en_procesos() -> Result<bool, String> {
     let dir = fs::read_dir("/proc").map_err(|e| e.to_string())?;
     for e in dir.filter_map(Result::ok) {
-        if !e.file_name().to_string_lossy().chars().all(|c| c.is_ascii_digit()) {
+        if !e
+            .file_name()
+            .to_string_lossy()
+            .chars()
+            .all(|c| c.is_ascii_digit())
+        {
             continue;
         }
         if let Ok(bytes) = fs::read(e.path().join("cmdline")) {
@@ -124,12 +144,16 @@ mod pruebas {
 
     #[test]
     fn descarta_el_lanzador_de_plugins_de_wine() {
-        assert!(!es_linea_de_juego("start.exe /exec Autoclicker -port 57116"));
+        assert!(!es_linea_de_juego(
+            "start.exe /exec Autoclicker -port 57116"
+        ));
     }
 
     #[test]
     fn reconoce_juegos_y_descarta_procesos_de_wine() {
-        assert!(es_linea_de_juego("/home/x/steamapps/common/Juego/juego.exe -dx12"));
+        assert!(es_linea_de_juego(
+            "/home/x/steamapps/common/Juego/juego.exe -dx12"
+        ));
         assert!(es_linea_de_juego("gamescope -W 2560 -- %command%"));
         assert!(!es_linea_de_juego("C:\\windows\\system32\\services.exe"));
         assert!(!es_linea_de_juego("/usr/bin/firefox"));
@@ -140,23 +164,41 @@ mod pruebas {
     fn maquina_de_estados_modo_rendimiento_no_spamea() {
         let e0 = EstadoRendimiento::Reposo;
         // Sin juego o deshabilitado -> no hace nada.
-        assert_eq!(paso_rendimiento(e0, true, false), (e0, AccionRendimiento::Nada));
-        assert_eq!(paso_rendimiento(e0, false, true), (e0, AccionRendimiento::Nada));
+        assert_eq!(
+            paso_rendimiento(e0, true, false),
+            (e0, AccionRendimiento::Nada)
+        );
+        assert_eq!(
+            paso_rendimiento(e0, false, true),
+            (e0, AccionRendimiento::Nada)
+        );
 
         // Juego detectado -> activa una sola vez.
         let (e1, a1) = paso_rendimiento(e0, true, true);
-        assert_eq!((e1, a1), (EstadoRendimiento::Activo, AccionRendimiento::Activar));
+        assert_eq!(
+            (e1, a1),
+            (EstadoRendimiento::Activo, AccionRendimiento::Activar)
+        );
 
         // Sigue el juego abierto -> no repite `hyprctl`.
         let (e2, a2) = paso_rendimiento(e1, true, true);
-        assert_eq!((e2, a2), (EstadoRendimiento::Activo, AccionRendimiento::Nada));
+        assert_eq!(
+            (e2, a2),
+            (EstadoRendimiento::Activo, AccionRendimiento::Nada)
+        );
 
         // Juego cerrado -> restaura una sola vez.
         let (e3, a3) = paso_rendimiento(e2, true, false);
-        assert_eq!((e3, a3), (EstadoRendimiento::Reposo, AccionRendimiento::Restaurar));
+        assert_eq!(
+            (e3, a3),
+            (EstadoRendimiento::Reposo, AccionRendimiento::Restaurar)
+        );
 
         // Reposo estable -> no vuelve a recargar.
-        assert_eq!(paso_rendimiento(e3, true, false), (e3, AccionRendimiento::Nada));
+        assert_eq!(
+            paso_rendimiento(e3, true, false),
+            (e3, AccionRendimiento::Nada)
+        );
 
         // Si el usuario desactiva la opción mientras juega -> restaura una vez.
         let (e4, _) = paso_rendimiento(e3, true, true);

@@ -1,8 +1,8 @@
 pub mod biblioteca;
 pub mod buscar;
+pub mod busqueda;
 pub mod capas;
 pub mod catalogo;
-pub mod busqueda;
 pub mod color;
 pub mod compat;
 pub mod descubrir;
@@ -21,12 +21,12 @@ pub mod rotar;
 pub mod tema;
 pub mod vista;
 
-pub mod ventanas;
 pub mod inspeccion;
+pub mod ventanas;
 
+pub mod complementos;
 pub mod explorador;
 pub mod galeria;
-pub mod complementos;
 pub mod origen;
 pub mod proveedores;
 

@@ -19,20 +19,35 @@ fn main() {
         std::process::exit(1)
     });
     // Ventanas de Hyprland y procesos de juego: basta con que uno lo detecte.
-    let hay_juego = if ignorar_juego { false } else { gea::juego::hay_juego() };
+    let hay_juego = if ignorar_juego {
+        false
+    } else {
+        gea::juego::hay_juego()
+    };
     match decidir(&lib, hay_juego) {
-        Decision::Pospuesto => println!("POSPUESTO: hay un juego o pantalla completa; no se cambia nada"),
-        Decision::SinCandidatos => println!("SIN CANDIDATOS: ningún escritorio verificado con perfil; no se cambia nada"),
+        Decision::Pospuesto => {
+            println!("POSPUESTO: hay un juego o pantalla completa; no se cambia nada")
+        }
+        Decision::SinCandidatos => {
+            println!("SIN CANDIDATOS: ningún escritorio verificado con perfil; no se cambia nada")
+        }
         Decision::Cambiar(e) => {
             let perfil = e.perfil.clone().expect("candidato con perfil");
-            let script = std::env::var("HOME").map(|h| format!("{h}/dotfiles-perfiles/cambiar-perfil.sh")).unwrap_or_default();
+            let script = std::env::var("HOME")
+                .map(|h| format!("{h}/dotfiles-perfiles/cambiar-perfil.sh"))
+                .unwrap_or_default();
             let mut orden = Command::new("bash");
             orden.arg(&script);
             if !aplicar {
                 orden.arg("--simular");
             }
             orden.arg(&perfil);
-            println!("{} {} -> perfil «{}»", if aplicar { "APLICANDO" } else { "SIMULANDO" }, e.nombre, perfil);
+            println!(
+                "{} {} -> perfil «{}»",
+                if aplicar { "APLICANDO" } else { "SIMULANDO" },
+                e.nombre,
+                perfil
+            );
             match orden.status() {
                 Ok(s) if s.success() && aplicar => {
                     lib.ultimo = Some(e.id);

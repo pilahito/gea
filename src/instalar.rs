@@ -106,7 +106,9 @@ fn raiz_config_generica(repo: &Path) -> Result<PathBuf, String> {
 /// La raíz reconocida contiene un compositor o motor; la genérica solo lista
 /// candidatos que el usuario deberá incluir explícitamente, sin aplicar nada por defecto.
 pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
-    if crate::componentes::es_chezmoi(repo) {return Err("Repositorio Chezmoi: requiere materializar y revisar las plantillas antes de copiar. Gea no ejecuta sus scripts automáticamente.".into());}
+    if crate::componentes::es_chezmoi(repo) {
+        return Err("Repositorio Chezmoi: requiere materializar y revisar las plantillas antes de copiar. Gea no ejecuta sus scripts automáticamente.".into());
+    }
     let plataformas = plataforma::detectar_plataformas(repo);
     let motores = motor::detectar_motores(repo);
     let principal = plataformas
@@ -131,7 +133,15 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
     let mut entradas: Vec<_> = fs::read_dir(&raiz_config)
         .map_err(|e| format!("no se pudo leer {}: {e}", raiz_config.display()))?
         .filter_map(Result::ok)
-        .filter(|e|e.file_type().is_ok_and(|t|t.is_dir()||(t.is_file()&&e.file_name().to_str().is_some_and(plataforma::archivo_config))))
+        .filter(|e| {
+            e.file_type().is_ok_and(|t| {
+                t.is_dir()
+                    || (t.is_file()
+                        && e.file_name()
+                            .to_str()
+                            .is_some_and(plataforma::archivo_config))
+            })
+        })
         .collect();
     entradas.sort_by_key(|e| e.file_name());
     for e in entradas {
@@ -208,7 +218,11 @@ pub fn incluir(plan: &mut Plan, nombres: &[String], destino_config: &Path) {
         if let Some(pos) = plan.dudosas.iter().position(|d| d == n) {
             plan.dudosas.remove(pos);
             let origen = plan.raiz_config.join(n);
-            if tipo_real(&origen).is_none() || (tipo_real(&origen)==Some(false)&&!plataforma::archivo_config(n)){continue;}
+            if tipo_real(&origen).is_none()
+                || (tipo_real(&origen) == Some(false) && !plataforma::archivo_config(n))
+            {
+                continue;
+            }
             let destino = destino_config.join(n);
             plan.pasos.push(Paso {
                 origen,
@@ -283,7 +297,11 @@ fn hash_hex_valido(h: &str) -> bool {
     h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
-fn calcular_hashes_dir(raiz: &Path, actual: &Path, salida: &mut BTreeMap<String, String>) -> Result<(), String> {
+fn calcular_hashes_dir(
+    raiz: &Path,
+    actual: &Path,
+    salida: &mut BTreeMap<String, String>,
+) -> Result<(), String> {
     let mut entradas: Vec<_> = fs::read_dir(actual)
         .map_err(|e| format!("no se pudo leer {}: {e}", actual.display()))?
         .collect::<Result<_, _>>()
@@ -294,7 +312,10 @@ fn calcular_hashes_dir(raiz: &Path, actual: &Path, salida: &mut BTreeMap<String,
         let meta = fs::symlink_metadata(&ruta)
             .map_err(|er| format!("no se pudo inspeccionar {}: {er}", ruta.display()))?;
         if meta.file_type().is_symlink() {
-            return Err(format!("enlace simbólico no permitido en copia: {}", ruta.display()));
+            return Err(format!(
+                "enlace simbólico no permitido en copia: {}",
+                ruta.display()
+            ));
         }
         if meta.is_dir() {
             calcular_hashes_dir(raiz, &ruta, salida)?;
@@ -311,13 +332,20 @@ fn calcular_hashes_dir(raiz: &Path, actual: &Path, salida: &mut BTreeMap<String,
                 .map_err(|er| format!("no se pudo calcular SHA-256 de {}: {er}", ruta.display()))?;
             salida.insert(rel, digest);
         } else {
-            return Err(format!("tipo de archivo no permitido en copia: {}", ruta.display()));
+            return Err(format!(
+                "tipo de archivo no permitido en copia: {}",
+                ruta.display()
+            ));
         }
     }
     Ok(())
 }
 
-fn calcular_hashes_entrada(ruta: &Path, nombre: &str, es_archivo: bool) -> Result<BTreeMap<String, String>, String> {
+fn calcular_hashes_entrada(
+    ruta: &Path,
+    nombre: &str,
+    es_archivo: bool,
+) -> Result<BTreeMap<String, String>, String> {
     let mut hashes = BTreeMap::new();
     let meta = fs::symlink_metadata(ruta)
         .map_err(|e| format!("no se pudo inspeccionar {}: {e}", ruta.display()))?;
@@ -419,16 +447,24 @@ fn escribir_manifiesto_json(ruta: &Path, m: &Manifiesto) -> Result<(), String> {
 fn existe(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
 }
-fn tipo_real(p:&Path)->Option<bool>{
-    let m=fs::symlink_metadata(p).ok()?;
-    if m.is_dir(){Some(true)}else if m.is_file(){Some(false)}else{None}
+fn tipo_real(p: &Path) -> Option<bool> {
+    let m = fs::symlink_metadata(p).ok()?;
+    if m.is_dir() {
+        Some(true)
+    } else if m.is_file() {
+        Some(false)
+    } else {
+        None
+    }
 }
-fn dir_real(p:&Path)->bool{tipo_real(p)==Some(true)}
-fn copiar_elemento(origen:&Path,destino:&Path)->std::io::Result<()>{
-    match tipo_real(origen){
-        Some(true)=>copiar_dir(origen,destino),
-        Some(false)=>fs::copy(origen,destino).map(|_|()),
-        None=>Err(std::io::Error::other("Origen no válido")),
+fn dir_real(p: &Path) -> bool {
+    tipo_real(p) == Some(true)
+}
+fn copiar_elemento(origen: &Path, destino: &Path) -> std::io::Result<()> {
+    match tipo_real(origen) {
+        Some(true) => copiar_dir(origen, destino),
+        Some(false) => fs::copy(origen, destino).map(|_| ()),
+        None => Err(std::io::Error::other("Origen no válido")),
     }
 }
 
@@ -525,7 +561,9 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         destino: config.to_string_lossy().into_owned(),
         entradas: entradas_manifiesto,
     };
-    if let Err(e) = escribir_manifiesto_json(&copia.join(ARCHIVO_MANIFIESTO_JSON_PENDIENTE), &manifiesto) {
+    if let Err(e) =
+        escribir_manifiesto_json(&copia.join(ARCHIVO_MANIFIESTO_JSON_PENDIENTE), &manifiesto)
+    {
         let _ = fs::remove_dir_all(&temporal);
         return Err(e);
     }
@@ -631,7 +669,11 @@ pub fn aplicar_con_hardware(
     copia: &Path,
     dir_hw: &Path,
 ) -> Result<(PathBuf, Option<crate::hardware::ResultadoInyeccion>), String> {
-    let config = plan.pasos.first().and_then(|p| p.destino.parent()).ok_or("plan vacío o sin destino")?;
+    let config = plan
+        .pasos
+        .first()
+        .and_then(|p| p.destino.parent())
+        .ok_or("plan vacío o sin destino")?;
     let copia_creada = aplicar(plan, copia)?;
     if crate::hardware::detectar_compositor(config).is_none() {
         return Ok((copia_creada, None));
@@ -662,8 +704,8 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
         if es_json {
             let texto = fs::read_to_string(&ruta_json)
                 .map_err(|e| format!("No hay manifiesto completo: {e}"))?;
-            let m: Manifiesto =
-                serde_json::from_str(&texto).map_err(|e| format!("Manifiesto JSON inválido: {e}"))?;
+            let m: Manifiesto = serde_json::from_str(&texto)
+                .map_err(|e| format!("Manifiesto JSON inválido: {e}"))?;
             if m.version != VERSION_MANIFIESTO {
                 return Err(format!("Versión de manifiesto no soportada: {}", m.version));
             }
@@ -698,15 +740,16 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
                     }
                     let actuales = calcular_hashes_entrada(&respaldo, &e.nombre, archivo)?;
                     if actuales != e.hashes_copia {
-                        return Err(format!(
-                            "Integridad SHA-256 fallida en copia: {}",
-                            e.nombre
-                        ));
+                        return Err(format!("Integridad SHA-256 fallida en copia: {}", e.nombre));
                     }
                 }
                 filas.push((e.tipo, e.nombre));
             }
-            (ARCHIVO_MANIFIESTO_JSON, ARCHIVO_MANIFIESTO_JSON_RESTAURADO, filas)
+            (
+                ARCHIVO_MANIFIESTO_JSON,
+                ARCHIVO_MANIFIESTO_JSON_RESTAURADO,
+                filas,
+            )
         } else {
             let ruta_txt = copia.join("manifiesto.txt");
             if fs::symlink_metadata(&ruta_txt).is_ok_and(|m| m.file_type().is_symlink()) {
@@ -1085,7 +1128,10 @@ mod pruebas {
         );
 
         deshacer(&copia, &cfg).unwrap();
-        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "viejo");
+        assert_eq!(
+            fs::read_to_string(cfg.join("sway/config")).unwrap(),
+            "viejo"
+        );
         assert!(!cfg.join("waybar").exists());
         assert!(!es_copia_valida(&copia));
         assert!(copia.join(ARCHIVO_MANIFIESTO_JSON_RESTAURADO).is_file());
@@ -1106,7 +1152,10 @@ mod pruebas {
         // Alterar un archivo de la copia rompe la verificación SHA-256 sin tocar cfg.
         fs::write(copia.join("sway/config"), "adulterado").unwrap();
         assert!(deshacer(&copia, &cfg).is_err());
-        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "nuevo");
+        assert_eq!(
+            fs::read_to_string(cfg.join("sway/config")).unwrap(),
+            "nuevo"
+        );
 
         // Restaurar el contenido pero manipular una ruta relativa en el manifiesto.
         fs::write(copia.join("sway/config"), "viejo").unwrap();
@@ -1118,14 +1167,20 @@ mod pruebas {
             .insert("../escape".into(), sha256::sha256_bytes(b"x"));
         escribir_manifiesto_json(&ruta_m, &m).unwrap();
         assert!(deshacer(&copia, &cfg).is_err());
-        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "nuevo");
+        assert_eq!(
+            fs::read_to_string(cfg.join("sway/config")).unwrap(),
+            "nuevo"
+        );
 
         // Manipular nombre de entrada con path traversal.
         m.entradas[0].hashes_copia.remove("../escape");
         m.entradas[0].nombre = "../fuera".into();
         escribir_manifiesto_json(&ruta_m, &m).unwrap();
         assert!(deshacer(&copia, &cfg).is_err());
-        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "nuevo");
+        assert_eq!(
+            fs::read_to_string(cfg.join("sway/config")).unwrap(),
+            "nuevo"
+        );
         fs::remove_dir_all(base).unwrap();
     }
 
@@ -1144,7 +1199,10 @@ mod pruebas {
         assert!(es_copia_valida(&copia));
         assert_eq!(destino_copia(&copia).as_deref(), Some(cfg.as_path()));
         deshacer(&copia, &cfg).unwrap();
-        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "viejo");
+        assert_eq!(
+            fs::read_to_string(cfg.join("sway/config")).unwrap(),
+            "viejo"
+        );
         assert!(copia.join("manifiesto-restaurado.txt").is_file());
         fs::remove_dir_all(base).unwrap();
     }

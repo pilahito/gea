@@ -33,7 +33,11 @@ pub struct Vista {
 
 impl Default for Vista {
     fn default() -> Self {
-        Vista { estilo: Estilo::Ventana, transicion: Transicion::Desliza, animaciones: true }
+        Vista {
+            estilo: Estilo::Ventana,
+            transicion: Transicion::Desliza,
+            animaciones: true,
+        }
     }
 }
 
@@ -63,7 +67,11 @@ mod pruebas {
 
     #[test]
     fn la_hoja_solo_vale_en_libro() {
-        let mut v = Vista { estilo: Estilo::Ventana, transicion: Transicion::Hoja, animaciones: true };
+        let mut v = Vista {
+            estilo: Estilo::Ventana,
+            transicion: Transicion::Hoja,
+            animaciones: true,
+        };
         assert_eq!(v.transicion_efectiva(), Transicion::Desliza);
         v.estilo = Estilo::Libro;
         assert_eq!(v.transicion_efectiva(), Transicion::Hoja);
@@ -71,7 +79,11 @@ mod pruebas {
 
     #[test]
     fn sin_animaciones_no_hay_efecto_y_se_guarda_en_json() {
-        let v = Vista { estilo: Estilo::Libro, transicion: Transicion::Hoja, animaciones: false };
+        let v = Vista {
+            estilo: Estilo::Libro,
+            transicion: Transicion::Hoja,
+            animaciones: false,
+        };
         assert_eq!(v.transicion_efectiva(), Transicion::Ninguna);
         let j = serde_json::to_string(&v).unwrap();
         assert_eq!(serde_json::from_str::<Vista>(&j).unwrap(), v);

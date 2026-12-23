@@ -29,8 +29,11 @@ pub const FUENTES: &[Fuente] = &[
     Fuente::Flathub,
     Fuente::Lemmy,
 ];
-#[derive(Debug,Clone)]
-pub struct Peticion {pub url:String,pub json:Option<String>}
+#[derive(Debug, Clone)]
+pub struct Peticion {
+    pub url: String,
+    pub json: Option<String>,
+}
 
 impl Fuente {
     pub fn id(self) -> &'static str {
@@ -72,30 +75,75 @@ impl Fuente {
             Self::Lemmy => "lemmy.world",
         }
     }
-    pub fn acepta(self,clave:&str)->bool{
+    pub fn acepta(self, clave: &str) -> bool {
         match self {
-            Self::Lemmy=>clave=="inspiracion",
-            Self::Gnome=>matches!(clave,"gnome"|"extensiones"|"widgets"|"docks"|"barras"|"temas"|"bloqueo"|"notificaciones"|"calendarios"|"productividad"|"accesibilidad"|"efectos"|"ia"|"mascotas"),
-            Self::Flathub=>matches!(clave,"mascotas"|"ia"|"fondos"|"animaciones"|"audio"|"terminal"|"lanzadores"|"gestores"|"dolphin"|"thunar"|"nautilus"|"nemo"|"konsole"|"kitty"|"ghostty"|"productividad"|"accesibilidad"|"calendarios"|"otros"),
-            _=>clave!="inspiracion",
+            Self::Lemmy => clave == "inspiracion",
+            Self::Gnome => matches!(
+                clave,
+                "gnome"
+                    | "extensiones"
+                    | "widgets"
+                    | "docks"
+                    | "barras"
+                    | "temas"
+                    | "bloqueo"
+                    | "notificaciones"
+                    | "calendarios"
+                    | "productividad"
+                    | "accesibilidad"
+                    | "efectos"
+                    | "ia"
+                    | "mascotas"
+            ),
+            Self::Flathub => matches!(
+                clave,
+                "mascotas"
+                    | "ia"
+                    | "fondos"
+                    | "animaciones"
+                    | "audio"
+                    | "terminal"
+                    | "lanzadores"
+                    | "gestores"
+                    | "dolphin"
+                    | "thunar"
+                    | "nautilus"
+                    | "nemo"
+                    | "konsole"
+                    | "kitty"
+                    | "ghostty"
+                    | "productividad"
+                    | "accesibilidad"
+                    | "calendarios"
+                    | "otros"
+            ),
+            _ => clave != "inspiracion",
         }
     }
-    pub fn paginada(self)->bool{!matches!(self,Self::Aur|Self::Flathub|Self::Lemmy)}
-    pub fn indicador(self)->&'static str{
-        match self{
-            Self::GitHub|Self::GitLab|Self::Codeberg=>"Estrellas",
-            Self::Aur|Self::Lemmy=>"Votos",
-            Self::Gnome|Self::Kde|Self::Pling=>"Descargas",
-            Self::Flathub=>"Instalaciones/mes",
+    pub fn paginada(self) -> bool {
+        !matches!(self, Self::Aur | Self::Flathub | Self::Lemmy)
+    }
+    pub fn indicador(self) -> &'static str {
+        match self {
+            Self::GitHub | Self::GitLab | Self::Codeberg => "Estrellas",
+            Self::Aur | Self::Lemmy => "Votos",
+            Self::Gnome | Self::Kde | Self::Pling => "Descargas",
+            Self::Flathub => "Instalaciones/mes",
         }
     }
     pub fn peticion(self, consulta: &str, clave: &str, pagina: u32) -> Peticion {
-        let termino=if self == Self::GitHub {consulta} else if matches!(self,Self::Gnome|Self::Kde|Self::Pling|Self::Flathub) {palabra_tienda(clave)} else {palabra(clave)};
-        self.peticion_texto(termino,pagina)
+        let termino = if self == Self::GitHub {
+            consulta
+        } else if matches!(self, Self::Gnome | Self::Kde | Self::Pling | Self::Flathub) {
+            palabra_tienda(clave)
+        } else {
+            palabra(clave)
+        };
+        self.peticion_texto(termino, pagina)
     }
-    pub fn peticion_texto(self,termino:&str,pagina:u32)->Peticion{
-        let q=codificar(termino);
-        let mut json=None;
+    pub fn peticion_texto(self, termino: &str, pagina: u32) -> Peticion {
+        let q = codificar(termino);
+        let mut json = None;
         let url=match self {
             Self::GitHub=>format!("https://api.github.com/search/repositories?q={q}&sort=stars&order=desc&per_page=24&page={pagina}"),
             Self::GitLab=>format!("https://gitlab.com/api/v4/projects?search={q}&visibility=public&archived=false&simple=true&order_by=star_count&sort=desc&per_page=24&page={pagina}"),
@@ -110,7 +158,7 @@ impl Fuente {
             },
             Self::Lemmy=>"https://lemmy.world/api/v3/post/list?community_name=unixporn%40lemmy.ml&sort=New&limit=24".into(),
         };
-        Peticion{url,json}
+        Peticion { url, json }
     }
     pub fn parsear(self, json: &str) -> Result<Vec<Candidato>, String> {
         if self == Self::GitHub {
@@ -120,8 +168,12 @@ impl Fuente {
                 .map(acotar)
                 .collect());
         }
-        if matches!(self,Self::Kde|Self::Pling){return parsear_ocs(self,json)}
-        if matches!(self,Self::Gnome|Self::Flathub|Self::Lemmy){return parsear_tienda(self,json)}
+        if matches!(self, Self::Kde | Self::Pling) {
+            return parsear_ocs(self, json);
+        }
+        if matches!(self, Self::Gnome | Self::Flathub | Self::Lemmy) {
+            return parsear_tienda(self, json);
+        }
         let v: Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
         let a = match self {
             Self::GitLab => v.as_array(),
@@ -199,13 +251,19 @@ impl Fuente {
         Ok(salida)
     }
 }
-pub fn fuente_url(url:&str)->Option<Fuente>{
-    let h=origen::host_https(url)?;
-    FUENTES.iter().copied().find(|f| f.host()==h)
+pub fn fuente_url(url: &str) -> Option<Fuente> {
+    let h = origen::host_https(url)?;
+    FUENTES.iter().copied().find(|f| f.host() == h)
 }
-pub fn appid_valido(s:&str)->bool{
-    let p:Vec<_>=s.split('.').collect();
-    p.len()>=3 && s.len()<=255 && p.iter().all(|c|!c.is_empty()&&c.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'_'|b'-')))
+pub fn appid_valido(s: &str) -> bool {
+    let p: Vec<_> = s.split('.').collect();
+    p.len() >= 3
+        && s.len() <= 255
+        && p.iter().all(|c| {
+            !c.is_empty()
+                && c.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        })
 }
 fn preview_https(raw: &str) -> Option<String> {
     let u = raw.trim();
@@ -317,9 +375,9 @@ fn parsear_tienda(f: Fuente, json: &str) -> Result<Vec<Candidato>, String> {
                     f,
                     n,
                     format!("https://lemmy.world/post/{id}"),
-                    p["body"]
-                        .as_str()
-                        .unwrap_or("Inspiración de la comunidad; puede no incluir dotfiles descargables."),
+                    p["body"].as_str().unwrap_or(
+                        "Inspiración de la comunidad; puede no incluir dotfiles descargables.",
+                    ),
                     item["counts"]["upvotes"].as_u64().unwrap_or(0),
                     None,
                     preview,
@@ -364,7 +422,11 @@ fn parsear_ocs(f: Fuente, xml: &str) -> Result<Vec<Candidato>, String> {
         .find(|n| n.has_tag_name("data"))
         .ok_or("OCS sin datos")?;
     let mut r = vec![];
-    for el in data.children().filter(|n| n.has_tag_name("content")).take(24) {
+    for el in data
+        .children()
+        .filter(|n| n.has_tag_name("content"))
+        .take(24)
+    {
         let campo = |k: &str| {
             el.children()
                 .find(|n| n.has_tag_name(k))
@@ -406,26 +468,82 @@ pub fn coincide_categoria(c: &Candidato, clave: &str) -> bool {
     let contiene = |palabras: &[&str]| palabras.iter().any(|p| texto.contains(p));
     let token = |palabras: &[&str]| palabras.iter().any(|p| tokens.contains(p));
     match clave {
-        "dolphin" => contiene(&["dolphin"]) && !contiene(&["gamecube","wii emulator","dolphin emulator","dolphin-emu"]) &&
-            contiene(&["kde","file manager","service menu","servicemenu","context menu","org.kde.dolphin","dolphin menu","dolphin service","gestor de archivos"]),
-        "mascotas" => token(&["pet", "pets", "mascot", "mascota", "mascotas"])
-            || contiene(&["shimeji", "bongocat", "bongo cat", "desktop companion", "desktop buddy", "live2d", "desktop character"]),
-        "ia" => token(&["gpt", "llm", "ai", "ia"])
-            && contiene(&["chat", "assistant", "asistente", "language model"])
-            || contiene(&["gemini", "chatgpt", "ollama", "claude", "artificial intelligence", "inteligencia artificial", "deepseek", "openai"]),
+        "dolphin" => {
+            contiene(&["dolphin"])
+                && !contiene(&[
+                    "gamecube",
+                    "wii emulator",
+                    "dolphin emulator",
+                    "dolphin-emu",
+                ])
+                && contiene(&[
+                    "kde",
+                    "file manager",
+                    "service menu",
+                    "servicemenu",
+                    "context menu",
+                    "org.kde.dolphin",
+                    "dolphin menu",
+                    "dolphin service",
+                    "gestor de archivos",
+                ])
+        }
+        "mascotas" => {
+            token(&["pet", "pets", "mascot", "mascota", "mascotas"])
+                || contiene(&[
+                    "shimeji",
+                    "bongocat",
+                    "bongo cat",
+                    "desktop companion",
+                    "desktop buddy",
+                    "live2d",
+                    "desktop character",
+                ])
+        }
+        "ia" => {
+            token(&["gpt", "llm", "ai", "ia"])
+                && contiene(&["chat", "assistant", "asistente", "language model"])
+                || contiene(&[
+                    "gemini",
+                    "chatgpt",
+                    "ollama",
+                    "claude",
+                    "artificial intelligence",
+                    "inteligencia artificial",
+                    "deepseek",
+                    "openai",
+                ])
+        }
         _ => true,
     }
 }
-fn palabra_tienda(c:&str)->&str{
-    match c{
-        "gnome" | "extensiones"=>"extension", "kde"=>"plasma", "temas"=>"gtk theme",
-        "widgets"=>"widget","docks"=>"dock","barras"=>"panel","bloqueo"=>"lock screen",
-        "inicio"=>"sddm","iconos"=>"icon theme","cursores"=>"cursor","fondos"=>"wallpaper",
-        "animaciones"=>"animated wallpaper","ia"=>"AI chat","mascotas"=>"pet",
-        "notificaciones"=>"notification","audio"=>"audio visualizer","lanzadores"=>"launcher",
-        "gestores"=>"file manager","productividad"=>"productivity","accesibilidad"=>"accessibility",
-        "calendarios"=>"calendar","fuentes"=>"font","efectos"=>"window effect","otros"=>"desktop",
-        _=>palabra(c)
+fn palabra_tienda(c: &str) -> &str {
+    match c {
+        "gnome" | "extensiones" => "extension",
+        "kde" => "plasma",
+        "temas" => "gtk theme",
+        "widgets" => "widget",
+        "docks" => "dock",
+        "barras" => "panel",
+        "bloqueo" => "lock screen",
+        "inicio" => "sddm",
+        "iconos" => "icon theme",
+        "cursores" => "cursor",
+        "fondos" => "wallpaper",
+        "animaciones" => "animated wallpaper",
+        "ia" => "AI chat",
+        "mascotas" => "pet",
+        "notificaciones" => "notification",
+        "audio" => "audio visualizer",
+        "lanzadores" => "launcher",
+        "gestores" => "file manager",
+        "productividad" => "productivity",
+        "accesibilidad" => "accessibility",
+        "calendarios" => "calendar",
+        "fuentes" => "font",
+        "efectos" => "window effect",
+        "otros" => "desktop",
+        _ => palabra(c),
     }
 }
 fn palabra(c: &str) -> &str {
@@ -589,26 +707,35 @@ mod tests {
         )
         .is_err());
     }
-    #[test] fn gnome_tienda_publica(){
+    #[test]
+    fn gnome_tienda_publica() {
         let r=Fuente::Gnome.parsear(r#"{"results":[{"id":17,"name":"Dock","link":"/extension/17/dock/","downloads":12},{"id":1,"name":"invalid","link":"https://evil.org/"}]}"#).unwrap();
-        assert_eq!(r.len(),1);assert_eq!(r[0].url,"https://extensions.gnome.org/extension/17/dock/");
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].url, "https://extensions.gnome.org/extension/17/dock/");
     }
-    #[test] fn flathub_no_runtime_ni_id_invalido(){
-        let p=Fuente::Flathub.peticion("wallpapers","fondos",1);
+    #[test]
+    fn flathub_no_runtime_ni_id_invalido() {
+        let p = Fuente::Flathub.peticion("wallpapers", "fondos", 1);
         assert!(p.json.unwrap().contains("wallpaper"));
         let r=Fuente::Flathub.parsear(r#"{"hits":[{"name":"Wallpaper","type":"desktop-application","app_id":"org.example.Wallpaper","project_license":"MIT","installs_last_month":12},{"name":"Runtime","type":"runtime","app_id":"org.example.Runtime"},{"name":"Invalid","type":"desktop-application","app_id":"../../etc/passwd"}]}"#).unwrap();
-        assert_eq!(r.len(),1); assert_eq!(r[0].estrellas,12);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].estrellas, 12);
     }
-    #[test] fn ocs_solo_metadatos_y_rechaza_dtd(){
-        let xml=r#"<ocs><meta><statuscode>100</statuscode></meta><data><content><id>123</id><name>Tema</name><typename>GTK</typename><summary>Test</summary><downloadlink1>https://evil.org/unsafe</downloadlink1></content></data></ocs>"#;
-        for f in [Fuente::Kde,Fuente::Pling]{
-            let r=f.parsear(xml).unwrap();assert_eq!(r[0].url,format!("https://{}/p/123",f.host()));assert_eq!(r[0].descripcion,"GTK · Test");
+    #[test]
+    fn ocs_solo_metadatos_y_rechaza_dtd() {
+        let xml = r#"<ocs><meta><statuscode>100</statuscode></meta><data><content><id>123</id><name>Tema</name><typename>GTK</typename><summary>Test</summary><downloadlink1>https://evil.org/unsafe</downloadlink1></content></data></ocs>"#;
+        for f in [Fuente::Kde, Fuente::Pling] {
+            let r = f.parsear(xml).unwrap();
+            assert_eq!(r[0].url, format!("https://{}/p/123", f.host()));
+            assert_eq!(r[0].descripcion, "GTK · Test");
         }
-        assert!(Fuente::Kde.parsear(r#"<!DOCTYPE ocs [<!ENTITY x SYSTEM "file:///etc/passwd">]><ocs>&x;</ocs>"#).is_err());
+        assert!(Fuente::Kde
+            .parsear(r#"<!DOCTYPE ocs [<!ENTITY x SYSTEM "file:///etc/passwd">]><ocs>&x;</ocs>"#)
+            .is_err());
     }
-    #[test] fn lemmy_filtra_contenido_no_publico(){
+    #[test]
+    fn lemmy_filtra_contenido_no_publico() {
         let r=Fuente::Lemmy.parsear(r#"{"posts":[{"post":{"id":1,"name":"Rice","nsfw":false,"deleted":false,"removed":false},"community":{"name":"unixporn","nsfw":false},"counts":{"upvotes":5}},{"post":{"id":2,"name":"NSFW","nsfw":true,"deleted":false,"removed":false},"community":{"name":"unixporn","nsfw":false}}]}"#).unwrap();
-        assert_eq!(r.len(),1);
+        assert_eq!(r.len(), 1);
     }
-
 }

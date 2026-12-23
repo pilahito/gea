@@ -5,14 +5,20 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 fn imagenes(dir: &Path, salida: &mut Vec<PathBuf>) {
-    let Ok(rd) = std::fs::read_dir(dir) else { return };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return;
+    };
     for e in rd.filter_map(|e| e.ok()) {
         let p = e.path();
         if p.is_dir() {
             if p.file_name().is_some_and(|n| n != ".git") {
                 imagenes(&p, salida);
             }
-        } else if p.extension().and_then(|x| x.to_str()).is_some_and(|x| matches!(x.to_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp")) {
+        } else if p
+            .extension()
+            .and_then(|x| x.to_str())
+            .is_some_and(|x| matches!(x.to_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp"))
+        {
             salida.push(p);
         }
     }

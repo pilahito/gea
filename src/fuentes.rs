@@ -56,10 +56,19 @@ mod pruebas {
 
     #[test]
     fn solo_lo_verificado_es_automatico() {
-        assert_eq!(clasificar("https://github.com/orangci/walls-catppuccin-mocha"), Acceso::GitHub);
-        assert_eq!(clasificar("https://wallhaven.cc/search?q=nord"), Acceso::ApiSinClave);
+        assert_eq!(
+            clasificar("https://github.com/orangci/walls-catppuccin-mocha"),
+            Acceso::GitHub
+        );
+        assert_eq!(
+            clasificar("https://wallhaven.cc/search?q=nord"),
+            Acceso::ApiSinClave
+        );
         assert_eq!(clasificar("https://www.freepik.com/x"), Acceso::SoloEnlace);
-        assert_eq!(clasificar("https://www.reddit.com/r/unixporn/"), Acceso::SoloEnlace);
+        assert_eq!(
+            clasificar("https://www.reddit.com/r/unixporn/"),
+            Acceso::SoloEnlace
+        );
     }
 
     #[test]

@@ -20,7 +20,11 @@ fn main() {
             std::process::exit(1)
         }
     };
-    let destino = ruta.parent().expect("carpeta de datos").join("repos").join(&id);
+    let destino = ruta
+        .parent()
+        .expect("carpeta de datos")
+        .join("repos")
+        .join(&id);
     if let Err(m) = clonar(&url, &destino) {
         eprintln!("no se pudo descargar: {m}");
         std::process::exit(1);
@@ -30,9 +34,28 @@ fn main() {
     println!("Escritorio: {nombre} ({id}) — NO VERIFICADO, no se activa");
     println!("Config de Hyprland: {:?}", inf.ruta_hypr);
     println!("Formato: {}", inf.formato);
-    println!("Traducido con seguridad: {} | Sin verificar: {}", inf.traducidas, inf.sin_verificar);
+    println!(
+        "Traducido con seguridad: {} | Sin verificar: {}",
+        inf.traducidas, inf.sin_verificar
+    );
     for d in detectar_plataformas(&destino) {
-        println!("Plataforma: {} en {} — sesión {} en este sistema", d.nombre, d.carpeta.display(), if sesion_instalada(d.nombre) { "INSTALADA" } else { "NO instalada (habría que instalarla aparte)" });
+        println!(
+            "Plataforma: {} en {} — sesión {} en este sistema",
+            d.nombre,
+            d.carpeta.display(),
+            if sesion_instalada(d.nombre) {
+                "INSTALADA"
+            } else {
+                "NO instalada (habría que instalarla aparte)"
+            }
+        );
     }
-    println!("Licencia en el repositorio: {}", if inf.tiene_licencia { "sí" } else { "NO (no redistribuir)" });
+    println!(
+        "Licencia en el repositorio: {}",
+        if inf.tiene_licencia {
+            "sí"
+        } else {
+            "NO (no redistribuir)"
+        }
+    );
 }

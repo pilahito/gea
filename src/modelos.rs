@@ -132,12 +132,17 @@ mod pruebas {
     fn ids_unicos_y_todos_con_descripcion() {
         let ids: HashSet<_> = CATALOGO.iter().map(|m| m.id).collect();
         assert_eq!(ids.len(), CATALOGO.len());
-        assert!(CATALOGO.iter().all(|m| !m.descripcion.is_empty() && m.ficha.starts_with("https://")));
+        assert!(CATALOGO
+            .iter()
+            .all(|m| !m.descripcion.is_empty() && m.ficha.starts_with("https://")));
     }
 
     #[test]
     fn licencia_sin_verificar_siempre_lleva_aviso() {
-        assert!(CATALOGO.iter().filter(|m| !m.licencia_verificada).all(|m| m.aviso.is_some()));
+        assert!(CATALOGO
+            .iter()
+            .filter(|m| !m.licencia_verificada)
+            .all(|m| m.aviso.is_some()));
     }
 
     #[test]

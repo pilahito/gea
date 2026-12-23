@@ -14,9 +14,17 @@ pub const CANDIDATAS: &[(&str, &[&str])] = &[
     ("Pokémon", &["pokemon", "pokémon"]),
     ("Batman", &["batman"]),
     ("Anime", &["anime", "manga"]),
-    ("Ciudad", &["city", "ciudad", "urban", "skyline", "cyberpunk"]),
+    (
+        "Ciudad",
+        &["city", "ciudad", "urban", "skyline", "cyberpunk"],
+    ),
     ("Noche", &["night", "noche", "nocturn"]),
-    ("Naturaleza", &["forest", "bosque", "mountain", "montaña", "sea", "mar", "lake", "lago"]),
+    (
+        "Naturaleza",
+        &[
+            "forest", "bosque", "mountain", "montaña", "sea", "mar", "lake", "lago",
+        ],
+    ),
 ];
 
 pub trait Reconocedor {
@@ -65,22 +73,30 @@ mod pruebas {
     #[test]
     fn el_nombre_da_la_etiqueta_y_sin_pista_no_hay_etiqueta() {
         let todas: Vec<&str> = CANDIDATAS.iter().map(|(n, _)| *n).collect();
-        let r = SoloNombre.etiquetar(Path::new("/fondos/Pikachu-yellow-wall.png"), &todas).unwrap();
+        let r = SoloNombre
+            .etiquetar(Path::new("/fondos/Pikachu-yellow-wall.png"), &todas)
+            .unwrap();
         assert!(r.iter().any(|(e, _)| e == "Pikachu"));
-        let vacio = SoloNombre.etiquetar(Path::new("/fondos/img_0042.png"), &todas).unwrap();
+        let vacio = SoloNombre
+            .etiquetar(Path::new("/fondos/img_0042.png"), &todas)
+            .unwrap();
         assert!(vacio.is_empty());
     }
 
     #[test]
     fn la_carpeta_tambien_cuenta() {
         let todas: Vec<&str> = CANDIDATAS.iter().map(|(n, _)| *n).collect();
-        let r = SoloNombre.etiquetar(Path::new("/fondos/batman/001.jpg"), &todas).unwrap();
+        let r = SoloNombre
+            .etiquetar(Path::new("/fondos/batman/001.jpg"), &todas)
+            .unwrap();
         assert_eq!(r[0].0, "Batman");
     }
 
     #[test]
     fn solo_devuelve_las_candidatas_pedidas() {
-        let r = SoloNombre.etiquetar(Path::new("/x/pikachu.png"), &["Batman"]).unwrap();
+        let r = SoloNombre
+            .etiquetar(Path::new("/x/pikachu.png"), &["Batman"])
+            .unwrap();
         assert!(r.is_empty());
     }
 }

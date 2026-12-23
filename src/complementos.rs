@@ -171,7 +171,9 @@ fn programa(n: &str) -> bool {
     std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|p| p.join(n).is_file()))
 }
 pub fn planificar(repo: &Path, datos: &Path) -> Result<Plan, String> {
-    if crate::componentes::es_chezmoi(repo){return Err("Materializa y revisa las plantillas Chezmoi antes de instalar.".into());}
+    if crate::componentes::es_chezmoi(repo) {
+        return Err("Materializa y revisa las plantillas Chezmoi antes de instalar.".into());
+    }
     let opciones = detectar(repo);
     if opciones.len() != 1 {
         return Err(if opciones.is_empty() {

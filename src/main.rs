@@ -192,7 +192,14 @@ fn pagina_opciones() -> GBox {
     fila_rb.set_margin_end(12);
     let lbl_rb = etiqueta("Duración de auto-rollback (segundos)");
     lbl_rb.set_hexpand(true);
-    let adj_rb = gtk4::Adjustment::new(sys.borrow().rollback_segundos as f64, 10.0, 120.0, 5.0, 10.0, 0.0);
+    let adj_rb = gtk4::Adjustment::new(
+        sys.borrow().rollback_segundos as f64,
+        10.0,
+        120.0,
+        5.0,
+        10.0,
+        0.0,
+    );
     let spin_rb = gtk4::SpinButton::new(Some(&adj_rb), 5.0, 0);
     {
         let s = sys.clone();
@@ -270,7 +277,10 @@ fn pagina_opciones() -> GBox {
             .build();
         dialog.add_credit_section(
             "GitHub",
-            &["https://github.com/pilahito", "https://github.com/pilahito/gea"],
+            &[
+                "https://github.com/pilahito",
+                "https://github.com/pilahito/gea",
+            ],
         );
         if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
             dialog.set_transient_for(Some(&w));
@@ -392,14 +402,22 @@ fn pagina_ventanas() -> GBox {
                             vec![("−", Minimizar), ("□", Maximizar), ("✕", Cerrar)]
                         };
                         if !v.minimizada() {
-                            for (simbolo,derecha) in [("←",false),("→",true)]{
-                                let b=Button::with_label(simbolo);
-                                b.set_tooltip_text(Some(if derecha{"Mover al monitor derecho"}else{"Mover al monitor izquierdo"}));
-                                let (dir,estado)=(v.address.clone(),estado.clone());
-                                b.connect_clicked(move |_| match gea::ventanas::mover_monitor(&dir,derecha){
-                                    Ok(())=>estado.set_label("Ventana enviada al monitor seleccionado."),
-                                    Err(e)=>estado.set_label(&e),
-                                });caja.append(&b);
+                            for (simbolo, derecha) in [("←", false), ("→", true)] {
+                                let b = Button::with_label(simbolo);
+                                b.set_tooltip_text(Some(if derecha {
+                                    "Mover al monitor derecho"
+                                } else {
+                                    "Mover al monitor izquierdo"
+                                }));
+                                let (dir, estado) = (v.address.clone(), estado.clone());
+                                b.connect_clicked(move |_| {
+                                    match gea::ventanas::mover_monitor(&dir, derecha) {
+                                        Ok(()) => estado
+                                            .set_label("Ventana enviada al monitor seleccionado."),
+                                        Err(e) => estado.set_label(&e),
+                                    }
+                                });
+                                caja.append(&b);
                             }
                         }
                         for (nombre, accion) in acciones {
@@ -431,7 +449,12 @@ fn pagina_ventanas() -> GBox {
     p.append(&actualizar);
     p.append(&estado);
     p.append(&con_scroll(&lb));
-    let r=refrescar.clone(); p.connect_map(move |_|{if gea::ventanas::disponible(){r();}});
+    let r = refrescar.clone();
+    p.connect_map(move |_| {
+        if gea::ventanas::disponible() {
+            r();
+        }
+    });
     estado.set_label(if gea::ventanas::disponible() {
         "Pulsa Actualizar para ver las ventanas."
     } else {
@@ -462,7 +485,9 @@ fn pagina_hardware() -> GBox {
         let cfg = std::env::var_os("XDG_CONFIG_HOME")
             .filter(|v| !v.is_empty() && std::path::Path::new(v).is_absolute())
             .map(std::path::PathBuf::from)
-            .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config")));
+            .or_else(|| {
+                std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
+            });
         let Some(cfg) = cfg else {
             est.set_label("No se pudo determinar ~/.config.");
             return;
@@ -528,7 +553,11 @@ fn construir(app: &Application) -> ApplicationWindow {
     let (sistema_ui, sistema_sub) = pagina_sistema();
 
     stack.add_titled(&ui_tienda::explorar_ui(), Some("catalogo"), "Catálogo");
-    stack.add_titled(&ui_tienda::biblioteca_ui(), Some("biblioteca"), "Biblioteca");
+    stack.add_titled(
+        &ui_tienda::biblioteca_ui(),
+        Some("biblioteca"),
+        "Biblioteca",
+    );
     stack.add_titled(
         &ui_personalizar::crear(apariencia),
         Some("personalizar"),
@@ -567,11 +596,20 @@ fn construir(app: &Application) -> ApplicationWindow {
     let raiz = GBox::new(Orientation::Horizontal, 0);
     // En mosaico el compositor puede asignar menos espacio del mínimo del contenido.
     // El desplazamiento pertenece al cuerpo, nunca a la barra de controles.
-    let nav_scroll = ScrolledWindow::builder().hscrollbar_policy(gtk4::PolicyType::Never)
-        .vscrollbar_policy(gtk4::PolicyType::Automatic).child(&barra).build();
-    let cuerpo = ScrolledWindow::builder().hscrollbar_policy(gtk4::PolicyType::Automatic)
-        .vscrollbar_policy(gtk4::PolicyType::Automatic).hexpand(true).vexpand(true)
-        .propagate_natural_width(false).propagate_natural_height(false).child(&stack).build();
+    let nav_scroll = ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vscrollbar_policy(gtk4::PolicyType::Automatic)
+        .child(&barra)
+        .build();
+    let cuerpo = ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Automatic)
+        .vscrollbar_policy(gtk4::PolicyType::Automatic)
+        .hexpand(true)
+        .vexpand(true)
+        .propagate_natural_width(false)
+        .propagate_natural_height(false)
+        .child(&stack)
+        .build();
     raiz.append(&nav_scroll);
     raiz.append(&cuerpo);
 
@@ -624,36 +662,44 @@ fn construir(app: &Application) -> ApplicationWindow {
     // En ventanas angostas ocultamos el menú; ☰ permite abrirlo manualmente.
     let nav = nav_scroll.downgrade();
     ventana.connect_realize(move |w| {
-        if let Some(surface)=w.surface() {
-            let nav=nav.clone();
-            let compacto=std::cell::Cell::new(None);
-            surface.connect_layout(move|_,ancho,_|{
-                let estrecho=ancho<760;
-                if compacto.replace(Some(estrecho))!=Some(estrecho) {
-                    if let Some(nav)=nav.upgrade(){nav.set_visible(!estrecho);}
+        if let Some(surface) = w.surface() {
+            let nav = nav.clone();
+            let compacto = std::cell::Cell::new(None);
+            surface.connect_layout(move |_, ancho, _| {
+                let estrecho = ancho < 760;
+                if compacto.replace(Some(estrecho)) != Some(estrecho) {
+                    if let Some(nav) = nav.upgrade() {
+                        nav.set_visible(!estrecho);
+                    }
                 }
             });
         }
     });
-    let icono=maximizar.downgrade();
+    let icono = maximizar.downgrade();
     let actualizar_max: Rc<dyn Fn(&ApplicationWindow)> = Rc::new(move |w| {
-        if let Some(b)=icono.upgrade() {
+        if let Some(b) = icono.upgrade() {
             // GTK puede notificar maximizado aunque Hyprland simplemente esté en mosaico.
             let maximizada = if gea::ventanas::disponible() {
-                gea::ventanas::estado_gea().map(|v| v.fullscreen != 0).unwrap_or(false)
-            } else { w.is_maximized() };
-            b.set_label(if maximizada {"❐"} else {"□"});
-            b.set_tooltip_text(Some(if maximizada {"Restaurar"} else {"Maximizar"}));
+                gea::ventanas::estado_gea()
+                    .map(|v| v.fullscreen != 0)
+                    .unwrap_or(false)
+            } else {
+                w.is_maximized()
+            };
+            b.set_label(if maximizada { "❐" } else { "□" });
+            b.set_tooltip_text(Some(if maximizada { "Restaurar" } else { "Maximizar" }));
         }
     });
-    let actual=actualizar_max.clone();
-    ventana.connect_maximized_notify(move|w|actual(w));
-    let actual=actualizar_max.clone();
-    ventana.connect_is_active_notify(move|w|actual(w));
-    let actual=actualizar_max.clone();
-    let w=ventana.downgrade();
-    glib::timeout_add_local_once(std::time::Duration::from_millis(450),move||{
-        if let Some(w)=w.upgrade(){actual(&w);}
+    let actual = actualizar_max.clone();
+    ventana.connect_maximized_notify(move |w| actual(w));
+    let actual = actualizar_max.clone();
+    ventana.connect_is_active_notify(move |w| actual(w));
+    let actual = actualizar_max.clone();
+    let w = ventana.downgrade();
+    glib::timeout_add_local_once(std::time::Duration::from_millis(450), move || {
+        if let Some(w) = w.upgrade() {
+            actual(&w);
+        }
     });
     let w = ventana.downgrade();
     let aviso_min = aviso.clone();
@@ -670,7 +716,7 @@ fn construir(app: &Application) -> ApplicationWindow {
         }
     });
     let w = ventana.downgrade();
-    let actual=actualizar_max.clone();
+    let actual = actualizar_max.clone();
     maximizar.connect_clicked(move |_| {
         if let Some(w) = w.upgrade() {
             if gea::ventanas::disponible() {
@@ -678,9 +724,13 @@ fn construir(app: &Application) -> ApplicationWindow {
                     aviso.set_label(&format!("No se pudo maximizar: {e}"));
                     aviso.set_visible(true);
                 }
-                let w=w.downgrade();
-                let actual=actual.clone();
-                glib::timeout_add_local_once(std::time::Duration::from_millis(250),move||{if let Some(w)=w.upgrade(){actual(&w);}});
+                let w = w.downgrade();
+                let actual = actual.clone();
+                glib::timeout_add_local_once(std::time::Duration::from_millis(250), move || {
+                    if let Some(w) = w.upgrade() {
+                        actual(&w);
+                    }
+                });
             } else if w.is_maximized() {
                 w.unmaximize()
             } else {
@@ -763,14 +813,12 @@ fn iniciar_temporizador_dia_noche() {
                 return;
             };
             let prev = ultimo_bg.lock().ok().and_then(|g| *g);
-            let Some((turno, estilo, colores)) =
-                gea::personalizacion::evaluar_turno_pendiente(
-                    prog,
-                    hora,
-                    sys.pausa_juegos && hay_juego,
-                    prev,
-                )
-            else {
+            let Some((turno, estilo, colores)) = gea::personalizacion::evaluar_turno_pendiente(
+                prog,
+                hora,
+                sys.pausa_juegos && hay_juego,
+                prev,
+            ) else {
                 return;
             };
             if let (Some(col), Some(cfg)) = (colores, dir_config_usuario()) {

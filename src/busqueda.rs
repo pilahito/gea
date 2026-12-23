@@ -22,7 +22,11 @@ impl Busqueda {
     ) -> Result<Self, String> {
         let consulta = buscar::consulta(tipo, tema, color, shell);
         let descubridor = Descubridor::nuevo(&consulta)?;
-        Ok(Self { tipo, shell: shell.map(String::from), descubridor })
+        Ok(Self {
+            tipo,
+            shell: shell.map(String::from),
+            descubridor,
+        })
     }
 
     pub fn tipo(&self) -> Tipo {

@@ -28,8 +28,22 @@ mod pruebas {
     fn lib() -> Biblioteca {
         Biblioteca {
             entradas: vec![
-                Entrada { id: "a".into(), nombre: "a".into(), url: String::new(), perfil: Some("pa".into()), verificado: true, favorito: false },
-                Entrada { id: "b".into(), nombre: "b".into(), url: String::new(), perfil: Some("pb".into()), verificado: true, favorito: false },
+                Entrada {
+                    id: "a".into(),
+                    nombre: "a".into(),
+                    url: String::new(),
+                    perfil: Some("pa".into()),
+                    verificado: true,
+                    favorito: false,
+                },
+                Entrada {
+                    id: "b".into(),
+                    nombre: "b".into(),
+                    url: String::new(),
+                    perfil: Some("pb".into()),
+                    verificado: true,
+                    favorito: false,
+                },
             ],
             ultimo: None,
         }
@@ -50,6 +64,9 @@ mod pruebas {
 
     #[test]
     fn sin_verificados_no_cambia_nada() {
-        assert_eq!(decidir(&Biblioteca::default(), false), Decision::SinCandidatos);
+        assert_eq!(
+            decidir(&Biblioteca::default(), false),
+            Decision::SinCandidatos
+        );
     }
 }

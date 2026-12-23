@@ -25,7 +25,12 @@ fn limpiar(texto: &str) -> String {
 
 /// `tema`: p. ej. "catppuccin". `color`: nombre en inglés, p. ej. "yellow".
 /// `shell`: el del perfil activo, p. ej. "quickshell" o "noctalia".
-pub fn consulta(tipo: Tipo, tema: Option<&str>, color: Option<&str>, shell: Option<&str>) -> String {
+pub fn consulta(
+    tipo: Tipo,
+    tema: Option<&str>,
+    color: Option<&str>,
+    shell: Option<&str>,
+) -> String {
     let base = match tipo {
         Tipo::Dotfiles => "hyprland dotfiles".to_string(),
         Tipo::Widgets => format!("{} widgets", shell.unwrap_or("hyprland")),
@@ -59,7 +64,11 @@ pub fn puntuar(c: &Candidato, shell: Option<&str>) -> f64 {
 }
 
 pub fn ordenar(mut v: Vec<Candidato>, shell: Option<&str>) -> Vec<Candidato> {
-    v.sort_by(|a, b| puntuar(b, shell).partial_cmp(&puntuar(a, shell)).unwrap_or(std::cmp::Ordering::Equal));
+    v.sort_by(|a, b| {
+        puntuar(b, shell)
+            .partial_cmp(&puntuar(a, shell))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
     v
 }
 
@@ -81,8 +90,14 @@ mod pruebas {
 
     #[test]
     fn la_consulta_combina_tipo_tema_y_color_y_se_limpia() {
-        assert_eq!(consulta(Tipo::Fondos, Some("catppuccin"), Some("yellow"), None), "wallpapers catppuccin yellow");
-        assert_eq!(consulta(Tipo::Widgets, None, None, Some("quickshell")), "quickshell widgets");
+        assert_eq!(
+            consulta(Tipo::Fondos, Some("catppuccin"), Some("yellow"), None),
+            "wallpapers catppuccin yellow"
+        );
+        assert_eq!(
+            consulta(Tipo::Widgets, None, None, Some("quickshell")),
+            "quickshell widgets"
+        );
         assert!(!consulta(Tipo::Dotfiles, Some("a&b;rm -rf"), None, None).contains(['&', ';']));
     }
 
@@ -90,7 +105,12 @@ mod pruebas {
     fn el_shell_activo_y_la_licencia_suben_en_la_lista() {
         let v = vec![
             cand("x/otro", "widgets", 500, None),
-            cand("y/noctalia-widgets", "plugins para noctalia", 50, Some("MIT")),
+            cand(
+                "y/noctalia-widgets",
+                "plugins para noctalia",
+                50,
+                Some("MIT"),
+            ),
         ];
         let o = ordenar(v, Some("noctalia"));
         assert_eq!(o[0].nombre_completo, "y/noctalia-widgets");

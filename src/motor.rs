@@ -29,16 +29,71 @@ pub struct Motor {
 use Marcador::{Extension as Ext, Nombre as Nom};
 
 pub const MOTORES: &[Motor] = &[
-    Motor { nombre: "Noctalia", carpeta: "noctalia", marcadores: &[Nom("settings.toml"), Nom("settings.json"), Nom("dock.toml"), Nom("dock.toml.tmpl")], programas: &["noctalia"] },
-    Motor { nombre: "Quickshell", carpeta: "quickshell", marcadores: &[Nom("shell.qml"), Ext("qml")], programas: &["quickshell", "qs"] },
-    Motor { nombre: "pleamar", carpeta: "pleamar", marcadores: &[Ext("plm")], programas: &["pleamar"] },
-    Motor { nombre: "EWW", carpeta: "eww", marcadores: &[Nom("eww.yuck"), Ext("yuck")], programas: &["eww"] },
-    Motor { nombre: "AGS", carpeta: "ags", marcadores: &[Ext("ts"), Ext("tsx"), Ext("js")], programas: &["ags"] },
-    Motor { nombre: "Ignis", carpeta: "ignis", marcadores: &[Nom("config.py")], programas: &["ignis"] },
-    Motor { nombre: "Waybar", carpeta: "waybar", marcadores: &[Nom("config"), Nom("config.jsonc"), Nom("style.css")], programas: &["waybar"] },
-    Motor { nombre:"Polybar",carpeta:"polybar",marcadores:&[Nom("config.ini")],programas:&["polybar"]},
-    Motor { nombre:"Rofi",carpeta:"rofi",marcadores:&[Nom("config.rasi")],programas:&["rofi"]},
-    Motor { nombre:"Mako",carpeta:"mako",marcadores:&[Nom("config")],programas:&["mako"]},
+    Motor {
+        nombre: "Noctalia",
+        carpeta: "noctalia",
+        marcadores: &[
+            Nom("settings.toml"),
+            Nom("settings.json"),
+            Nom("dock.toml"),
+            Nom("dock.toml.tmpl"),
+        ],
+        programas: &["noctalia"],
+    },
+    Motor {
+        nombre: "Quickshell",
+        carpeta: "quickshell",
+        marcadores: &[Nom("shell.qml"), Ext("qml")],
+        programas: &["quickshell", "qs"],
+    },
+    Motor {
+        nombre: "pleamar",
+        carpeta: "pleamar",
+        marcadores: &[Ext("plm")],
+        programas: &["pleamar"],
+    },
+    Motor {
+        nombre: "EWW",
+        carpeta: "eww",
+        marcadores: &[Nom("eww.yuck"), Ext("yuck")],
+        programas: &["eww"],
+    },
+    Motor {
+        nombre: "AGS",
+        carpeta: "ags",
+        marcadores: &[Ext("ts"), Ext("tsx"), Ext("js")],
+        programas: &["ags"],
+    },
+    Motor {
+        nombre: "Ignis",
+        carpeta: "ignis",
+        marcadores: &[Nom("config.py")],
+        programas: &["ignis"],
+    },
+    Motor {
+        nombre: "Waybar",
+        carpeta: "waybar",
+        marcadores: &[Nom("config"), Nom("config.jsonc"), Nom("style.css")],
+        programas: &["waybar"],
+    },
+    Motor {
+        nombre: "Polybar",
+        carpeta: "polybar",
+        marcadores: &[Nom("config.ini")],
+        programas: &["polybar"],
+    },
+    Motor {
+        nombre: "Rofi",
+        carpeta: "rofi",
+        marcadores: &[Nom("config.rasi")],
+        programas: &["rofi"],
+    },
+    Motor {
+        nombre: "Mako",
+        carpeta: "mako",
+        marcadores: &[Nom("config")],
+        programas: &["mako"],
+    },
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,10 +106,12 @@ pub struct Detectado {
 fn tiene_marcador(dir: &Path, marcadores: &[Marcador]) -> bool {
     let mut cola: VecDeque<(PathBuf, u32)> = VecDeque::from([(dir.to_path_buf(), 0)]);
     while let Some((d, prof)) = cola.pop_front() {
-        let Ok(rd) = std::fs::read_dir(&d) else { continue };
+        let Ok(rd) = std::fs::read_dir(&d) else {
+            continue;
+        };
         for e in rd.filter_map(|e| e.ok()) {
             let p = e.path();
-            if std::fs::symlink_metadata(&p).is_ok_and(|m|m.is_file()) {
+            if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_file()) {
                 let nombre = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
                 let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("");
                 let cumple = marcadores.iter().any(|m| match m {
@@ -64,7 +121,10 @@ fn tiene_marcador(dir: &Path, marcadores: &[Marcador]) -> bool {
                 if cumple {
                     return true;
                 }
-            } else if std::fs::symlink_metadata(&p).is_ok_and(|m|m.is_dir()) && prof < 3 && p.file_name().is_some_and(|n| n != ".git") {
+            } else if std::fs::symlink_metadata(&p).is_ok_and(|m| m.is_dir())
+                && prof < 3
+                && p.file_name().is_some_and(|n| n != ".git")
+            {
                 cola.push_back((p, prof + 1));
             }
         }
@@ -80,18 +140,26 @@ pub fn detectar_motores(raiz: &Path) -> Vec<Detectado> {
         let nombre_dir = dir.file_name().and_then(|n| n.to_str()).unwrap_or("");
         if let Some(m) = MOTORES.iter().find(|m| m.carpeta == nombre_dir) {
             if tiene_marcador(&dir, m.marcadores) {
-                halladas.push(Detectado { nombre: m.nombre, carpeta: dir.clone() });
+                halladas.push(Detectado {
+                    nombre: m.nombre,
+                    carpeta: dir.clone(),
+                });
                 continue; // no se busca otro motor dentro del mismo
             }
         }
         if prof >= 5 {
             continue;
         }
-        let Ok(rd) = std::fs::read_dir(&dir) else { continue };
+        let Ok(rd) = std::fs::read_dir(&dir) else {
+            continue;
+        };
         let mut subs: Vec<PathBuf> = rd
             .filter_map(|e| e.ok())
             .map(|e| e.path())
-            .filter(|p| std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) && p.file_name().is_some_and(|n| n != ".git"))
+            .filter(|p| {
+                std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+                    && p.file_name().is_some_and(|n| n != ".git")
+            })
             .collect();
         subs.sort();
         cola.extend(subs.into_iter().map(|s| (s, prof + 1)));
@@ -116,7 +184,11 @@ pub fn motor_instalado(nombre: &str) -> bool {
 
 /// Motores que este sistema tiene instalados, para que Gea ofrezca primero lo que ya funciona.
 pub fn motores_instalados() -> Vec<&'static str> {
-    MOTORES.iter().filter(|m| m.programas.iter().any(|p| en_path(p))).map(|m| m.nombre).collect()
+    MOTORES
+        .iter()
+        .filter(|m| m.programas.iter().any(|p| en_path(p)))
+        .map(|m| m.nombre)
+        .collect()
 }
 
 #[cfg(test)]
@@ -147,7 +219,10 @@ mod pruebas {
         }
         let mut nombres: Vec<&str> = detectar_motores(&base).iter().map(|d| d.nombre).collect();
         nombres.sort();
-        assert_eq!(nombres, vec!["AGS", "EWW", "Ignis", "Quickshell", "Waybar", "pleamar"]);
+        assert_eq!(
+            nombres,
+            vec!["AGS", "EWW", "Ignis", "Quickshell", "Waybar", "pleamar"]
+        );
         fs::remove_dir_all(base).unwrap();
     }
 

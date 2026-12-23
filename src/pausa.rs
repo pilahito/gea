@@ -19,7 +19,9 @@ pub fn es_clase_de_juego(clase: &str, extras: &[String]) -> bool {
 
 /// Decide si hay que pausar el fondo animado a partir de la lista de ventanas.
 pub fn debe_pausar(clientes: &Value, extras: &[String]) -> bool {
-    let Some(lista) = clientes.as_array() else { return false };
+    let Some(lista) = clientes.as_array() else {
+        return false;
+    };
     lista.iter().any(|w| {
         let visible = w["visible"].as_bool().unwrap_or(false);
         if !visible {
@@ -57,7 +59,8 @@ mod pruebas {
 
     #[test]
     fn navegador_normal_no_pausa() {
-        let c = json!([{"class":"brave-browser","fullscreen":0,"contentType":"none","visible":true}]);
+        let c =
+            json!([{"class":"brave-browser","fullscreen":0,"contentType":"none","visible":true}]);
         assert!(!debe_pausar(&c, &[]));
     }
 
@@ -65,7 +68,8 @@ mod pruebas {
     fn pantalla_completa_pausa_y_oculto_no() {
         let a = json!([{"class":"mpv","fullscreen":2,"contentType":"video","visible":true}]);
         assert!(debe_pausar(&a, &[]));
-        let b = json!([{"class":"steam_app_730","fullscreen":0,"contentType":"game","visible":false}]);
+        let b =
+            json!([{"class":"steam_app_730","fullscreen":0,"contentType":"game","visible":false}]);
         assert!(!debe_pausar(&b, &[]));
     }
 

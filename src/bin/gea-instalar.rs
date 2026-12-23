@@ -20,11 +20,16 @@ fn main() {
     let base = datos.parent().expect("carpeta de datos").to_path_buf();
     let repo = base.join("repos").join(id);
     if !repo.is_dir() {
-        eprintln!("No está descargado: {}. Usa antes gea-importar.", repo.display());
+        eprintln!(
+            "No está descargado: {}. Usa antes gea-importar.",
+            repo.display()
+        );
         std::process::exit(1);
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).expect("HOME");
-    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or(home.join(".config"));
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or(home.join(".config"));
 
     let mut plan = match instalar::planificar(&repo, &config) {
         Ok(p) => p,
@@ -41,12 +46,37 @@ fn main() {
     }
     let nombres: Vec<_> = plan.plataformas.iter().map(|p| p.nombre).collect();
     let motores: Vec<_> = plan.motores.iter().map(|m| m.nombre).collect();
-    println!("Plataformas: {}", if nombres.is_empty() { "ninguna (sirve en cualquier compositor)".to_string() } else { nombres.join(", ") });
-    println!("Motores de shell: {}", if motores.is_empty() { "ninguno".to_string() } else { motores.join(", ") });
-    println!("Configuración del repositorio: {}", plan.raiz_config.display());
+    println!(
+        "Plataformas: {}",
+        if nombres.is_empty() {
+            "ninguna (sirve en cualquier compositor)".to_string()
+        } else {
+            nombres.join(", ")
+        }
+    );
+    println!(
+        "Motores de shell: {}",
+        if motores.is_empty() {
+            "ninguno".to_string()
+        } else {
+            motores.join(", ")
+        }
+    );
+    println!(
+        "Configuración del repositorio: {}",
+        plan.raiz_config.display()
+    );
     for p in &plan.pasos {
-        let marca = if p.reemplaza { "REEMPLAZA (se guarda copia)" } else { "nuevo" };
-        println!("  {} -> {}  [{marca}]", p.origen.display(), p.destino.display());
+        let marca = if p.reemplaza {
+            "REEMPLAZA (se guarda copia)"
+        } else {
+            "nuevo"
+        };
+        println!(
+            "  {} -> {}  [{marca}]",
+            p.origen.display(),
+            p.destino.display()
+        );
     }
     for d in &plan.dudosas {
         println!("OMITIDA (sin .config, no verificada): {d}");
