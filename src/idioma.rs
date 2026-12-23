@@ -202,3 +202,173 @@ pub fn guardar_idioma(i: Idioma) -> Result<(), String> {
     a.idioma = i.codigo().into();
     crate::biblioteca::guardar_json(&ruta_ajustes(), &a)
 }
+
+/// Regla estándar para AUR/CachyOS: `es*` -> español; cualquier otro locale -> inglés.
+pub fn idioma_desde_locale(locale: &str) -> Idioma {
+    let l = locale.trim().to_ascii_lowercase();
+    if l.starts_with("es") {
+        Idioma::Es
+    } else {
+        Idioma::En
+    }
+}
+
+/// Resuelve el idioma de la interfaz dando prioridad a `LC_ALL`, `LC_MESSAGES` y `LANG`.
+pub fn idioma_desde_vars(
+    lc_all: Option<&str>,
+    lc_messages: Option<&str>,
+    lang: Option<&str>,
+) -> Idioma {
+    for v in [lc_all, lc_messages, lang].into_iter().flatten() {
+        let t = v.trim();
+        if !t.is_empty() {
+            return idioma_desde_locale(t);
+        }
+    }
+    Idioma::En
+}
+
+pub fn idioma_sistema() -> Idioma {
+    idioma_desde_vars(
+        std::env::var("LC_ALL").ok().as_deref(),
+        std::env::var("LC_MESSAGES").ok().as_deref(),
+        std::env::var("LANG").ok().as_deref(),
+    )
+}
+
+pub fn es_espanol() -> bool {
+    idioma_sistema() == Idioma::Es
+}
+
+/// Catálogo embebido de textos principales de la interfaz (clave -> `(es, en)`).
+pub const TEXTOS_UI: &[(&str, &str, &str)] = &[
+    // Pestañas principales
+    ("tab.catalogo", "Catálogo", "Catalog"),
+    ("tab.biblioteca", "Biblioteca", "Library"),
+    ("tab.personalizar", "Personalizar", "Customize"),
+    ("tab.sistema", "Sistema", "System"),
+    // Subpestañas de Sistema
+    ("sys.configuracion", "Configuración", "Settings"),
+    ("sys.hardware", "Hardware", "Hardware"),
+    ("sys.importar", "Importar", "Import"),
+    ("sys.ventanas", "Ventanas", "Windows"),
+    ("sys.componentes", "Componentes", "Components"),
+    ("sys.rotacion", "Rotación", "Rotation"),
+    ("sys.widgets", "Widgets", "Widgets"),
+    // Subpestañas de Personalizar
+    ("cust.colores", "Colores y tema", "Colors & theme"),
+    ("cust.ajustes", "Ajustes visuales", "Visual settings"),
+    ("cust.titulo", "Ajustes visuales reversibles", "Reversible visual settings"),
+    (
+        "cust.subtitulo",
+        "Se guardan en ~/.config/gea/personalizacion/ y se inyectan siempre antes del bloque de hardware, sin tocar los archivos originales del autor.",
+        "Stored under ~/.config/gea/personalizacion/ and always injected before the hardware block, leaving the author's original files untouched.",
+    ),
+    ("cust.ventanas_efectos", "Ventanas y efectos", "Windows & effects"),
+    ("cust.colores_sinc", "Colores sincronizados (compositor / GTK / Kitty)", "Synced colors (compositor / GTK / Kitty)"),
+    ("cust.dia_noche", "Alternancia Día / Noche automática", "Automatic Day / Night switching"),
+    ("cust.escala_monitor", "Barras, shells y docks (escala y monitor)", "Bars, shells & docks (scale & monitor)"),
+    ("cust.guardar_aplicar", "Guardar y aplicar", "Save & apply"),
+    ("cust.restablecer", "Restablecer al estilo del autor", "Reset to author style"),
+    // Configuración
+    ("cfg.uso_diario", "Uso diario", "Daily usage"),
+    ("cfg.hw", "Activar capa de hardware protegida al instalar", "Enable protected hardware layer when installing"),
+    ("cfg.pausa_juegos", "Pausar cambios si hay un juego abierto", "Pause changes while a game is running"),
+    ("cfg.modo_rendimiento", "Modo rendimiento automático al jugar (Hyprland)", "Automatic gaming performance mode (Hyprland)"),
+    ("cfg.rollback_seg", "Duración de auto-rollback (segundos)", "Auto-rollback timeout (seconds)"),
+    ("cfg.limpiar_cache", "Limpiar caché de miniaturas", "Clear preview cache"),
+    ("cfg.esenciales", "Ajustes esenciales de Gea.", "Core Gea settings."),
+    ("cfg.clip_expander", "Reconocimiento de imágenes avanzado", "Advanced image recognition"),
+    // Acerca de / cabecera
+    ("app.titulo", "Gea", "Gea"),
+    ("app.subtitulo", "Gestor visual y reversible de escritorios Linux", "Visual and reversible Linux desktop manager"),
+    ("app.acerca", "Acerca de Gea", "About Gea"),
+    // Biblioteca
+    ("lib.titulo", "Mi biblioteca", "My library"),
+    ("lib.subtitulo", "Perfiles descargados, guardados del sistema y tus propias creaciones.", "Downloaded profiles, system snapshots, and your own creations."),
+    ("lib.buscar", "Buscar en mi biblioteca", "Search my library"),
+    ("lib.guardar_actual", "Guardar escritorio actual", "Save current desktop"),
+    ("lib.crear_perfil", "Crear perfil", "Create profile"),
+    ("lib.buscar_upd", "Buscar actualizaciones", "Check updates"),
+    ("lib.actualizar", "Actualizar", "Refresh"),
+    ("lib.copias", "Copias", "Backups"),
+    // Catálogo
+    ("cat.titulo", "Explorar", "Explore"),
+    ("cat.subtitulo", "Catálogo curado y búsqueda pública en GitHub, GitLab, Codeberg, AUR, Flathub y más.", "Curated catalog and public search across GitHub, GitLab, Codeberg, AUR, Flathub and more."),
+    ("cat.buscar", "Buscar en plataformas", "Search platforms"),
+    ("cat.todos", "Todos", "All"),
+    ("cat.escritorios", "Escritorios", "Desktops"),
+    ("cat.widgets", "Widgets", "Widgets"),
+    ("cat.docks", "Barras/Docks", "Bars/Docks"),
+    ("cat.fondos", "Fondos", "Wallpapers"),
+    ("cat.temas", "Temas", "Themes"),
+    ("cat.iconos", "Iconos", "Icons"),
+    ("cat.cursores", "Cursores", "Cursors"),
+    ("cat.mas_capa", "+ Capa", "+ Layer"),
+    ("cat.mas_perfil", "+ Perfil", "+ Profile"),
+    ("cat.vista_previa", "Vista previa", "Preview"),
+    ("cat.guardar", "Guardar", "Save"),
+    ("cat.descargar", "Descargar", "Download"),
+    ("cat.aplicar", "Aplicar", "Apply"),
+    ("cat.editar", "Editar", "Edit"),
+    ("cat.duplicar", "Duplicar", "Duplicate"),
+    ("cat.eliminar", "Eliminar", "Delete"),
+];
+
+pub fn tr_para(idioma: Idioma, clave: &'static str) -> &'static str {
+    TEXTOS_UI
+        .iter()
+        .find(|(k, _, _)| *k == clave)
+        .map(|(_, es, en)| match idioma {
+            Idioma::Es => *es,
+            _ => *en,
+        })
+        .unwrap_or(clave)
+}
+
+pub fn tr(clave: &'static str) -> &'static str {
+    tr_para(idioma_sistema(), clave)
+}
+
+#[cfg(test)]
+mod pruebas_locale {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn detecta_locale_estandar_aur_cachyos() {
+        assert_eq!(idioma_desde_locale("es_ES.UTF-8"), Idioma::Es);
+        assert_eq!(idioma_desde_locale("es_MX"), Idioma::Es);
+        assert_eq!(idioma_desde_locale("en_US.UTF-8"), Idioma::En);
+        assert_eq!(idioma_desde_locale("C"), Idioma::En);
+        assert_eq!(idioma_desde_locale("POSIX"), Idioma::En);
+        assert_eq!(idioma_desde_locale("fr_FR.UTF-8"), Idioma::En);
+
+        assert_eq!(
+            idioma_desde_vars(
+                Some("en_US.UTF-8"),
+                Some("es_ES.UTF-8"),
+                Some("es_ES.UTF-8")
+            ),
+            Idioma::En
+        );
+        assert_eq!(
+            idioma_desde_vars(None, Some("es_ES.UTF-8"), Some("en_US.UTF-8")),
+            Idioma::Es
+        );
+        assert_eq!(idioma_desde_vars(None, None, None), Idioma::En);
+    }
+
+    #[test]
+    fn catalogo_ui_sin_claves_vacias_ni_duplicadas() {
+        let mut vistas = HashSet::new();
+        for (k, es, en) in TEXTOS_UI {
+            assert!(!k.trim().is_empty(), "clave vacía");
+            assert!(!es.trim().is_empty(), "traducción ES vacía en {k}");
+            assert!(!en.trim().is_empty(), "traducción EN vacía en {k}");
+            assert!(vistas.insert(*k), "clave duplicada: {k}");
+        }
+        assert_eq!(tr_para(Idioma::Es, "tab.catalogo"), "Catálogo");
+        assert_eq!(tr_para(Idioma::En, "tab.catalogo"), "Catalog");
+    }
+}
