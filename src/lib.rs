@@ -34,6 +34,7 @@ pub mod paleta;
 
 pub mod componentes;
 pub mod hardware;
+pub mod personalizacion;
 pub mod previews;
 pub mod rollback;
 pub mod rutas;

@@ -42,6 +42,11 @@ pub fn dir_hardware() -> PathBuf {
     dir_config().join("hardware")
 }
 
+/// Carpeta de ajustes de personalización visual (`$XDG_CONFIG_HOME/gea/personalizacion`).
+pub fn dir_personalizacion() -> PathBuf {
+    dir_config().join("personalizacion")
+}
+
 /// Carpeta de capturas en caché (`$XDG_CACHE_HOME/gea/previews`).
 pub fn dir_previews() -> PathBuf {
     dir_cache().join("previews")
