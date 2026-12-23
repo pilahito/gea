@@ -105,43 +105,10 @@ fn pagina_widgets() -> GBox {
     p
 }
 
-#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
-struct AjustesSistema {
-    #[serde(default = "si")]
-    proteger_hardware: bool,
-    #[serde(default = "treinta")]
-    rollback_segundos: u64,
-    #[serde(default = "si")]
-    pausa_juegos: bool,
-}
-
-fn si() -> bool {
-    true
-}
-
-fn treinta() -> u64 {
-    gea::rollback::SEGUNDOS_POR_DEFECTO
-}
-
-impl Default for AjustesSistema {
-    fn default() -> Self {
-        Self {
-            proteger_hardware: true,
-            rollback_segundos: gea::rollback::SEGUNDOS_POR_DEFECTO,
-            pausa_juegos: true,
-        }
-    }
-}
-
-fn cargar_sistema() -> AjustesSistema {
-    std::fs::read(gea::rutas::ruta_sistema())
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok())
-        .unwrap_or_default()
-}
+use gea::sistema::{self, AjustesSistema};
 
 fn guardar_sistema(a: &AjustesSistema, estado: &Label) {
-    if let Err(e) = gea::biblioteca::guardar_json(&gea::rutas::ruta_sistema(), a) {
+    if let Err(e) = sistema::guardar(a) {
         estado.set_label(&format!("No se pudo guardar: {e}"));
     } else {
         estado.set_label("Ajustes guardados.");
@@ -153,7 +120,7 @@ fn pagina_opciones() -> GBox {
     let estado = etiqueta("Ajustes esenciales de Gea.");
     estado.add_css_class("dim-label");
 
-    let sys = Rc::new(std::cell::RefCell::new(cargar_sistema()));
+    let sys = Rc::new(std::cell::RefCell::new(sistema::cargar()));
     let esenciales = GBox::new(Orientation::Vertical, 10);
     esenciales.add_css_class("gea-card");
     let t_es = etiqueta("Uso diario");

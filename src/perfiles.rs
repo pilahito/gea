@@ -343,6 +343,30 @@ fn marcar_activo_en(dir_base: &Path, id_activo: &str) {
     }
 }
 
+/// Añade un widget o complemento al perfil indicado, evitando duplicados sin distinguir mayúsculas.
+pub fn agregar_complemento_en(
+    dir_base: &Path,
+    id: &str,
+    nombre: &str,
+    es_widget: bool,
+) -> Result<Perfil, String> {
+    let limpio = nombre.trim();
+    if limpio.is_empty() {
+        return Err("el nombre del elemento no puede estar vacío".into());
+    }
+    let mut p = cargar_perfil_en(dir_base, id)?;
+    let destino = if es_widget {
+        &mut p.widgets
+    } else {
+        &mut p.complementos
+    };
+    if !destino.iter().any(|x| x.eq_ignore_ascii_case(limpio)) {
+        destino.push(limpio.to_string());
+        guardar_perfil_en(dir_base, &p)?;
+    }
+    Ok(p)
+}
+
 /// Aplica un perfil propio o guardado protegiendo la capa de hardware y generando copia SHA-256
 /// cuando existe configuración del compositor en `config`.
 pub fn aplicar_perfil_en(
@@ -353,6 +377,18 @@ pub fn aplicar_perfil_en(
     dir_hw: &Path,
     dir_copias: &Path,
 ) -> Result<(Perfil, Option<PathBuf>), String> {
+    aplicar_perfil_con_opciones_en(dir_base, id, config, dir_pers, dir_copias, Some(dir_hw))
+}
+
+/// Variante de `aplicar_perfil_en` donde `dir_hw = None` omite la inyección de hardware.
+pub fn aplicar_perfil_con_opciones_en(
+    dir_base: &Path,
+    id: &str,
+    config: &Path,
+    dir_pers: &Path,
+    dir_copias: &Path,
+    dir_hw: Option<&Path>,
+) -> Result<(Perfil, Option<PathBuf>), String> {
     let p = cargar_perfil_en(dir_base, id)?;
     if es_symlink(config) {
         return Err("se rechaza seguir enlaces simbólicos en config".into());
@@ -361,7 +397,9 @@ pub fn aplicar_perfil_en(
     // Si hay archivo principal de compositor, respalda su estado actual en copias/ con SHA-256.
     let mut copia_creada = None;
     if let Some(comp) = hardware::detectar_compositor(config) {
-        let _ = hardware::capturar_hardware(config, dir_hw, false);
+        if let Some(hw) = dir_hw {
+            let _ = hardware::capturar_hardware(config, hw, false);
+        }
         let archivo_comp = comp.ruta_config_principal(config);
         if fs::symlink_metadata(&archivo_comp).is_ok_and(|m| m.is_file()) {
             let copia_id = format!("perfil-{}-{}", p.id, timestamp_secs());
@@ -406,10 +444,12 @@ pub fn aplicar_perfil_en(
 
     personalizacion::guardar_ajustes(dir_pers, &p.ajustes)?;
     personalizacion::aplicar_personalizacion(config, &p.ajustes)?;
-    if hardware::detectar_compositor(config).is_some()
-        && fs::symlink_metadata(dir_hw).is_ok_and(|m| m.is_dir())
-    {
-        let _ = hardware::inyectar_hardware(config, dir_hw);
+    if let Some(hw) = dir_hw {
+        if hardware::detectar_compositor(config).is_some()
+            && fs::symlink_metadata(hw).is_ok_and(|m| m.is_dir())
+        {
+            let _ = hardware::inyectar_hardware(config, hw);
+        }
     }
     if let Some(dir_copia) = &copia_creada {
         let _ = crate::instalar::actualizar_hashes_instalados(dir_copia, config);
@@ -543,6 +583,36 @@ mod pruebas {
 
         assert!(cargar_perfil_en(&perfiles, "../escape").is_err());
         assert!(eliminar_perfil_en(&perfiles, "../escape").is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn agrega_widget_y_complemento_sin_duplicados() {
+        let base = tmp("add-comp");
+        let p = crear_perfil_en(
+            &base,
+            Perfil {
+                id: String::new(),
+                nombre: "Diario".into(),
+                descripcion: String::new(),
+                origen: OrigenPerfil::Creado,
+                compositor: "Hyprland".into(),
+                fondo: None,
+                ajustes: AjustesVisuales::default(),
+                widgets: vec![],
+                complementos: vec![],
+                activo: false,
+                fecha_utc: String::new(),
+            },
+        )
+        .unwrap();
+        agregar_complemento_en(&base, &p.id, "Waybar", true).unwrap();
+        agregar_complemento_en(&base, &p.id, "waybar", true).unwrap();
+        agregar_complemento_en(&base, &p.id, "Bibata", false).unwrap();
+        let rec = cargar_perfil_en(&base, &p.id).unwrap();
+        assert_eq!(rec.widgets, vec!["Waybar"]);
+        assert_eq!(rec.complementos, vec!["Bibata"]);
+        assert!(agregar_complemento_en(&base, "../malo", "Waybar", true).is_err());
         fs::remove_dir_all(base).unwrap();
     }
 }

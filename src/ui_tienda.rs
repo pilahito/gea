@@ -292,7 +292,7 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
         if let Some(w) = d.widget_for_response(gtk4::ResponseType::Cancel) {
             w.set_sensitive(false);
         }
-        estado2.set_label("Preparando copia, aplicando hardware y activando resguardo…");
+        estado2.set_label("Preparando copia y activando resguardo…");
         for (_, c) in opciones.iter() {
             c.set_sensitive(false);
         }
@@ -300,29 +300,34 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
         let d = d.clone();
         let estado = estado2.clone();
         fondo(
-            move || -> Result<(PathBuf, Option<String>), String> {
-                if gea::juego::hay_juego() {
+            move || -> Result<(PathBuf, Option<String>, u64), String> {
+                let sys = gea::sistema::cargar();
+                if sys.pausa_juegos && gea::juego::hay_juego() {
                     return Err(
                         "Hay un juego abierto o no se pudo comprobar. No se cambió nada.".into(),
                     );
                 }
                 let dir_hw = gea::hardware::dir_hardware();
-                if let Some(cfg) = &destino_cfg {
-                    let _ = gea::hardware::capturar_hardware(cfg, &dir_hw, false);
-                }
-                let (copia_creada, _) = instalar::aplicar_con_hardware(&plan, &copia, &dir_hw)?;
+                let copia_creada = if sys.proteger_hardware {
+                    if let Some(cfg) = &destino_cfg {
+                        let _ = gea::hardware::capturar_hardware(cfg, &dir_hw, false);
+                    }
+                    instalar::aplicar_con_hardware(&plan, &copia, &dir_hw)?.0
+                } else {
+                    instalar::aplicar(&plan, &copia)?
+                };
                 let aviso_rb = if let Some(cfg) = &destino_cfg {
                     gea::rollback::iniciar_transaccion(
                         &copia_id,
                         &plat,
                         cfg,
-                        gea::rollback::SEGUNDOS_POR_DEFECTO,
+                        sys.rollback_segundos,
                     )
                     .err()
                 } else {
                     None
                 };
-                Ok((copia_creada, aviso_rb))
+                Ok((copia_creada, aviso_rb, sys.rollback_segundos))
             },
             move |r| {
                 d.set_deletable(true);
@@ -330,7 +335,7 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
                     w.set_sensitive(true);
                 }
                 match r {
-                    Ok((p, aviso_rb)) => {
+                    Ok((p, aviso_rb, segundos_rb)) => {
                         if let Some(aviso) = aviso_rb {
                             estado.set_label(&format!(
                                 "Aplicado. Copia: {}. No se pudo activar auto-rollback: {aviso}",
@@ -347,7 +352,7 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
                         } else {
                             let padre = d.transient_for();
                             d.close();
-                            mostrar_cuenta_atras_rollback(padre, p);
+                            mostrar_cuenta_atras_rollback(padre, p, segundos_rb);
                         }
                     }
                     Err(e) => {
@@ -366,9 +371,9 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
     d.present();
 }
 
-/// Diálogo modal de confirmación con cuenta atrás de 30 s tras aplicar un cambio.
+/// Diálogo modal de confirmación con cuenta atrás configurable tras aplicar un cambio.
 /// Si expira o el usuario pulsa «Revertir ahora», restaura la copia validando su SHA-256.
-fn mostrar_cuenta_atras_rollback(padre: Option<gtk4::Window>, copia: PathBuf) {
+fn mostrar_cuenta_atras_rollback(padre: Option<gtk4::Window>, copia: PathBuf, segundos: u64) {
     let d = gtk4::Dialog::builder()
         .title("¿Mantener los cambios?")
         .modal(true)
@@ -388,7 +393,7 @@ fn mostrar_cuenta_atras_rollback(padre: Option<gtk4::Window>, copia: PathBuf) {
     c.set_margin_bottom(18);
     c.set_margin_start(20);
     c.set_margin_end(20);
-    let restantes = Rc::new(Cell::new(gea::rollback::SEGUNDOS_POR_DEFECTO));
+    let restantes = Rc::new(Cell::new(segundos));
     let contador = texto(&format!(
         "Quedan {} s antes de revertir automáticamente a tu configuración anterior.",
         restantes.get()
@@ -1018,15 +1023,24 @@ pub fn biblioteca_ui() -> GBox {
                             let est = est.clone();
                             let debil3 = debil2.clone();
                             fondo(
-                                move || -> Result<(String, Option<PathBuf>), String> {
+                                move || -> Result<(String, Option<PathBuf>, u64), String> {
+                                    let sys = gea::sistema::cargar();
+                                    if sys.pausa_juegos && gea::juego::hay_juego() {
+                                        return Err(
+                                            "Hay un juego abierto o no se pudo comprobar. No se cambió nada."
+                                                .into(),
+                                        );
+                                    }
                                     let cfg = config()?;
-                                    let (_, copia) = gea::perfiles::aplicar_perfil_en(
+                                    let dir_hw = gea::hardware::dir_hardware();
+                                    let hw_opt = sys.proteger_hardware.then_some(dir_hw.as_path());
+                                    let (_, copia) = gea::perfiles::aplicar_perfil_con_opciones_en(
                                         &gea::perfiles::dir_perfiles(),
                                         &id,
                                         &cfg,
                                         &gea::personalizacion::dir_personalizacion(),
-                                        &gea::hardware::dir_hardware(),
                                         &biblioteca::ruta_datos().with_file_name("copias"),
+                                        hw_opt,
                                     )?;
                                     if let Some(cp) = &copia {
                                         if let Some(cid) = cp.file_name().and_then(|n| n.to_str()) {
@@ -1034,19 +1048,19 @@ pub fn biblioteca_ui() -> GBox {
                                                 cid,
                                                 &comp,
                                                 &cfg,
-                                                gea::rollback::SEGUNDOS_POR_DEFECTO,
+                                                sys.rollback_segundos,
                                             );
                                         }
                                     }
-                                    Ok((nom, copia))
+                                    Ok((nom, copia, sys.rollback_segundos))
                                 },
                                 move |res| {
                                     match res {
-                                        Ok((nom, Some(cp))) => {
+                                        Ok((nom, Some(cp), seg)) => {
                                             est.set_label(&format!("Perfil «{nom}» aplicado."));
-                                            mostrar_cuenta_atras_rollback(padre, cp);
+                                            mostrar_cuenta_atras_rollback(padre, cp, seg);
                                         }
-                                        Ok((nom, None)) => est.set_label(&format!("Perfil «{nom}» aplicado.")),
+                                        Ok((nom, None, _)) => est.set_label(&format!("Perfil «{nom}» aplicado.")),
                                         Err(e) => est.set_label(&format!("Error al aplicar perfil: {e}")),
                                     }
                                     if let Some(rf) = debil3.upgrade().and_then(|x| x.borrow().clone()) {
@@ -1745,10 +1759,11 @@ pub fn explorar_ui() -> GBox {
                 if explorador::es_widget_o_complemento(f) {
                     let capa_btn = boton("+ Capa");
                     capa_btn.set_tooltip_text(Some("Añadir a mi escritorio como capa independiente"));
+                    let tipo_capa = tipo_capa_de_ficha(f);
                     let capa = gea::capas::Capa {
                         id: gea::previews::clave_preview(&cand.url),
                         nombre: cand.nombre_completo.clone(),
-                        tipo: tipo_capa_de_ficha(f),
+                        tipo: tipo_capa,
                         url: cand.url.clone(),
                         activa: true,
                     };
@@ -1760,6 +1775,72 @@ pub fn explorar_ui() -> GBox {
                         }
                     });
                     acciones.append(&capa_btn);
+
+                    let perf_btn = boton("+ Perfil");
+                    perf_btn.set_tooltip_text(Some("Asociar este elemento a un perfil propio en Biblioteca"));
+                    let nom_elem = cand.nombre_completo.clone();
+                    let es_widget = matches!(
+                        tipo_capa,
+                        gea::capas::TipoCapa::Widget | gea::capas::TipoCapa::Dock
+                    );
+                    let est_p = estado.clone();
+                    perf_btn.connect_clicked(move |b| {
+                        let perfiles = gea::perfiles::listar_perfiles_en(&gea::perfiles::dir_perfiles());
+                        if perfiles.is_empty() {
+                            est_p.set_label("Primero crea un perfil propio en la pestaña Biblioteca.");
+                            return;
+                        }
+                        let d = gtk4::Dialog::builder()
+                            .title("Añadir a perfil")
+                            .modal(true)
+                            .default_width(380)
+                            .build();
+                        if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+                            d.set_transient_for(Some(&w));
+                        }
+                        d.add_button("Cancelar", gtk4::ResponseType::Cancel);
+                        let ok = d.add_button("Añadir", gtk4::ResponseType::Accept);
+                        ok.add_css_class("suggested-action");
+                        let box_d = GBox::new(Orientation::Vertical, 10);
+                        box_d.set_margin_top(16);
+                        box_d.set_margin_bottom(16);
+                        box_d.set_margin_start(18);
+                        box_d.set_margin_end(18);
+                        box_d.append(&texto(&format!(
+                            "Asociar «{nom_elem}» como {} a:",
+                            if es_widget { "widget" } else { "complemento" }
+                        )));
+                        let nombres: Vec<String> = perfiles.iter().map(|p| p.nombre.clone()).collect();
+                        let refs: Vec<&str> = nombres.iter().map(String::as_str).collect();
+                        let dd = DropDown::from_strings(&refs);
+                        box_d.append(&dd);
+                        d.content_area().append(&box_d);
+                        let est_ok = est_p.clone();
+                        let elem_ok = nom_elem.clone();
+                        d.connect_response(move |d, r| {
+                            let idx = dd.selected() as usize;
+                            d.close();
+                            if r != gtk4::ResponseType::Accept {
+                                return;
+                            }
+                            if let Some(pf) = perfiles.get(idx) {
+                                match gea::perfiles::agregar_complemento_en(
+                                    &gea::perfiles::dir_perfiles(),
+                                    &pf.id,
+                                    &elem_ok,
+                                    es_widget,
+                                ) {
+                                    Ok(upd) => est_ok.set_label(&format!(
+                                        "«{elem_ok}» añadido al perfil «{}».",
+                                        upd.nombre
+                                    )),
+                                    Err(e) => est_ok.set_label(&e),
+                                }
+                            }
+                        });
+                        d.present();
+                    });
+                    acciones.append(&perf_btn);
                 }
                 c.append(&acciones);
                 g.insert(&c, -1);
