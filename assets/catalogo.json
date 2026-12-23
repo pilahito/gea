@@ -72,6 +72,23 @@
       "quitar": null,
       "pide_contrasena": true,
       "notas": "Entorno completo basado en Quickshell con adaptadores para Hyprland, Niri y Umbriel (Arch, CachyOS, Void y NixOS vía Ryoku-dev/Ryoku-on-NixOS). Verifica el comando oficial en el README antes de ejecutarlo."
+    },
+    {
+      "id": "caparazon-shell",
+      "nombre": "Caparazón Shell",
+      "autor": "ezku100",
+      "repo": "https://github.com/ezku100/caparazon-shell",
+      "tipo": "shell",
+      "motor": "Quickshell",
+      "compositores": ["kde-plasma", "niri"],
+      "etiquetas": ["quickshell", "kde-plasma", "dock", "barra", "widgets"],
+      "nota_compatibilidad": "Requiere KDE Plasma 6.7+. Soporte en Arch/CachyOS y derivadas Debian/Ubuntu; Niri en fase alfa experimental; sin soporte en Fedora.",
+      "captura": null,
+      "instalar": "git clone https://github.com/ezku100/caparazon-shell",
+      "probar": null,
+      "quitar": null,
+      "pide_contrasena": true,
+      "notas": "Requiere KDE Plasma 6.7+. Soporte en Arch/CachyOS y derivadas Debian/Ubuntu; Niri en fase alfa experimental; sin soporte en Fedora."
     }
   ]
 }

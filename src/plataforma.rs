@@ -76,6 +76,26 @@ pub fn detectar_plataformas(raiz: &Path) -> Vec<Detectada> {
     halladas
 }
 
+/// Reconoce el escritorio actual a partir de `XDG_CURRENT_DESKTOP` (incluye KDE Plasma).
+pub fn detectar_por_xdg(xdg_current_desktop: &str) -> Option<&'static str> {
+    for parte in xdg_current_desktop.split(':') {
+        let t = parte.trim();
+        if t.eq_ignore_ascii_case("KDE")
+            || t.eq_ignore_ascii_case("plasma")
+            || t.eq_ignore_ascii_case("kde-plasma")
+            || t.eq_ignore_ascii_case("KDE Plasma")
+        {
+            return Some("KDE Plasma");
+        }
+        if let Some((nombre, _, _, _)) =
+            PLATAFORMAS.iter().find(|(n, _, _, _)| n.eq_ignore_ascii_case(t))
+        {
+            return Some(nombre);
+        }
+    }
+    None
+}
+
 /// ¿Está instalada la sesión en este sistema? Mira los `.desktop` estándar de sesiones.
 pub fn sesion_instalada(nombre: &str) -> bool {
     let escritorio=if nombre=="KDE Plasma"{"plasma"}else if let Some((_,_,_,e))=PLATAFORMAS.iter().find(|p|p.0==nombre){e}else{return false};
@@ -134,5 +154,15 @@ mod pruebas {
         assert_eq!(r.len(), 1);
         assert_eq!(r[0].nombre, "Umbriel");
         std::fs::remove_dir_all(p).unwrap();
+    }
+
+    #[test]
+    fn detecta_kde_plasma_por_xdg() {
+        assert_eq!(detectar_por_xdg("KDE"), Some("KDE Plasma"));
+        assert_eq!(detectar_por_xdg("plasma"), Some("KDE Plasma"));
+        assert_eq!(detectar_por_xdg("foo:KDE"), Some("KDE Plasma"));
+        assert_eq!(detectar_por_xdg("Hyprland"), Some("Hyprland"));
+        assert_eq!(detectar_por_xdg("umbriel"), Some("Umbriel"));
+        assert_eq!(detectar_por_xdg("Desconocido"), None);
     }
 }

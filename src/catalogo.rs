@@ -19,6 +19,7 @@ const COMPOSITORES_CONOCIDOS: &[&str] = &[
     "Niri",
     "Sway",
     "Umbriel",
+    "KDE Plasma",
     "pleamar-wm",
     "MangoWC",
     "Mango",
@@ -37,12 +38,23 @@ pub struct CatalogoArchivo {
 pub struct Shell {
     pub id: String,
     pub nombre: String,
+    #[serde(default)]
+    pub autor: Option<String>,
     pub repo: String,
+    #[serde(default)]
+    pub tipo: Option<String>,
     pub motor: String,
     /// Compositores que el proyecto dice soportar. Vacío = cualquiera de Wayland.
     #[serde(default)]
     pub compositores: Vec<String>,
+    #[serde(default)]
+    pub etiquetas: Vec<String>,
+    #[serde(default)]
+    pub nota_compatibilidad: Option<String>,
+    #[serde(default)]
+    pub captura: Option<String>,
     /// Comando oficial de instalación, tal como lo da el proyecto.
+    #[serde(default)]
     pub instalar: String,
     /// Modo de prueba o simulación oficial, si existe.
     #[serde(default)]
@@ -56,6 +68,30 @@ pub struct Shell {
     /// Novedades o avisos sobre la versión comprobada. Vacío = sin notas.
     #[serde(default)]
     pub notas: String,
+}
+
+fn repo_slug(repo: &str) -> Option<&str> {
+    let r = repo.trim().trim_end_matches('/');
+    let slug = if let Some(rest) = r.strip_prefix("https://github.com/") {
+        rest
+    } else if r.contains("://") {
+        return None;
+    } else {
+        r
+    };
+    let (a, b) = slug.split_once('/')?;
+    if a.is_empty() || b.is_empty() || slug.contains("..") {
+        return None;
+    }
+    Some(slug)
+}
+
+fn normalizar_compositor(nombre: &str) -> String {
+    let l = nombre.trim().to_ascii_lowercase();
+    match l.as_str() {
+        "kde" | "plasma" | "kde-plasma" | "kde plasma" => "kde-plasma".into(),
+        otro => otro.replace(' ', "-"),
+    }
 }
 
 /// Ruta de caché refrescable del catálogo (`$XDG_CACHE_HOME/gea/catalogo.json`).
@@ -84,7 +120,7 @@ pub fn parsear_catalogo(json: &str) -> Result<Vec<Shell>, String> {
         if !vistos.insert(s.id.as_str()) {
             return Err(format!("id repetido en catálogo: {}", s.id));
         }
-        if !s.repo.contains('/') || s.repo.contains("..") {
+        if repo_slug(&s.repo).is_none() {
             return Err(format!("repositorio inválido en catálogo: {}", s.repo));
         }
     }
@@ -134,23 +170,44 @@ pub fn a_candidato(s: &Shell) -> Candidato {
     } else {
         s.compositores.join(", ")
     };
-    let descripcion = if s.notas.is_empty() {
-        format!("Shell completo ({}) · Compositores: {comp}", s.motor)
+    let nota = s
+        .nota_compatibilidad
+        .as_deref()
+        .filter(|n| !n.trim().is_empty())
+        .or_else(|| (!s.notas.trim().is_empty()).then_some(s.notas.as_str()));
+    let descripcion = match nota {
+        Some(n) => format!("Shell completo ({}) · Compositores: {comp} · {n}", s.motor),
+        None => format!("Shell completo ({}) · Compositores: {comp}", s.motor),
+    };
+    let slug = repo_slug(&s.repo).unwrap_or(s.repo.as_str());
+    let url = if s.repo.starts_with("https://") {
+        s.repo.clone()
     } else {
-        format!(
-            "Shell completo ({}) · Compositores: {comp} · {}",
-            s.motor, s.notas
-        )
+        format!("https://github.com/{slug}")
     };
     Candidato {
-        id: s.repo.replace('/', "-").to_lowercase(),
-        nombre_completo: s.repo.clone(),
-        url: format!("https://github.com/{}", s.repo),
+        id: slug.replace('/', "-").to_lowercase(),
+        nombre_completo: slug.to_string(),
+        url,
         descripcion,
         estrellas: 0,
         licencia: None,
-        preview_url: None,
+        preview_url: s.captura.clone(),
     }
+}
+
+/// Detecta el compositor a partir de un valor de `XDG_CURRENT_DESKTOP`.
+pub fn detectar_compositor_por_xdg(escritorio: &str) -> Option<&'static str> {
+    if escritorio
+        .split(':')
+        .any(|e| e.eq_ignore_ascii_case("KDE") || e.eq_ignore_ascii_case("plasma"))
+    {
+        return Some("KDE Plasma");
+    }
+    COMPOSITORES_CONOCIDOS
+        .iter()
+        .find(|c| escritorio.split(':').any(|e| e.eq_ignore_ascii_case(c)))
+        .copied()
 }
 
 /// Compositor en el que corre la sesión, por las variables que cada uno deja.
@@ -166,10 +223,7 @@ pub fn compositor_actual() -> Option<&'static str> {
         return Some("Sway");
     }
     let escritorio = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    COMPOSITORES_CONOCIDOS
-        .iter()
-        .find(|c| escritorio.split(':').any(|e| e.eq_ignore_ascii_case(c)))
-        .copied()
+    detectar_compositor_por_xdg(&escritorio)
 }
 
 /// ¿Funciona este shell en ese compositor? Sin compositor conocido, se muestra todo.
@@ -177,7 +231,11 @@ pub fn compatible(s: &Shell, compositor: Option<&str>) -> bool {
     match compositor {
         None => true,
         Some(c) => {
-            s.compositores.is_empty() || s.compositores.iter().any(|x| x.eq_ignore_ascii_case(c))
+            let buscado = normalizar_compositor(c);
+            s.compositores.is_empty()
+                || s.compositores
+                    .iter()
+                    .any(|x| normalizar_compositor(x) == buscado)
         }
     }
 }
@@ -302,5 +360,32 @@ mod pruebas {
             ]
         }"#;
         assert!(parsear_catalogo(dup).is_err());
+    }
+
+    #[test]
+    fn caparazon_shell_y_deteccion_kde_plasma() {
+        let shells = cargar_embebido();
+        let cap = buscar(&shells, "caparazon-shell").expect("falta caparazon-shell");
+        assert_eq!(cap.nombre, "Caparazón Shell");
+        assert_eq!(cap.autor.as_deref(), Some("ezku100"));
+        assert_eq!(cap.tipo.as_deref(), Some("shell"));
+        assert!(cap.captura.is_none());
+        assert!(cap
+            .nota_compatibilidad
+            .as_deref()
+            .is_some_and(|n| n.contains("KDE Plasma 6.7+")));
+        assert!(compatible(&cap, Some("KDE Plasma")));
+        assert!(compatible(&cap, Some("kde-plasma")));
+        assert!(compatible(&cap, Some("Niri")));
+        assert!(!compatible(&cap, Some("Hyprland")));
+        assert_eq!(detectar_compositor_por_xdg("KDE"), Some("KDE Plasma"));
+        assert_eq!(
+            detectar_compositor_por_xdg("ubuntu:plasma"),
+            Some("KDE Plasma")
+        );
+        let cand = a_candidato(&cap);
+        assert_eq!(cand.url, "https://github.com/ezku100/caparazon-shell");
+        assert_eq!(cand.nombre_completo, "ezku100/caparazon-shell");
+        assert!(cand.preview_url.is_none());
     }
 }
