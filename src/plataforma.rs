@@ -13,6 +13,7 @@ pub const PLATAFORMAS: &[(&str, &str, &str, &str)] = &[
     ("Hyprland", "hypr", "hyprland.conf", "hyprland"),
     ("Sway", "sway", "config", "sway"),
     ("Niri", "niri", "config.kdl", "niri"),
+    ("Umbriel", "umbriel", "config.toml", "umbriel"),
     ("river", "river", "init", "river"),
     ("i3", "i3", "config", "i3"),
     ("bspwm", "bspwm", "bspwmrc", "bspwm"),
@@ -114,9 +115,24 @@ mod pruebas {
         for (d,f) in [(".config/labwc","rc.xml"),(".config/lxqt","panel.conf"),(".config/xfce4/xfconf/xfce-perchannel-xml","xfce4-panel.xml"),(".config","wayfire.ini"),(".config","kwinrc")]{
             std::fs::create_dir_all(p.join(d)).unwrap();std::fs::write(p.join(d).join(f),"fixture").unwrap();
         }
-        let r=detectar_plataformas(&p);
-        for n in ["labwc","LXQt","Xfce","Wayfire","KDE Plasma"]{assert!(r.iter().any(|d|d.nombre==n),"{n}");}
+        let r = detectar_plataformas(&p);
+        for n in ["labwc", "LXQt", "Xfce", "Wayfire", "KDE Plasma"] {
+            assert!(r.iter().any(|d| d.nombre == n), "{n}");
+        }
         std::fs::remove_dir_all(p).unwrap();
     }
 
+    #[test]
+    fn detecta_umbriel_por_config_toml() {
+        let p = std::env::temp_dir().join(format!("gea-umbriel-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&p);
+        std::fs::create_dir_all(p.join(".config/umbriel")).unwrap();
+        // Sin config.toml no debe detectarse.
+        assert!(detectar_plataformas(&p).is_empty());
+        std::fs::write(p.join(".config/umbriel/config.toml"), "[general]\n").unwrap();
+        let r = detectar_plataformas(&p);
+        assert_eq!(r.len(), 1);
+        assert_eq!(r[0].nombre, "Umbriel");
+        std::fs::remove_dir_all(p).unwrap();
+    }
 }
