@@ -20,6 +20,8 @@ pub struct Pendiente {
     pub plataforma: String,
     pub destino: String,
     pub expira_unix: u64,
+    #[serde(default)]
+    pub servicios_detenidos: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -178,18 +180,31 @@ pub fn iniciar_transaccion(
     destino: &Path,
     segundos: u64,
 ) -> Result<(Pendiente, Option<String>), String> {
+    iniciar_transaccion_con_servicios(copia_id, plataforma, destino, segundos, &[])
+}
+
+/// Variante de `iniciar_transaccion` que guarda la lista de servicios detenidos para relanzarlos
+/// en caso de auto-rollback o rescate con `gea panic`.
+pub fn iniciar_transaccion_con_servicios(
+    copia_id: &str,
+    plataforma: &str,
+    destino: &Path,
+    segundos: u64,
+    servicios_detenidos: &[String],
+) -> Result<(Pendiente, Option<String>), String> {
     let segs = if segundos == 0 {
         SEGUNDOS_POR_DEFECTO
     } else {
         segundos
     };
-    let pendiente = escribir_pendiente_en(
+    let pendiente = escribir_pendiente_con_servicios_en(
         &ruta_pending(),
         copia_id,
         plataforma,
         destino,
         ahora_unix(),
         segs,
+        servicios_detenidos,
     )?;
     let aviso_recarga = recargar_compositor(plataforma);
     let exe = std::env::current_exe()
@@ -201,6 +216,7 @@ pub fn iniciar_transaccion(
     Ok((pendiente, aviso_recarga))
 }
 
+#[cfg(test)]
 fn escribir_pendiente_en(
     ruta: &Path,
     copia_id: &str,
@@ -208,6 +224,18 @@ fn escribir_pendiente_en(
     destino: &Path,
     ahora: u64,
     segundos: u64,
+) -> Result<Pendiente, String> {
+    escribir_pendiente_con_servicios_en(ruta, copia_id, plataforma, destino, ahora, segundos, &[])
+}
+
+fn escribir_pendiente_con_servicios_en(
+    ruta: &Path,
+    copia_id: &str,
+    plataforma: &str,
+    destino: &Path,
+    ahora: u64,
+    segundos: u64,
+    servicios_detenidos: &[String],
 ) -> Result<Pendiente, String> {
     if !copia_id_seguro(copia_id) {
         return Err(format!("copia_id no seguro: {copia_id}"));
@@ -223,6 +251,7 @@ fn escribir_pendiente_en(
         plataforma: plataforma.to_string(),
         destino: destino.to_string_lossy().into_owned(),
         expira_unix: ahora.saturating_add(segundos),
+        servicios_detenidos: servicios_detenidos.to_vec(),
     };
     biblioteca::guardar_json(ruta, &p)?;
     Ok(p)
@@ -268,6 +297,9 @@ pub fn evaluar_watchdog_en(
     instalar::deshacer(&copia, &destino)?;
     if recargar {
         let _ = recargar_compositor(&pend.plataforma);
+        if !pend.servicios_detenidos.is_empty() {
+            let _ = crate::servicios::relanzar_servicios(&pend.servicios_detenidos);
+        }
     }
     eliminar_pendiente(ruta);
     Ok(Some(EstadoWatchdog::Revertido(pend.copia_id)))
@@ -337,7 +369,11 @@ pub fn revertir_ahora_en(
         instalar::deshacer(&copia, &destino)?;
         eliminar_pendiente(ruta);
         let aviso_recarga = if recargar {
-            recargar_compositor(&pend.plataforma)
+            let av = recargar_compositor(&pend.plataforma);
+            if !pend.servicios_detenidos.is_empty() {
+                let _ = crate::servicios::relanzar_servicios(&pend.servicios_detenidos);
+            }
+            av
         } else {
             None
         };

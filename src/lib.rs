@@ -35,10 +35,12 @@ pub mod paquetes;
 pub mod paleta;
 
 pub mod componentes;
+pub mod dependencias;
 pub mod hardware;
 pub mod personalizacion;
 pub mod previews;
 pub mod rollback;
 pub mod rutas;
+pub mod servicios;
 pub mod sha256;
 pub mod sistema;
