@@ -466,7 +466,7 @@ fn copias_dialog(b: &Button) {
     if let Ok(rd) = std::fs::read_dir(base) {
         for e in rd.filter_map(Result::ok) {
             let copia = e.path();
-            if !copia.join("manifiesto.txt").is_file() {
+            if !instalar::es_copia_valida(&copia) {
                 continue;
             }
             let b = boton(&format!("Restaurar {}", e.file_name().to_string_lossy()));
@@ -474,7 +474,7 @@ fn copias_dialog(b: &Button) {
             b.connect_clicked(move|b|{let confirm=gtk4::MessageDialog::builder().modal(true).message_type(gtk4::MessageType::Question).text("¿Restaurar esta copia?").secondary_text("Se retirarán las carpetas del perfil y se recuperará la configuración anterior.").buttons(gtk4::ButtonsType::YesNo).build();if let Some(w)=b.root().and_then(|r|r.downcast::<gtk4::Window>().ok()){confirm.set_transient_for(Some(&w));}let copia=copia.clone();let estado=estado.clone();confirm.connect_response(move|q,r|{q.close();if r==gtk4::ResponseType::Yes{let c=copia.clone();let estado=estado.clone();fondo(move||{if gea::juego::hay_juego(){return Err("No se restaurará durante un juego".into());}{
         let cfg=config()?;let datos=gea::complementos::datos_usuario()?;
         let permitidos=[cfg.clone(),datos.join("themes"),datos.join("icons"),datos.join("fonts"),datos.join("gnome-shell/extensions"),datos.join("plasma/plasmoids")];
-        let destino=std::fs::read_to_string(c.join("destino.txt")).map(PathBuf::from).unwrap_or(cfg);
+        let destino = instalar::destino_copia(&c).unwrap_or(cfg);
         if !permitidos.contains(&destino){return Err("Destino de copia no permitido".into());}
         instalar::deshacer(&c,&destino)
     }},move|res|estado.set_label(&match res{Ok(())=>"Copia restaurada. Cierra sesión si es necesario.".into(),Err(e)=>e}));}});confirm.present();});

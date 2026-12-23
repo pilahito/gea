@@ -5,8 +5,34 @@
 
 use crate::motor;
 use crate::plataforma::{self, Detectada};
+use crate::sha256;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+
+pub const VERSION_MANIFIESTO: u32 = 1;
+pub const ARCHIVO_MANIFIESTO_JSON: &str = "manifiesto.json";
+pub const ARCHIVO_MANIFIESTO_JSON_PENDIENTE: &str = "manifiesto-pendiente.json";
+pub const ARCHIVO_MANIFIESTO_JSON_RESTAURADO: &str = "manifiesto-restaurado.json";
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct Manifiesto {
+    pub version: u32,
+    pub fecha_utc: String,
+    pub destino: String,
+    pub entradas: Vec<EntradaManifiesto>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct EntradaManifiesto {
+    pub tipo: String,
+    pub nombre: String,
+    #[serde(default)]
+    pub hashes_copia: BTreeMap<String, String>,
+    #[serde(default)]
+    pub hashes_instalados: BTreeMap<String, String>,
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Paso {
@@ -219,11 +245,176 @@ fn nombre_seguro(n: &str) -> bool {
     !n.is_empty()
         && n != "."
         && n != ".."
-        && !n.contains(['/', '\\', '\n', '\r'])
+        && !n.contains(['/', '\\', '\n', '\r', '\0'])
         && !SISTEMA.contains(&n)
         && !IGNORAR.contains(&n)
         && !n.starts_with(".gea-")
-        && !matches!(n,"destino.txt"|"manifiesto.txt"|"manifiesto-pendiente.txt"|"manifiesto-restaurado.txt")
+        && !matches!(
+            n,
+            "destino.txt"
+                | "manifiesto.txt"
+                | "manifiesto-pendiente.txt"
+                | "manifiesto-restaurado.txt"
+                | ARCHIVO_MANIFIESTO_JSON
+                | ARCHIVO_MANIFIESTO_JSON_PENDIENTE
+                | ARCHIVO_MANIFIESTO_JSON_RESTAURADO
+        )
+}
+
+fn ruta_relativa_segura(rel: &str) -> bool {
+    if rel.is_empty() || rel.contains(['\\', '\0', '\n', '\r']) {
+        return false;
+    }
+    let p = Path::new(rel);
+    if p.is_absolute() {
+        return false;
+    }
+    let mut tuvo_normal = false;
+    for comp in p.components() {
+        match comp {
+            Component::Normal(_) => tuvo_normal = true,
+            _ => return false,
+        }
+    }
+    tuvo_normal
+}
+
+fn hash_hex_valido(h: &str) -> bool {
+    h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn calcular_hashes_dir(raiz: &Path, actual: &Path, salida: &mut BTreeMap<String, String>) -> Result<(), String> {
+    let mut entradas: Vec<_> = fs::read_dir(actual)
+        .map_err(|e| format!("no se pudo leer {}: {e}", actual.display()))?
+        .collect::<Result<_, _>>()
+        .map_err(|e| e.to_string())?;
+    entradas.sort_by_key(|e| e.file_name());
+    for e in entradas {
+        let ruta = e.path();
+        let meta = fs::symlink_metadata(&ruta)
+            .map_err(|er| format!("no se pudo inspeccionar {}: {er}", ruta.display()))?;
+        if meta.file_type().is_symlink() {
+            return Err(format!("enlace simbólico no permitido en copia: {}", ruta.display()));
+        }
+        if meta.is_dir() {
+            calcular_hashes_dir(raiz, &ruta, salida)?;
+        } else if meta.is_file() {
+            let rel = ruta
+                .strip_prefix(raiz)
+                .map_err(|er| er.to_string())?
+                .to_string_lossy()
+                .replace('\\', "/");
+            if !ruta_relativa_segura(&rel) {
+                return Err(format!("ruta relativa no válida: {rel}"));
+            }
+            let digest = sha256::sha256_archivo(&ruta)
+                .map_err(|er| format!("no se pudo calcular SHA-256 de {}: {er}", ruta.display()))?;
+            salida.insert(rel, digest);
+        } else {
+            return Err(format!("tipo de archivo no permitido en copia: {}", ruta.display()));
+        }
+    }
+    Ok(())
+}
+
+fn calcular_hashes_entrada(ruta: &Path, nombre: &str, es_archivo: bool) -> Result<BTreeMap<String, String>, String> {
+    let mut hashes = BTreeMap::new();
+    let meta = fs::symlink_metadata(ruta)
+        .map_err(|e| format!("no se pudo inspeccionar {}: {e}", ruta.display()))?;
+    if meta.file_type().is_symlink() {
+        return Err(format!("enlace simbólico no permitido: {}", ruta.display()));
+    }
+    if es_archivo {
+        if !meta.is_file() {
+            return Err(format!("se esperaba archivo regular en {}", ruta.display()));
+        }
+        let digest = sha256::sha256_archivo(ruta)
+            .map_err(|e| format!("no se pudo calcular SHA-256 de {}: {e}", ruta.display()))?;
+        hashes.insert(nombre.to_string(), digest);
+    } else {
+        if !meta.is_dir() {
+            return Err(format!("se esperaba directorio en {}", ruta.display()));
+        }
+        calcular_hashes_dir(ruta, ruta, &mut hashes)?;
+    }
+    Ok(hashes)
+}
+
+fn fecha_utc_iso8601() -> String {
+    let segs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs();
+    let dias = (segs / 86_400) as i64;
+    let resto = segs % 86_400;
+    let hora = resto / 3_600;
+    let min = (resto % 3_600) / 60;
+    let seg = resto % 60;
+
+    // Conversión de días Unix a fecha civil gregoriana (Howard Hinnant).
+    let z = dias + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe as i64 + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = y + if m <= 2 { 1 } else { 0 };
+    format!("{y:04}-{m:02}-{d:02}T{hora:02}:{min:02}:{seg:02}Z")
+}
+
+/// Comprueba si la carpeta contiene un manifiesto completo (`manifiesto.json` o `manifiesto.txt`)
+/// que sea archivo regular (no enlace simbólico).
+pub fn es_copia_valida(copia: &Path) -> bool {
+    let json = copia.join(ARCHIVO_MANIFIESTO_JSON);
+    let txt = copia.join("manifiesto.txt");
+    fs::symlink_metadata(json).is_ok_and(|m| m.is_file())
+        || fs::symlink_metadata(txt).is_ok_and(|m| m.is_file())
+}
+
+/// Devuelve el directorio de destino registrado en `manifiesto.json` o `destino.txt`.
+pub fn destino_copia(copia: &Path) -> Option<PathBuf> {
+    let ruta_json = copia.join(ARCHIVO_MANIFIESTO_JSON);
+    if fs::symlink_metadata(&ruta_json).is_ok_and(|m| m.is_file()) {
+        if let Ok(texto) = fs::read_to_string(&ruta_json) {
+            if let Ok(m) = serde_json::from_str::<Manifiesto>(&texto) {
+                if !m.destino.is_empty() {
+                    return Some(PathBuf::from(m.destino));
+                }
+            }
+        }
+    }
+    let ruta_txt = copia.join("destino.txt");
+    if fs::symlink_metadata(&ruta_txt).is_ok_and(|m| m.is_file()) {
+        if let Ok(s) = fs::read_to_string(&ruta_txt) {
+            let s = s.trim();
+            if !s.is_empty() {
+                return Some(PathBuf::from(s));
+            }
+        }
+    }
+    None
+}
+
+fn validar_tipo(tipo: &str) -> Option<(bool, bool)> {
+    match tipo {
+        "reemplazado" => Some((false, true)),
+        "nuevo" => Some((false, false)),
+        "reemplazado-archivo" => Some((true, true)),
+        "nuevo-archivo" => Some((true, false)),
+        _ => None,
+    }
+}
+
+fn escribir_manifiesto_json(ruta: &Path, m: &Manifiesto) -> Result<(), String> {
+    use std::io::Write;
+    let bytes = serde_json::to_vec_pretty(m).map_err(|e| e.to_string())?;
+    let mut f = fs::File::create(ruta).map_err(|e| e.to_string())?;
+    f.write_all(&bytes)
+        .and_then(|_| f.sync_all())
+        .map_err(|e| e.to_string())
 }
 fn existe(p: &Path) -> bool {
     fs::symlink_metadata(p).is_ok()
@@ -249,7 +440,7 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     }
     let config = plan.pasos[0].destino.parent().ok_or("destino sin padre")?;
     let mut nombres = std::collections::HashSet::new();
-    let mut lineas = String::new();
+    let mut entradas_manifiesto = Vec::new();
     for p in &plan.pasos {
         let n = p
             .destino
@@ -260,25 +451,34 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
             || !nombre_seguro(n)
             || !nombres.insert(n)
             || tipo_real(&p.origen).is_none()
-            || (tipo_real(&p.origen)==Some(false)&&!plataforma::archivo_config(n))
+            || (tipo_real(&p.origen) == Some(false) && !plataforma::archivo_config(n))
         {
             return Err(format!("Plan inválido: {}", p.destino.display()));
         }
-        if p.reemplaza != existe(&p.destino) || (p.reemplaza && tipo_real(&p.destino)!=tipo_real(&p.origen)) {
+        if p.reemplaza != existe(&p.destino)
+            || (p.reemplaza && tipo_real(&p.destino) != tipo_real(&p.origen))
+        {
             return Err(format!(
                 "Destino cambiado o no es directorio real: {}. Revisa de nuevo el plan.",
                 p.destino.display()
             ));
         }
-        lineas.push_str(&format!(
-            "{} {n}\n",
-            match (p.reemplaza,tipo_real(&p.origen)){
-                (true,Some(false))=>"reemplazado-archivo",(false,Some(false))=>"nuevo-archivo",
-                (true,_)=>"reemplazado",(false,_)=>"nuevo",
-            }
-        ));
+        let tipo = match (p.reemplaza, tipo_real(&p.origen)) {
+            (true, Some(false)) => "reemplazado-archivo",
+            (false, Some(false)) => "nuevo-archivo",
+            (true, _) => "reemplazado",
+            (false, _) => "nuevo",
+        };
+        entradas_manifiesto.push(EntradaManifiesto {
+            tipo: tipo.to_string(),
+            nombre: n.to_string(),
+            hashes_copia: BTreeMap::new(),
+            hashes_instalados: BTreeMap::new(),
+        });
     }
-    if existe(config)&&!dir_real(config){return Err("Destino raíz no es un directorio real".into());}
+    if existe(config) && !dir_real(config) {
+        return Err("Destino raíz no es un directorio real".into());
+    }
     fs::create_dir_all(config).map_err(|e| e.to_string())?;
     let padre_copia = copia.parent().ok_or("copia sin padre")?;
     fs::create_dir_all(padre_copia).map_err(|e| e.to_string())?;
@@ -292,11 +492,20 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     let temporal = config.join(format!(".gea-transaccion-{}-{sello}", std::process::id()));
     fs::create_dir(&temporal).map_err(|e| e.to_string())?;
     // La preparación no toca los destinos reales.
-    for p in &plan.pasos {
+    for (p, em) in plan.pasos.iter().zip(entradas_manifiesto.iter_mut()) {
         let n = p.destino.file_name().unwrap();
-        if let Err(e) = copiar_elemento(&p.origen, &temporal.join(n)) {
+        let es_archivo = tipo_real(&p.origen) == Some(false);
+        let ruta_temp = temporal.join(n);
+        if let Err(e) = copiar_elemento(&p.origen, &ruta_temp) {
             let _ = fs::remove_dir_all(&temporal);
             return Err(format!("No se pudo preparar {}: {e}", p.origen.display()));
+        }
+        match calcular_hashes_entrada(&ruta_temp, &em.nombre, es_archivo) {
+            Ok(h) => em.hashes_instalados = h,
+            Err(e) => {
+                let _ = fs::remove_dir_all(&temporal);
+                return Err(format!("No se pudo verificar {}: {e}", p.origen.display()));
+            }
         }
     }
     if let Err(e) = fs::create_dir(copia) {
@@ -310,33 +519,47 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         let _ = fs::remove_dir_all(&temporal);
         return Err(e.to_string());
     }
-    if let Err(e) = fs::write(copia.join("manifiesto-pendiente.txt"), &lineas) {
+    let mut manifiesto = Manifiesto {
+        version: VERSION_MANIFIESTO,
+        fecha_utc: fecha_utc_iso8601(),
+        destino: config.to_string_lossy().into_owned(),
+        entradas: entradas_manifiesto,
+    };
+    if let Err(e) = escribir_manifiesto_json(&copia.join(ARCHIVO_MANIFIESTO_JSON_PENDIENTE), &manifiesto) {
         let _ = fs::remove_dir_all(&temporal);
-        return Err(e.to_string());
+        return Err(e);
     }
     let mut completados = Vec::new();
     let mut movido_actual = None;
     let resultado = (|| -> Result<(), String> {
         for (i, p) in plan.pasos.iter().enumerate() {
             let n = p.destino.file_name().unwrap();
-            if tipo_real(&temporal.join(n))!=tipo_real(&p.origen)||p.reemplaza != existe(&p.destino) || (p.reemplaza && tipo_real(&p.destino)!=tipo_real(&p.origen)) {
-                return Err(format!("El destino u origen cambió: {}", p.destino.display()));
+            let es_archivo = tipo_real(&p.origen) == Some(false);
+            if tipo_real(&temporal.join(n)) != tipo_real(&p.origen)
+                || p.reemplaza != existe(&p.destino)
+                || (p.reemplaza && tipo_real(&p.destino) != tipo_real(&p.origen))
+            {
+                return Err(format!(
+                    "El destino u origen cambió: {}",
+                    p.destino.display()
+                ));
             }
             if p.reemplaza {
-                fs::rename(&p.destino, copia.join(n))
+                let ruta_respaldo = copia.join(n);
+                fs::rename(&p.destino, &ruta_respaldo)
                     .map_err(|e| format!("No se pudo respaldar {}: {e}", p.destino.display()))?;
                 movido_actual = Some(i);
+                let em = &mut manifiesto.entradas[i];
+                em.hashes_copia = calcular_hashes_entrada(&ruta_respaldo, &em.nombre, es_archivo)?;
             }
             fs::rename(temporal.join(n), &p.destino)
                 .map_err(|e| format!("No se pudo activar {}: {e}", p.destino.display()))?;
             completados.push(i);
             movido_actual = None;
         }
-        fs::rename(
-            copia.join("manifiesto-pendiente.txt"),
-            copia.join("manifiesto.txt"),
-        )
-        .map_err(|e| e.to_string())?;
+        let pendiente = copia.join(ARCHIVO_MANIFIESTO_JSON_PENDIENTE);
+        escribir_manifiesto_json(&pendiente, &manifiesto)?;
+        fs::rename(&pendiente, copia.join(ARCHIVO_MANIFIESTO_JSON)).map_err(|e| e.to_string())?;
         Ok(())
     })();
     if let Err(e) = resultado {
@@ -375,70 +598,128 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     Ok(copia.to_path_buf())
 }
 
-/// Valida todo el manifiesto antes de retirar una carpeta. Conserva lo retirado dentro de la
-/// copia, en vez de borrarlo. Una copia restaurada no se puede consumir dos veces.
+/// Valida todo el manifiesto (JSON con SHA-256 o legado `manifiesto.txt`) antes de retirar
+/// una carpeta. Conserva lo retirado dentro de la copia, en vez de borrarlo. Una copia restaurada
+/// no se puede consumir dos veces.
 pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
-    let texto = fs::read_to_string(copia.join("manifiesto.txt"))
-        .map_err(|e| format!("No hay manifiesto completo: {e}"))?;
-    let mut filas = Vec::new();
-    let mut nombres = std::collections::HashSet::new();
-    for linea in texto.lines() {
-        let (tipo, nombre) = linea.split_once(' ').ok_or("manifiesto mal formado")?;
-        let archivo=matches!(tipo,"reemplazado-archivo"|"nuevo-archivo");
-        let reemplazado=matches!(tipo,"reemplazado"|"reemplazado-archivo");
-        if !matches!(tipo, "reemplazado" | "nuevo" | "reemplazado-archivo" | "nuevo-archivo")
-            || (archivo&&!plataforma::archivo_config(nombre))
-            || !nombre_seguro(nombre)
-            || !nombres.insert(nombre)
-        {
-            return Err("manifiesto no válido".into());
-        }
-        let destino = config.join(nombre);
-        if (existe(&destino) && tipo_real(&destino)!=Some(!archivo))
-            || (reemplazado && tipo_real(&copia.join(nombre))!=Some(!archivo))
-        {
-            return Err(format!("Copia o destino no válido: {nombre}"));
-        }
-        filas.push((tipo, nombre));
-    }
-    if filas.is_empty() {
-        return Err("Manifiesto vacío".into());
-    }
+    let ruta_json = copia.join(ARCHIVO_MANIFIESTO_JSON);
+    let es_json = fs::symlink_metadata(&ruta_json).is_ok_and(|m| m.is_file());
+    let (archivo_origen, archivo_restaurado, filas): (&str, &str, Vec<(String, String)>) =
+        if es_json {
+            let texto = fs::read_to_string(&ruta_json)
+                .map_err(|e| format!("No hay manifiesto completo: {e}"))?;
+            let m: Manifiesto =
+                serde_json::from_str(&texto).map_err(|e| format!("Manifiesto JSON inválido: {e}"))?;
+            if m.version != VERSION_MANIFIESTO {
+                return Err(format!("Versión de manifiesto no soportada: {}", m.version));
+            }
+            if m.entradas.is_empty() {
+                return Err("Manifiesto vacío".into());
+            }
+            let mut filas = Vec::new();
+            let mut nombres = std::collections::HashSet::new();
+            for e in m.entradas {
+                let Some((archivo, reemplazado)) = validar_tipo(&e.tipo) else {
+                    return Err("manifiesto no válido".into());
+                };
+                if (archivo && !plataforma::archivo_config(&e.nombre))
+                    || !nombre_seguro(&e.nombre)
+                    || !nombres.insert(e.nombre.clone())
+                {
+                    return Err("manifiesto no válido".into());
+                }
+                for (rel, h) in e.hashes_copia.iter().chain(e.hashes_instalados.iter()) {
+                    if !ruta_relativa_segura(rel) || !hash_hex_valido(h) {
+                        return Err(format!("Hash o ruta manipulada en manifiesto: {rel}"));
+                    }
+                }
+                let destino = config.join(&e.nombre);
+                if existe(&destino) && tipo_real(&destino) != Some(!archivo) {
+                    return Err(format!("Copia o destino no válido: {}", e.nombre));
+                }
+                if reemplazado {
+                    let respaldo = copia.join(&e.nombre);
+                    if tipo_real(&respaldo) != Some(!archivo) {
+                        return Err(format!("Copia o destino no válido: {}", e.nombre));
+                    }
+                    let actuales = calcular_hashes_entrada(&respaldo, &e.nombre, archivo)?;
+                    if actuales != e.hashes_copia {
+                        return Err(format!(
+                            "Integridad SHA-256 fallida en copia: {}",
+                            e.nombre
+                        ));
+                    }
+                }
+                filas.push((e.tipo, e.nombre));
+            }
+            (ARCHIVO_MANIFIESTO_JSON, ARCHIVO_MANIFIESTO_JSON_RESTAURADO, filas)
+        } else {
+            let ruta_txt = copia.join("manifiesto.txt");
+            if fs::symlink_metadata(&ruta_txt).is_ok_and(|m| m.file_type().is_symlink()) {
+                return Err("Manifiesto enlace simbólico no permitido".into());
+            }
+            let texto = fs::read_to_string(&ruta_txt)
+                .map_err(|e| format!("No hay manifiesto completo: {e}"))?;
+            let mut filas = Vec::new();
+            let mut nombres = std::collections::HashSet::new();
+            for linea in texto.lines() {
+                let (tipo, nombre) = linea.split_once(' ').ok_or("manifiesto mal formado")?;
+                let Some((archivo, reemplazado)) = validar_tipo(tipo) else {
+                    return Err("manifiesto no válido".into());
+                };
+                if (archivo && !plataforma::archivo_config(nombre))
+                    || !nombre_seguro(nombre)
+                    || !nombres.insert(nombre.to_string())
+                {
+                    return Err("manifiesto no válido".into());
+                }
+                let destino = config.join(nombre);
+                if (existe(&destino) && tipo_real(&destino) != Some(!archivo))
+                    || (reemplazado && tipo_real(&copia.join(nombre)) != Some(!archivo))
+                {
+                    return Err(format!("Copia o destino no válido: {nombre}"));
+                }
+                filas.push((tipo.to_string(), nombre.to_string()));
+            }
+            if filas.is_empty() {
+                return Err("Manifiesto vacío".into());
+            }
+            ("manifiesto.txt", "manifiesto-restaurado.txt", filas)
+        };
+
     let retirados = copia.join(".gea-retirados");
     fs::create_dir(&retirados).map_err(|e| format!("No se puede reservar restauración: {e}"))?;
-    let mut cambios: Vec<(&str, &str, bool, bool)> = Vec::new();
+    let mut cambios: Vec<(String, String, bool, bool)> = Vec::new();
     let resultado = (|| -> Result<(), String> {
         for (tipo, nombre) in filas {
-            let destino = config.join(nombre);
+            let destino = config.join(&nombre);
             let activo = existe(&destino);
             if activo {
-                fs::rename(&destino, retirados.join(nombre)).map_err(|e| e.to_string())?;
+                fs::rename(&destino, retirados.join(&nombre)).map_err(|e| e.to_string())?;
             }
-            cambios.push((tipo, nombre, activo, false));
-            if matches!(tipo,"reemplazado"|"reemplazado-archivo") {
-                fs::rename(copia.join(nombre), &destino).map_err(|e| e.to_string())?;
+            let reemplazado = matches!(tipo.as_str(), "reemplazado" | "reemplazado-archivo");
+            cambios.push((tipo, nombre.clone(), activo, false));
+            if reemplazado {
+                fs::rename(copia.join(&nombre), &destino).map_err(|e| e.to_string())?;
                 cambios.last_mut().unwrap().3 = true;
             }
         }
-        fs::rename(
-            copia.join("manifiesto.txt"),
-            copia.join("manifiesto-restaurado.txt"),
-        )
-        .map_err(|e| e.to_string())?;
+        fs::rename(copia.join(archivo_origen), copia.join(archivo_restaurado))
+            .map_err(|e| e.to_string())?;
         Ok(())
     })();
     if let Err(e) = resultado {
         let mut fallos = Vec::new();
         for (_, n, activo, restaurado) in cambios.into_iter().rev() {
-            let d = config.join(n);
+            let d = config.join(&n);
             if restaurado {
-                if let Err(x) = fs::rename(&d, copia.join(n)) {
+                if let Err(x) = fs::rename(&d, copia.join(&n)) {
                     fallos.push(x.to_string());
                     continue;
                 }
             }
             if activo {
-                if let Err(x) = fs::rename(retirados.join(n), &d) {
+                if let Err(x) = fs::rename(retirados.join(&n), &d) {
                     fallos.push(x.to_string());
                 }
             }
@@ -700,14 +981,117 @@ mod pruebas {
         assert!(planificar(&base, &base.join("cfg")).is_err());
         fs::remove_dir_all(base).unwrap();
     }
-    #[test]fn archivos_sueltos_plasma_wayfire_copia_y_restauracion(){
-        let b=tmp("archivos-rc"); let repo=b.join("repo");let cfg=b.join("cfg");let copia=b.join("copia");
-        fs::create_dir_all(repo.join(".config")).unwrap();fs::create_dir_all(&cfg).unwrap();
-        fs::write(repo.join(".config/kwinrc"),"nuevo").unwrap();fs::write(repo.join(".config/wayfire.ini"),"nuevo wayfire").unwrap();fs::write(cfg.join("kwinrc"),"viejo").unwrap();
-        let p=planificar(&repo,&cfg).unwrap();assert_eq!(p.pasos.len(),2);
-        aplicar(&p,&copia).unwrap();assert_eq!(fs::read_to_string(cfg.join("kwinrc")).unwrap(),"nuevo");
-        deshacer(&copia,&cfg).unwrap();assert_eq!(fs::read_to_string(cfg.join("kwinrc")).unwrap(),"viejo");assert!(!cfg.join("wayfire.ini").exists());
+    #[test]
+    fn archivos_sueltos_plasma_wayfire_copia_y_restauracion() {
+        let b = tmp("archivos-rc");
+        let repo = b.join("repo");
+        let cfg = b.join("cfg");
+        let copia = b.join("copia");
+        fs::create_dir_all(repo.join(".config")).unwrap();
+        fs::create_dir_all(&cfg).unwrap();
+        fs::write(repo.join(".config/kwinrc"), "nuevo").unwrap();
+        fs::write(repo.join(".config/wayfire.ini"), "nuevo wayfire").unwrap();
+        fs::write(cfg.join("kwinrc"), "viejo").unwrap();
+        let p = planificar(&repo, &cfg).unwrap();
+        assert_eq!(p.pasos.len(), 2);
+        aplicar(&p, &copia).unwrap();
+        assert_eq!(fs::read_to_string(cfg.join("kwinrc")).unwrap(), "nuevo");
+        deshacer(&copia, &cfg).unwrap();
+        assert_eq!(fs::read_to_string(cfg.join("kwinrc")).unwrap(), "viejo");
+        assert!(!cfg.join("wayfire.ini").exists());
         fs::remove_dir_all(b).unwrap();
     }
 
+    #[test]
+    fn manifiesto_json_incluye_fecha_destino_y_sha256_y_restaura() {
+        let base = tmp("json-sha");
+        let repo = repo_sway(&base);
+        let cfg = base.join("cfg");
+        fs::create_dir_all(cfg.join("sway")).unwrap();
+        fs::write(cfg.join("sway/config"), "viejo").unwrap();
+        let plan = planificar(&repo, &cfg).unwrap();
+        let copia = base.join("copia");
+        aplicar(&plan, &copia).unwrap();
+
+        assert!(es_copia_valida(&copia));
+        assert_eq!(destino_copia(&copia).as_deref(), Some(cfg.as_path()));
+        let texto = fs::read_to_string(copia.join(ARCHIVO_MANIFIESTO_JSON)).unwrap();
+        let m: Manifiesto = serde_json::from_str(&texto).unwrap();
+        assert_eq!(m.version, VERSION_MANIFIESTO);
+        assert!(m.fecha_utc.ends_with('Z') && m.fecha_utc.len() == 20);
+        assert_eq!(m.destino, cfg.to_string_lossy());
+        let sway = m.entradas.iter().find(|e| e.nombre == "sway").unwrap();
+        assert_eq!(
+            sway.hashes_copia.get("config").map(String::as_str),
+            Some(sha256::sha256_bytes(b"viejo").as_str())
+        );
+        assert_eq!(
+            sway.hashes_instalados.get("config").map(String::as_str),
+            Some(sha256::sha256_bytes(b"nuevo").as_str())
+        );
+
+        deshacer(&copia, &cfg).unwrap();
+        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "viejo");
+        assert!(!cfg.join("waybar").exists());
+        assert!(!es_copia_valida(&copia));
+        assert!(copia.join(ARCHIVO_MANIFIESTO_JSON_RESTAURADO).is_file());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn manifiesto_json_rechaza_hash_alterado_o_ruta_manipulada() {
+        let base = tmp("json-manipulado");
+        let repo = repo_sway(&base);
+        let cfg = base.join("cfg");
+        fs::create_dir_all(cfg.join("sway")).unwrap();
+        fs::write(cfg.join("sway/config"), "viejo").unwrap();
+        let plan = planificar(&repo, &cfg).unwrap();
+        let copia = base.join("copia");
+        aplicar(&plan, &copia).unwrap();
+
+        // Alterar un archivo de la copia rompe la verificación SHA-256 sin tocar cfg.
+        fs::write(copia.join("sway/config"), "adulterado").unwrap();
+        assert!(deshacer(&copia, &cfg).is_err());
+        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "nuevo");
+
+        // Restaurar el contenido pero manipular una ruta relativa en el manifiesto.
+        fs::write(copia.join("sway/config"), "viejo").unwrap();
+        let ruta_m = copia.join(ARCHIVO_MANIFIESTO_JSON);
+        let mut m: Manifiesto =
+            serde_json::from_str(&fs::read_to_string(&ruta_m).unwrap()).unwrap();
+        m.entradas[0]
+            .hashes_copia
+            .insert("../escape".into(), sha256::sha256_bytes(b"x"));
+        escribir_manifiesto_json(&ruta_m, &m).unwrap();
+        assert!(deshacer(&copia, &cfg).is_err());
+        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "nuevo");
+
+        // Manipular nombre de entrada con path traversal.
+        m.entradas[0].hashes_copia.remove("../escape");
+        m.entradas[0].nombre = "../fuera".into();
+        escribir_manifiesto_json(&ruta_m, &m).unwrap();
+        assert!(deshacer(&copia, &cfg).is_err());
+        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "nuevo");
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn compatibilidad_con_manifiesto_txt_legado() {
+        let base = tmp("txt-legado");
+        let cfg = base.join("cfg");
+        let copia = base.join("copia");
+        fs::create_dir_all(cfg.join("sway")).unwrap();
+        fs::write(cfg.join("sway/config"), "nuevo").unwrap();
+        fs::create_dir_all(copia.join("sway")).unwrap();
+        fs::write(copia.join("sway/config"), "viejo").unwrap();
+        fs::write(copia.join("manifiesto.txt"), "reemplazado sway\n").unwrap();
+        fs::write(copia.join("destino.txt"), cfg.to_string_lossy().as_bytes()).unwrap();
+
+        assert!(es_copia_valida(&copia));
+        assert_eq!(destino_copia(&copia).as_deref(), Some(cfg.as_path()));
+        deshacer(&copia, &cfg).unwrap();
+        assert_eq!(fs::read_to_string(cfg.join("sway/config")).unwrap(), "viejo");
+        assert!(copia.join("manifiesto-restaurado.txt").is_file());
+        fs::remove_dir_all(base).unwrap();
+    }
 }
