@@ -120,6 +120,45 @@ fn pagina_opciones() -> GBox {
     }
     p.append(&con_scroll(&lb));
     p.append(&fila_suelta("Usar reconocimiento de imágenes", false));
+
+    let acerca = GBox::new(Orientation::Vertical, 8);
+    acerca.add_css_class("gea-card");
+    let t_acerca = etiqueta("Acerca de Gea");
+    t_acerca.add_css_class("gea-card-title");
+    acerca.append(&t_acerca);
+    acerca.append(&etiqueta(&format!(
+        "Gea {} · Creado por pilahito · Licencia GPL-3.0-only",
+        env!("CARGO_PKG_VERSION")
+    )));
+    let enlaces = GBox::new(Orientation::Horizontal, 8);
+    let web = gtk4::LinkButton::with_label("https://pilahito.org", "pilahito.org");
+    let github = gtk4::LinkButton::with_label("https://github.com/pilahito", "github.com/pilahito");
+    let btn_acerca = Button::with_label("Acerca de Gea");
+    btn_acerca.connect_clicked(|b| {
+        let dialog = gtk4::AboutDialog::builder()
+            .program_name("Gea")
+            .version(env!("CARGO_PKG_VERSION"))
+            .comments("Gestor visual y reversible de escritorios y dotfiles para Linux.")
+            .website("https://pilahito.org")
+            .website_label("pilahito.org")
+            .authors(vec!["pilahito".to_string()])
+            .license_type(gtk4::License::Gpl30Only)
+            .modal(true)
+            .build();
+        dialog.add_credit_section(
+            "GitHub",
+            &["https://github.com/pilahito", "https://github.com/pilahito/gea"],
+        );
+        if let Some(w) = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+            dialog.set_transient_for(Some(&w));
+        }
+        dialog.present();
+    });
+    enlaces.append(&web);
+    enlaces.append(&github);
+    enlaces.append(&btn_acerca);
+    acerca.append(&enlaces);
+    p.append(&acerca);
     p
 }
 

@@ -161,6 +161,13 @@ Se respetan las ubicaciones XDG cuando se definen.
 - `src/vista.rs`: estilo ventana o libro, y transiciones.
 - `src/fuentes.rs`: fuentes de fondos de pantalla y cómo se acceden.
 
+## Acerca de
+
+Creado por **pilahito**.
+- Web: https://pilahito.org
+- GitHub: https://github.com/pilahito
+- Repositorio: https://github.com/pilahito/gea
+
 ## Licencia
 
 GPL-3.0-only. Ver [LICENSE](LICENSE).
