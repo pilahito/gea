@@ -2,10 +2,10 @@
 //! visuales reversibles de `gea::personalizacion` (gaps, borde, redondeo, opacidad, blur,
 //! animaciones y colores sincronizados compositor/GTK/Kitty).
 
-use gea::personalizacion::{self, AjustesVisuales, ColoresSincronizados};
+use gea::personalizacion::{self, AjustesVisuales, ColoresSincronizados, ProgramacionDiaNoche};
 use gtk4::{
-    prelude::*, Adjustment, Box as GBox, Button, Entry, Label, Orientation, ScrolledWindow,
-    SpinButton, Stack, StackSwitcher, Switch,
+    prelude::*, Adjustment, Box as GBox, Button, DropDown, Entry, Label, Orientation,
+    ScrolledWindow, SpinButton, Stack, StackSwitcher, Switch,
 };
 use std::path::PathBuf;
 
@@ -189,6 +189,89 @@ fn panel_ajustes_visuales() -> GBox {
     tarjeta_col.append(&f);
     p.append(&tarjeta_col);
 
+    // Alternancia Día / Noche automática
+    let dn_act = actual.dia_noche.clone().unwrap_or_default();
+    let tarjeta_dn = GBox::new(Orientation::Vertical, 10);
+    tarjeta_dn.add_css_class("gea-card");
+    let t_dn = etiqueta("Alternancia Día / Noche automática");
+    t_dn.add_css_class("gea-card-title");
+    tarjeta_dn.append(&t_dn);
+    let (f, dn_activo) = fila_switch("Activar cambio por franja horaria", dn_act.activo);
+    tarjeta_dn.append(&f);
+    let (f, dn_hora_dia) = fila_spin(
+        "Inicio del día (hora 0–23)",
+        dn_act.hora_dia as f64,
+        0.0,
+        23.0,
+        1.0,
+        0,
+    );
+    tarjeta_dn.append(&f);
+    let (f, dn_hora_noche) = fila_spin(
+        "Inicio de la noche (hora 0–23)",
+        dn_act.hora_noche as f64,
+        0.0,
+        23.0,
+        1.0,
+        0,
+    );
+    tarjeta_dn.append(&f);
+    let (f, dn_estilo_dia) = fila_color("Paleta / estilo de día", &dn_act.estilo_dia);
+    tarjeta_dn.append(&f);
+    let (f, dn_estilo_noche) = fila_color("Paleta / estilo de noche", &dn_act.estilo_noche);
+    tarjeta_dn.append(&f);
+    let nota_dn = etiqueta("Si hay un juego abierto, el cambio se pospone automáticamente.");
+    nota_dn.add_css_class("dim-label");
+    tarjeta_dn.append(&nota_dn);
+    p.append(&tarjeta_dn);
+
+    // Escala y monitor objetivo para barras, shells y docks
+    let tarjeta_capas = GBox::new(Orientation::Vertical, 10);
+    tarjeta_capas.add_css_class("gea-card");
+    let t_capas = etiqueta("Barras, shells y docks (escala y monitor)");
+    t_capas.add_css_class("gea-card-title");
+    tarjeta_capas.append(&t_capas);
+
+    let fila_esc = GBox::new(Orientation::Horizontal, 12);
+    let lbl_esc = etiqueta("Escala preferida");
+    lbl_esc.set_hexpand(true);
+    let dd_escala = DropDown::from_strings(&["Automática", "75%", "100%", "125%", "150%"]);
+    dd_escala.set_selected(match actual.escala_ui {
+        Some(75) => 1,
+        Some(100) => 2,
+        Some(125) => 3,
+        Some(150) => 4,
+        _ => 0,
+    });
+    fila_esc.append(&lbl_esc);
+    fila_esc.append(&dd_escala);
+    tarjeta_capas.append(&fila_esc);
+
+    let fila_mon = GBox::new(Orientation::Horizontal, 12);
+    let lbl_mon = etiqueta("Monitor preferido");
+    lbl_mon.set_hexpand(true);
+    let dd_monitor =
+        DropDown::from_strings(&["Automático", "Principal", "Secundario", "Personalizado"]);
+    let mon_txt = actual.monitor_preferido.as_deref().unwrap_or("");
+    let (mon_idx, mon_custom) = match mon_txt {
+        "" => (0, ""),
+        "principal" => (1, ""),
+        "secundario" => (2, ""),
+        otro => (3, otro),
+    };
+    dd_monitor.set_selected(mon_idx);
+    fila_mon.append(&lbl_mon);
+    fila_mon.append(&dd_monitor);
+    tarjeta_capas.append(&fila_mon);
+
+    let (f, entry_mon) = fila_color("Nombre de salida (ej. HDMI-A-1, DP-1)", mon_custom);
+    entry_mon.set_placeholder_text(Some("HDMI-A-1 / DP-1"));
+    tarjeta_capas.append(&f);
+    let nota_hw = etiqueta("Estas preferencias se aplican a las capas gestionadas por Gea sin modificar el bloque GEA HARDWARE.");
+    nota_hw.add_css_class("dim-label");
+    tarjeta_capas.append(&nota_hw);
+    p.append(&tarjeta_capas);
+
     let acciones = GBox::new(Orientation::Horizontal, 8);
     let aplicar = Button::with_label("Guardar y aplicar");
     aplicar.add_css_class("suggested-action");
@@ -221,6 +304,46 @@ fn panel_ajustes_visuales() -> GBox {
             }
         };
 
+        let escala_ui = match dd_escala.selected() {
+            1 => Some(75),
+            2 => Some(100),
+            3 => Some(125),
+            4 => Some(150),
+            _ => None,
+        };
+        let monitor_preferido = match dd_monitor.selected() {
+            1 => Some("principal".to_string()),
+            2 => Some("secundario".to_string()),
+            3 => {
+                let s = entry_mon.text().trim().to_string();
+                (!s.is_empty()).then_some(s)
+            }
+            _ => None,
+        };
+        let dia_noche = Some(ProgramacionDiaNoche {
+            activo: dn_activo.is_active(),
+            hora_dia: dn_hora_dia.value().round() as u8,
+            hora_noche: dn_hora_noche.value().round() as u8,
+            estilo_dia: {
+                let t = dn_estilo_dia.text().trim().to_string();
+                if t.is_empty() {
+                    "claro".into()
+                } else {
+                    t
+                }
+            },
+            estilo_noche: {
+                let t = dn_estilo_noche.text().trim().to_string();
+                if t.is_empty() {
+                    "oscuro".into()
+                } else {
+                    t
+                }
+            },
+            colores_dia: None,
+            colores_noche: None,
+        });
+
         let ajustes = AjustesVisuales {
             gaps_in: Some(gaps_in.value().round() as u16),
             gaps_out: Some(gaps_out.value().round() as u16),
@@ -231,6 +354,9 @@ fn panel_ajustes_visuales() -> GBox {
             blur: Some(blur.is_active()),
             animaciones: Some(anim.is_active()),
             colores,
+            dia_noche,
+            escala_ui,
+            monitor_preferido,
         };
 
         let res = dir_config_usuario().and_then(|cfg| {

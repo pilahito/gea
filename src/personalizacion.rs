@@ -50,6 +50,129 @@ impl ColoresSincronizados {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TurnoVisual {
+    Dia,
+    Noche,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DecisionDiaNoche {
+    Desactivado,
+    PospuestoPorJuego,
+    Aplicar {
+        turno: TurnoVisual,
+        estilo: String,
+        colores: Option<ColoresSincronizados>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct ProgramacionDiaNoche {
+    #[serde(default)]
+    pub activo: bool,
+    #[serde(default = "hora_dia_defecto")]
+    pub hora_dia: u8,
+    #[serde(default = "hora_noche_defecto")]
+    pub hora_noche: u8,
+    #[serde(default = "estilo_dia_defecto")]
+    pub estilo_dia: String,
+    #[serde(default = "estilo_noche_defecto")]
+    pub estilo_noche: String,
+    #[serde(default)]
+    pub colores_dia: Option<ColoresSincronizados>,
+    #[serde(default)]
+    pub colores_noche: Option<ColoresSincronizados>,
+}
+
+fn hora_dia_defecto() -> u8 {
+    7
+}
+
+fn hora_noche_defecto() -> u8 {
+    20
+}
+
+fn estilo_dia_defecto() -> String {
+    "claro".into()
+}
+
+fn estilo_noche_defecto() -> String {
+    "oscuro".into()
+}
+
+impl Default for ProgramacionDiaNoche {
+    fn default() -> Self {
+        Self {
+            activo: false,
+            hora_dia: hora_dia_defecto(),
+            hora_noche: hora_noche_defecto(),
+            estilo_dia: estilo_dia_defecto(),
+            estilo_noche: estilo_noche_defecto(),
+            colores_dia: None,
+            colores_noche: None,
+        }
+    }
+}
+
+impl ProgramacionDiaNoche {
+    pub fn validar(&self) -> Result<(), String> {
+        if self.hora_dia >= 24 || self.hora_noche >= 24 {
+            return Err("las horas de Día/Noche deben estar entre 0 y 23".into());
+        }
+        if let Some(c) = &self.colores_dia {
+            c.validar()?;
+        }
+        if let Some(c) = &self.colores_noche {
+            c.validar()?;
+        }
+        Ok(())
+    }
+}
+
+/// Determina si una hora (0..=23) cae en el turno de día o de noche, soportando cruce de medianoche.
+pub fn turno_para_hora(prog: &ProgramacionDiaNoche, hora: u8) -> TurnoVisual {
+    let h = hora % 24;
+    let es_dia = if prog.hora_dia < prog.hora_noche {
+        h >= prog.hora_dia && h < prog.hora_noche
+    } else if prog.hora_dia > prog.hora_noche {
+        h >= prog.hora_dia || h < prog.hora_noche
+    } else {
+        true
+    };
+    if es_dia {
+        TurnoVisual::Dia
+    } else {
+        TurnoVisual::Noche
+    }
+}
+
+/// Evalúa si procede cambiar de estilo según la hora inyectada y el detector de juegos.
+pub fn decidir_dia_noche(
+    prog: &ProgramacionDiaNoche,
+    hora: u8,
+    hay_juego: bool,
+) -> DecisionDiaNoche {
+    if !prog.activo {
+        return DecisionDiaNoche::Desactivado;
+    }
+    if hay_juego {
+        return DecisionDiaNoche::PospuestoPorJuego;
+    }
+    match turno_para_hora(prog, hora) {
+        TurnoVisual::Dia => DecisionDiaNoche::Aplicar {
+            turno: TurnoVisual::Dia,
+            estilo: prog.estilo_dia.clone(),
+            colores: prog.colores_dia.clone(),
+        },
+        TurnoVisual::Noche => DecisionDiaNoche::Aplicar {
+            turno: TurnoVisual::Noche,
+            estilo: prog.estilo_noche.clone(),
+            colores: prog.colores_noche.clone(),
+        },
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct AjustesVisuales {
     #[serde(default)]
@@ -70,6 +193,14 @@ pub struct AjustesVisuales {
     pub animaciones: Option<bool>,
     #[serde(default)]
     pub colores: Option<ColoresSincronizados>,
+    #[serde(default)]
+    pub dia_noche: Option<ProgramacionDiaNoche>,
+    /// Escala porcentual preferida para barras/shells/docks gestionados por Gea (75, 100, 125, 150…).
+    #[serde(default)]
+    pub escala_ui: Option<u16>,
+    /// Monitor objetivo preferido (`None` = automático, `"principal"`, `"secundario"` o nombre de salida).
+    #[serde(default)]
+    pub monitor_preferido: Option<String>,
 }
 
 impl AjustesVisuales {
@@ -86,6 +217,19 @@ impl AjustesVisuales {
         }
         if let Some(c) = &self.colores {
             c.validar()?;
+        }
+        if let Some(dn) = &self.dia_noche {
+            dn.validar()?;
+        }
+        if let Some(e) = self.escala_ui {
+            if !(50..=300).contains(&e) {
+                return Err("escala_ui debe estar entre 50% y 300%".into());
+            }
+        }
+        if let Some(m) = &self.monitor_preferido {
+            if m.contains('\n') || m.contains('\r') || m.len() > 64 {
+                return Err("monitor_preferido no es válido".into());
+            }
         }
         Ok(())
     }
@@ -660,6 +804,9 @@ mod pruebas {
                 borde_activo: Some("#89b4fa".into()),
                 borde_inactivo: Some("#313244".into()),
             }),
+            dia_noche: None,
+            escala_ui: None,
+            monitor_preferido: None,
         }
     }
 
@@ -777,6 +924,89 @@ mod pruebas {
         std::os::unix::fs::symlink(&fuera, cfg.join("hypr/hyprland.conf")).unwrap();
 
         assert!(aplicar_personalizacion(&cfg, &ejemplo_ajustes()).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn dia_noche_respeta_franja_medianoche_y_pausa_en_juegos() {
+        let mut p = ProgramacionDiaNoche {
+            activo: true,
+            hora_dia: 7,
+            hora_noche: 20,
+            estilo_dia: "claro".into(),
+            estilo_noche: "oscuro".into(),
+            colores_dia: None,
+            colores_noche: None,
+        };
+        assert!(matches!(
+            decidir_dia_noche(&p, 10, false),
+            DecisionDiaNoche::Aplicar {
+                turno: TurnoVisual::Dia,
+                ..
+            }
+        ));
+        assert!(matches!(
+            decidir_dia_noche(&p, 22, false),
+            DecisionDiaNoche::Aplicar {
+                turno: TurnoVisual::Noche,
+                ..
+            }
+        ));
+        assert_eq!(
+            decidir_dia_noche(&p, 10, true),
+            DecisionDiaNoche::PospuestoPorJuego
+        );
+
+        // Cruce de medianoche: día de 22:00 a 06:00.
+        p.hora_dia = 22;
+        p.hora_noche = 6;
+        assert_eq!(turno_para_hora(&p, 23), TurnoVisual::Dia);
+        assert_eq!(turno_para_hora(&p, 2), TurnoVisual::Dia);
+        assert_eq!(turno_para_hora(&p, 12), TurnoVisual::Noche);
+
+        p.activo = false;
+        assert_eq!(
+            decidir_dia_noche(&p, 10, false),
+            DecisionDiaNoche::Desactivado
+        );
+    }
+
+    #[test]
+    fn escala_y_monitor_se_validan_y_no_pisan_hardware() {
+        let base = tmp("escala-mon");
+        let cfg = base.join("config");
+        let pers = base.join("pers");
+        fs::create_dir_all(cfg.join("hypr")).unwrap();
+        let hw_bloque = "# >>> GEA HARDWARE START\nmonitor = DP-1,2560x1440@165,0x0,1\n# <<< GEA HARDWARE END\n";
+        fs::write(cfg.join("hypr/hyprland.conf"), hw_bloque).unwrap();
+
+        let mut a = AjustesVisuales {
+            escala_ui: Some(125),
+            monitor_preferido: Some("secundario".into()),
+            dia_noche: Some(ProgramacionDiaNoche {
+                activo: true,
+                hora_dia: 8,
+                hora_noche: 21,
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        guardar_ajustes(&pers, &a).unwrap();
+        let cargado = cargar_ajustes(&pers).unwrap();
+        assert_eq!(cargado.escala_ui, Some(125));
+        assert_eq!(cargado.monitor_preferido.as_deref(), Some("secundario"));
+
+        aplicar_personalizacion(&cfg, &a).unwrap();
+        assert_eq!(
+            fs::read_to_string(cfg.join("hypr/hyprland.conf")).unwrap(),
+            hw_bloque
+        );
+
+        a.escala_ui = Some(10);
+        assert!(guardar_ajustes(&pers, &a).is_err());
+        a.escala_ui = Some(100);
+        a.dia_noche.as_mut().unwrap().hora_dia = 25;
+        assert!(guardar_ajustes(&pers, &a).is_err());
         fs::remove_dir_all(base).unwrap();
     }
 }
