@@ -452,8 +452,72 @@ fn construir(app: &Application) -> ApplicationWindow {
 }
 
 fn main() -> glib::ExitCode {
-    let smoke = std::env::args().any(|a| a == "--smoke");
-    let preview = std::env::args().any(|a| a == "--preview");
+    let args: Vec<String> = std::env::args().collect();
+
+    if args.get(1).is_some_and(|a| a == "--help" || a == "-h") {
+        println!(
+            "Uso:\n  gea [--smoke | --preview]\n  gea panic\n  gea --watchdog <copia_id> [--segundos <N>]"
+        );
+        return glib::ExitCode::SUCCESS;
+    }
+
+    if args.get(1).is_some_and(|a| a == "panic") {
+        if args.iter().skip(2).any(|a| a == "--help" || a == "-h") {
+            println!(
+                "Uso: gea panic\nRestaura la copia pendiente en pending.json o, si no existe, la copia válida más reciente."
+            );
+            return glib::ExitCode::SUCCESS;
+        }
+        return match gea::rollback::revertir_ahora() {
+            Ok(r) => {
+                let origen = if r.origen_pendiente {
+                    "pendiente (pending.json)"
+                } else {
+                    "más reciente en copias/"
+                };
+                println!(
+                    "Rescate completado: copia '{}' ({origen}) restaurada en {}.",
+                    r.copia_id,
+                    r.destino.display()
+                );
+                if let Some(aviso) = r.aviso_recarga {
+                    eprintln!("Aviso al recargar compositor: {aviso}");
+                }
+                glib::ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("Error en rescate: {e}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
+
+    if let Some(i) = args.iter().position(|a| a == "--watchdog") {
+        let Some(copia_id) = args.get(i + 1) else {
+            eprintln!("Falta <copia_id> tras --watchdog");
+            return glib::ExitCode::FAILURE;
+        };
+        let segundos = args
+            .iter()
+            .position(|a| a == "--segundos")
+            .and_then(|j| args.get(j + 1))
+            .and_then(|v| v.parse::<u64>().ok())
+            .unwrap_or(gea::rollback::SEGUNDOS_POR_DEFECTO);
+        return match gea::rollback::ejecutar_watchdog(copia_id, segundos) {
+            Ok(gea::rollback::EstadoWatchdog::Confirmado) => glib::ExitCode::SUCCESS,
+            Ok(gea::rollback::EstadoWatchdog::Revertido(id)) => {
+                println!("Auto-rollback ejecutado para '{id}'.");
+                glib::ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("Error en watchdog: {e}");
+                glib::ExitCode::FAILURE
+            }
+        };
+    }
+
+    let smoke = args.iter().any(|a| a == "--smoke");
+    let preview = args.iter().any(|a| a == "--preview");
     let app = Application::builder()
         .flags(if smoke || preview {
             gtk4::gio::ApplicationFlags::NON_UNIQUE
