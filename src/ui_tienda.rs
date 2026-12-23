@@ -37,10 +37,10 @@ fn grilla() -> FlowBox {
     let g = FlowBox::new();
     g.set_selection_mode(gtk4::SelectionMode::None);
     g.set_homogeneous(true);
-    g.set_min_children_per_line(1);
+    g.set_min_children_per_line(2);
     g.set_max_children_per_line(2);
-    g.set_column_spacing(12);
-    g.set_row_spacing(12);
+    g.set_column_spacing(14);
+    g.set_row_spacing(14);
     g.set_valign(gtk4::Align::Start);
     g
 }
@@ -1933,6 +1933,7 @@ pub fn explorar_ui() -> GBox {
         (gea::idioma::tr("cat.cursores"), "cursores"),
     ] {
         let b = boton(etiq);
+        b.add_css_class("gea-pill");
         let cat_dd = categoria.clone();
         let target_idx = if id_cat.is_empty() {
             0
@@ -2070,7 +2071,7 @@ pub fn explorar_ui() -> GBox {
                     clave_prev.clone(),
                     cand.url.clone(),
                     cand.preview_url.clone(),
-                    135,
+                    108,
                 ));
                 cabecera(
                     &c,
@@ -2082,13 +2083,27 @@ pub fn explorar_ui() -> GBox {
                 desc.set_lines(2);
                 desc.set_ellipsize(gtk4::pango::EllipsizeMode::End);
                 c.append(&desc);
+                let es_es = gea::idioma::es_espanol();
+                let ind_raw = gea::proveedores::fuente_url(&cand.url)
+                    .map(|p| p.indicador())
+                    .unwrap_or(if es_es { "Catálogo curado" } else { "Curated" });
+                let ind = if es_es {
+                    ind_raw.to_string()
+                } else {
+                    ind_raw
+                        .replace("Estrellas", "Stars")
+                        .replace("Descargas", "Downloads")
+                        .replace("Votos", "Votes")
+                };
+                let sin_lic = if es_es {
+                    "Sin licencia declarada"
+                } else {
+                    "No license declared"
+                };
                 c.append(&secundario(&format!(
-                    "{} {}  ·  {}",
-                    gea::proveedores::fuente_url(&cand.url)
-                        .map(|p| p.indicador())
-                        .unwrap_or("Catálogo curado"),
+                    "{ind} {}  ·  {}",
                     cand.estrellas,
-                    cand.licencia.as_deref().unwrap_or("Sin licencia declarada")
+                    cand.licencia.as_deref().unwrap_or(sin_lic)
                 )));
                 let acciones = GBox::new(Orientation::Horizontal, 6);
                 let guardar = boton(gea::idioma::tr("cat.guardar"));
@@ -2096,20 +2111,26 @@ pub fn explorar_ui() -> GBox {
                 let descargable = gea::origen::repositorio(&cand.url).is_ok();
                 let flatpak = gea::paquetes::id_flathub(&cand.url).is_some();
                 let descargar = boton(if flatpak {
-                    "Revisar"
+                    gea::idioma::tr("lib.revisar")
                 } else if descargable {
-                    "Descargar"
-                } else {
+                    gea::idioma::tr("cat.descargar")
+                } else if es_es {
                     "Abrir"
+                } else {
+                    "Open"
                 });
                 descargar.add_css_class("suggested-action");
                 let url = cand.url.clone();
                 let estado2 = estado.clone();
                 guardar.connect_clicked(move |b| match galeria::guardar_url(&url, true) {
                     Ok(_) => {
-                        b.set_label("Guardado");
+                        b.set_label(if es_es { "Guardado" } else { "Saved" });
                         b.set_sensitive(false);
-                        estado2.set_label("Añadido a Mi biblioteca");
+                        estado2.set_label(if es_es {
+                            "Añadido a Mi biblioteca"
+                        } else {
+                            "Added to Library"
+                        });
                     }
                     Err(e) => estado2.set_label(&e),
                 });

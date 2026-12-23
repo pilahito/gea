@@ -175,9 +175,12 @@ pub fn a_candidato(s: &Shell) -> Candidato {
         .as_deref()
         .filter(|n| !n.trim().is_empty())
         .or_else(|| (!s.notas.trim().is_empty()).then_some(s.notas.as_str()));
+    let es = crate::idioma::es_espanol();
     let descripcion = match nota {
-        Some(n) => format!("Shell completo ({}) · Compositores: {comp} · {n}", s.motor),
-        None => format!("Shell completo ({}) · Compositores: {comp}", s.motor),
+        Some(n) if es => format!("Shell completo ({}) · Compositores: {comp} · {n}", s.motor),
+        Some(n) => format!("Full shell ({}) · Compositors: {comp} · {n}", s.motor),
+        None if es => format!("Shell completo ({}) · Compositores: {comp}", s.motor),
+        None => format!("Full shell ({}) · Compositors: {comp}", s.motor),
     };
     let slug = repo_slug(&s.repo).unwrap_or(s.repo.as_str());
     let url = if s.repo.starts_with("https://") {

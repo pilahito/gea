@@ -161,3 +161,20 @@ button:hover { border-color: @gea_acento; }
 button.gea-window-control { color: @gea_texto; font-size: 15px; font-weight: 650; }
 button.gea-window-control:hover { background: alpha(@gea_acento, 0.19); color: @gea_acento; }
 button.gea-window-control.gea-close:hover { background: @gea_error; color: @gea_fondo; }
+
+/* Pulido v1.0.0: tarjetas en rejilla, miniaturas y chips de filtro. */
+.gea-card { padding: 13px; }
+.gea-card:hover { border-color: alpha(@gea_acento, 0.65); }
+.gea-preview-box {
+  background: linear-gradient(135deg, alpha(@gea_acento, 0.16), alpha(@gea_superficie_alt, 0.92));
+  border: 1px solid alpha(@gea_borde, 0.25);
+  border-radius: 10px;
+}
+.gea-preview-box image { color: alpha(@gea_acento, 0.60); }
+button.gea-pill {
+  min-height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 13px;
+}
+button.gea-pill:hover { background: alpha(@gea_acento, 0.14); color: @gea_acento; }
