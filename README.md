@@ -163,7 +163,7 @@ Se respetan las ubicaciones XDG cuando se definen.
 
 ## Licencia
 
-Pendiente de elegir.
+GPL-3.0-only. Ver [LICENSE](LICENSE).
 
 ## Primera fase: Gea multi-escritorio y control de ventanas
 

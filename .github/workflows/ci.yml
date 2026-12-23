@@ -1,0 +1,34 @@
+name: CI
+
+on:
+  push:
+    branches: [main, mejoras-v1]
+  pull_request:
+
+jobs:
+  verificar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar dependencias de GTK4 y Xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev pkg-config xvfb
+
+      - name: Instalar toolchain de Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - name: Comprobar formato
+        run: cargo fmt --all -- --check
+
+      - name: Comprobar Clippy
+        run: cargo clippy --all-targets -- -D warnings
+
+      - name: Ejecutar pruebas unitarias
+        run: cargo test --lib
+
+      - name: Prueba de arranque GTK4 (--smoke)
+        run: xvfb-run -a cargo run --bin gea -- --smoke
