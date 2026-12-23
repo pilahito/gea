@@ -529,13 +529,41 @@ fn pagina_sistema() -> (GBox, Stack) {
         .child(&switcher)
         .build();
 
-    sub.add_titled(&pagina_opciones(), Some("opciones"), "Configuración");
-    sub.add_titled(&pagina_hardware(), Some("hardware"), "Hardware");
-    sub.add_titled(&pagina_importar(), Some("importar"), "Importar");
-    sub.add_titled(&pagina_ventanas(), Some("ventanas"), "Ventanas");
-    sub.add_titled(&ui_componentes::crear(), Some("componentes"), "Componentes");
-    sub.add_titled(&pagina_rotacion(), Some("rotacion"), "Rotación");
-    sub.add_titled(&pagina_widgets(), Some("widgets"), "Widgets");
+    sub.add_titled(
+        &pagina_opciones(),
+        Some("opciones"),
+        gea::idioma::tr("sys.configuracion"),
+    );
+    sub.add_titled(
+        &pagina_hardware(),
+        Some("hardware"),
+        gea::idioma::tr("sys.hardware"),
+    );
+    sub.add_titled(
+        &pagina_importar(),
+        Some("importar"),
+        gea::idioma::tr("sys.importar"),
+    );
+    sub.add_titled(
+        &pagina_ventanas(),
+        Some("ventanas"),
+        gea::idioma::tr("sys.ventanas"),
+    );
+    sub.add_titled(
+        &ui_componentes::crear(),
+        Some("componentes"),
+        gea::idioma::tr("sys.componentes"),
+    );
+    sub.add_titled(
+        &pagina_rotacion(),
+        Some("rotacion"),
+        gea::idioma::tr("sys.rotacion"),
+    );
+    sub.add_titled(
+        &pagina_widgets(),
+        Some("widgets"),
+        gea::idioma::tr("sys.widgets"),
+    );
 
     raiz.append(&sw_scroll);
     raiz.append(&sub);
@@ -552,18 +580,22 @@ fn construir(app: &Application) -> ApplicationWindow {
     stack.set_transition_duration(160);
     let (sistema_ui, sistema_sub) = pagina_sistema();
 
-    stack.add_titled(&ui_tienda::explorar_ui(), Some("catalogo"), "Catálogo");
+    stack.add_titled(
+        &ui_tienda::explorar_ui(),
+        Some("catalogo"),
+        gea::idioma::tr("tab.catalogo"),
+    );
     stack.add_titled(
         &ui_tienda::biblioteca_ui(),
         Some("biblioteca"),
-        "Biblioteca",
+        gea::idioma::tr("tab.biblioteca"),
     );
     stack.add_titled(
         &ui_personalizar::crear(apariencia),
         Some("personalizar"),
-        "Personalizar",
+        gea::idioma::tr("tab.personalizar"),
     );
-    stack.add_titled(&sistema_ui, Some("sistema"), "Sistema");
+    stack.add_titled(&sistema_ui, Some("sistema"), gea::idioma::tr("tab.sistema"));
 
     if std::env::args().any(|a| a == "--explorar") {
         stack.set_visible_child_name("catalogo");
@@ -838,72 +870,23 @@ fn iniciar_temporizador_dia_noche() {
 }
 
 fn main() -> glib::ExitCode {
-    let args: Vec<String> = std::env::args().collect();
-
-    if args.get(1).is_some_and(|a| a == "--help" || a == "-h") {
-        println!(
-            "Uso:\n  gea [--smoke | --preview]\n  gea panic\n  gea --watchdog <copia_id> [--segundos <N>]"
-        );
-        return glib::ExitCode::SUCCESS;
-    }
-
-    if args.get(1).is_some_and(|a| a == "panic") {
-        if args.iter().skip(2).any(|a| a == "--help" || a == "-h") {
-            println!(
-                "Uso: gea panic\nRestaura la copia pendiente en pending.json o, si no existe, la copia válida más reciente."
-            );
-            return glib::ExitCode::SUCCESS;
-        }
-        return match gea::rollback::revertir_ahora() {
-            Ok(r) => {
-                let origen = if r.origen_pendiente {
-                    "pendiente (pending.json)"
-                } else {
-                    "más reciente en copias/"
-                };
-                println!(
-                    "Rescate completado: copia '{}' ({origen}) restaurada en {}.",
-                    r.copia_id,
-                    r.destino.display()
-                );
-                if let Some(aviso) = r.aviso_recarga {
-                    eprintln!("Aviso al recargar compositor: {aviso}");
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let (smoke, preview) = match gea::cli::parsear_args(&args) {
+        Ok(gea::cli::AccionCli::Gui { smoke, preview }) => (smoke, preview),
+        Ok(otra) => {
+            return match gea::cli::ejecutar(otra) {
+                Ok(()) => glib::ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("{e}");
+                    glib::ExitCode::FAILURE
                 }
-                glib::ExitCode::SUCCESS
-            }
-            Err(e) => {
-                eprintln!("Error en rescate: {e}");
-                glib::ExitCode::FAILURE
-            }
-        };
-    }
-
-    if let Some(i) = args.iter().position(|a| a == "--watchdog") {
-        let Some(copia_id) = args.get(i + 1) else {
-            eprintln!("Falta <copia_id> tras --watchdog");
+            };
+        }
+        Err(e) => {
+            eprintln!("{e}");
             return glib::ExitCode::FAILURE;
-        };
-        let segundos = args
-            .iter()
-            .position(|a| a == "--segundos")
-            .and_then(|j| args.get(j + 1))
-            .and_then(|v| v.parse::<u64>().ok())
-            .unwrap_or(gea::rollback::SEGUNDOS_POR_DEFECTO);
-        return match gea::rollback::ejecutar_watchdog(copia_id, segundos) {
-            Ok(gea::rollback::EstadoWatchdog::Confirmado) => glib::ExitCode::SUCCESS,
-            Ok(gea::rollback::EstadoWatchdog::Revertido(id)) => {
-                println!("Auto-rollback ejecutado para '{id}'.");
-                glib::ExitCode::SUCCESS
-            }
-            Err(e) => {
-                eprintln!("Error en watchdog: {e}");
-                glib::ExitCode::FAILURE
-            }
-        };
-    }
-
-    let smoke = args.iter().any(|a| a == "--smoke");
-    let preview = args.iter().any(|a| a == "--preview");
+        }
+    };
     let app = Application::builder()
         .flags(if smoke || preview {
             gtk4::gio::ApplicationFlags::NON_UNIQUE

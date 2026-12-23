@@ -82,12 +82,10 @@ fn panel_ajustes_visuales() -> GBox {
     p.set_margin_start(24);
     p.set_margin_end(24);
 
-    let h = etiqueta("Ajustes visuales reversibles");
+    let h = etiqueta(gea::idioma::tr("cust.titulo"));
     h.add_css_class("gea-page-title");
     p.append(&h);
-    p.append(&etiqueta(
-        "Se guardan en ~/.config/gea/personalizacion/ y se inyectan siempre antes del bloque de hardware, sin tocar los archivos originales del autor.",
-    ));
+    p.append(&etiqueta(gea::idioma::tr("cust.subtitulo")));
 
     let dir_pers = personalizacion::dir_personalizacion();
     let actual = personalizacion::cargar_ajustes(&dir_pers).unwrap_or_default();
@@ -411,8 +409,16 @@ pub fn crear(apariencia: GBox) -> GBox {
         .child(&panel_ajustes_visuales())
         .build();
 
-    sub.add_titled(&apariencia, Some("colores"), "Colores y tema");
-    sub.add_titled(&scroll_ajustes, Some("compositor"), "Ajustes visuales");
+    sub.add_titled(
+        &apariencia,
+        Some("colores"),
+        gea::idioma::tr("cust.colores"),
+    );
+    sub.add_titled(
+        &scroll_ajustes,
+        Some("compositor"),
+        gea::idioma::tr("cust.ajustes"),
+    );
 
     raiz.append(&switcher);
     raiz.append(&sub);

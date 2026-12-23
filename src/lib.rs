@@ -3,6 +3,7 @@ pub mod buscar;
 pub mod busqueda;
 pub mod capas;
 pub mod catalogo;
+pub mod cli;
 pub mod color;
 pub mod compat;
 pub mod descubrir;

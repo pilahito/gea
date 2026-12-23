@@ -1003,20 +1003,20 @@ fn editar_perfil_dialog(
 
 pub fn biblioteca_ui() -> GBox {
     let p = pagina(
-        "Mi biblioteca",
-        "Perfiles descargados, guardados del sistema y tus propias creaciones.",
+        gea::idioma::tr("lib.titulo"),
+        gea::idioma::tr("lib.subtitulo"),
     );
     let controles = GBox::new(Orientation::Horizontal, 8);
     let buscar = Entry::builder()
-        .placeholder_text("Buscar en mi biblioteca")
+        .placeholder_text(gea::idioma::tr("lib.buscar"))
         .hexpand(true)
         .build();
-    let guardar_actual = boton("Guardar escritorio actual");
+    let guardar_actual = boton(gea::idioma::tr("lib.guardar_actual"));
     guardar_actual.add_css_class("suggested-action");
-    let crear_perfil = boton("Crear perfil");
-    let buscar_upd = boton("Buscar actualizaciones");
-    let actualizar = boton("Actualizar");
-    let restaurar = boton("Copias");
+    let crear_perfil = boton(gea::idioma::tr("lib.crear_perfil"));
+    let buscar_upd = boton(gea::idioma::tr("lib.buscar_upd"));
+    let actualizar = boton(gea::idioma::tr("lib.actualizar"));
+    let restaurar = boton(gea::idioma::tr("lib.copias"));
     controles.append(&buscar);
     controles.append(&guardar_actual);
     controles.append(&crear_perfil);
@@ -1891,7 +1891,7 @@ pub fn explorar_ui() -> GBox {
             categoria.set_selected(i as u32 + 1);
         }
     }
-    let barrer = boton("Buscar en plataformas");
+    let barrer = boton(gea::idioma::tr("cat.buscar"));
     barrer.add_css_class("suggested-action");
     fila.append(&categoria);
     fila.append(&filtro);
