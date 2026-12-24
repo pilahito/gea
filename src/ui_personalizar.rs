@@ -408,6 +408,18 @@ fn panel_ajustes_visuales() -> GBox {
         }
     });
 
+    let fila_extras = GBox::new(Orientation::Horizontal, 8);
+    let b_docks = Button::with_label("Docks y barras");
+    b_docks.connect_clicked(crate::ui_personalizar_extra::abrir_dialogo_docks);
+    let b_atajos = Button::with_label("Atajos de teclado");
+    b_atajos.connect_clicked(crate::ui_personalizar_extra::abrir_dialogo_atajos);
+    let b_div = Button::with_label("Diversión");
+    b_div.connect_clicked(crate::ui_personalizar_extra::abrir_dialogo_diversion);
+    fila_extras.append(&b_docks);
+    fila_extras.append(&b_atajos);
+    fila_extras.append(&b_div);
+    p.append(&fila_extras);
+
     p
 }
 

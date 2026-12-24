@@ -836,6 +836,78 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Resultado reactivo del modal «Aplicar selección» en Mi biblioteca.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EstadoAplicacion {
+    pub puede_aplicar: bool,
+    pub motivo: Option<String>,
+    pub resumen: String,
+    pub deps_en_seleccion: Vec<String>,
+}
+
+/// Evalúa si el botón «Aplicar selección» debe habilitarse y redacta el aviso exacto.
+///
+/// Las sesiones/motores faltantes (ej. `Niri`) se tratan como advertencia y no bloquean
+/// la instalación de carpetas independientes (temas, scripts, atajos, etc.).
+pub fn evaluar_aplicacion(
+    seleccionados: &[(String, bool)],
+    total: usize,
+    acepta_confirmacion: bool,
+    faltantes: &[&str],
+) -> EstadoAplicacion {
+    let n = seleccionados.len();
+    let reemplazan = seleccionados.iter().filter(|(_, r)| *r).count();
+    let nuevos = n.saturating_sub(reemplazan);
+    let resumen = if total == 0 {
+        "No hay elementos instalables en este perfil.".to_string()
+    } else {
+        format!("{n} de {total} seleccionados · {nuevos} nuevo(s) · {reemplazan} reemplaza(n)")
+    };
+
+    let deps_en_seleccion: Vec<String> = faltantes
+        .iter()
+        .filter(|dep| {
+            let d = dep.to_ascii_lowercase();
+            seleccionados.iter().any(|(nombre, _)| {
+                let nom = nombre.to_ascii_lowercase();
+                nom == d || nom.contains(&d) || d.contains(&nom)
+            })
+        })
+        .map(|s| (*s).to_string())
+        .collect();
+
+    let (puede_aplicar, motivo) = if total == 0 {
+        (
+            false,
+            Some("No hay carpetas o archivos aplicables en este perfil.".to_string()),
+        )
+    } else if n == 0 && !acepta_confirmacion {
+        (
+            false,
+            Some("Selecciona al menos un elemento y marca la casilla de confirmación.".to_string()),
+        )
+    } else if n == 0 {
+        (
+            false,
+            Some("Selecciona al menos un elemento para aplicar.".to_string()),
+        )
+    } else if !acepta_confirmacion {
+        (
+            false,
+            Some("Marca la casilla de confirmación de seguridad para aplicar.".to_string()),
+        )
+    } else {
+        (true, None)
+    };
+
+    EstadoAplicacion {
+        puede_aplicar,
+        motivo,
+        resumen,
+        deps_en_seleccion,
+    }
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -1269,5 +1341,44 @@ mod pruebas {
             respaldo
         );
         fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn evaluar_aplicacion_no_bloquea_por_dependencia_opcional_y_explica_que_falta() {
+        let e0 = evaluar_aplicacion(&[], 3, false, &["Niri"]);
+        assert!(!e0.puede_aplicar);
+        assert!(e0
+            .motivo
+            .as_deref()
+            .unwrap()
+            .contains("al menos un elemento"));
+        assert!(e0.motivo.as_deref().unwrap().contains("confirmación"));
+
+        let sel = vec![("theme".to_string(), false), ("bin".to_string(), true)];
+        let e1 = evaluar_aplicacion(&sel, 3, false, &["Niri"]);
+        assert!(!e1.puede_aplicar);
+        assert!(e1.motivo.as_deref().unwrap().contains("confirmación"));
+        assert!(e1.deps_en_seleccion.is_empty());
+        assert_eq!(
+            e1.resumen,
+            "2 de 3 seleccionados · 1 nuevo(s) · 1 reemplaza(n)"
+        );
+
+        let e2 = evaluar_aplicacion(&sel, 3, true, &["Niri"]);
+        assert!(e2.puede_aplicar);
+        assert!(e2.motivo.is_none());
+
+        let sel_niri = vec![("niri".to_string(), false)];
+        let e3 = evaluar_aplicacion(&sel_niri, 3, true, &["Niri"]);
+        assert!(e3.puede_aplicar);
+        assert_eq!(e3.deps_en_seleccion, vec!["Niri"]);
+
+        let e4 = evaluar_aplicacion(&[], 3, true, &[]);
+        assert!(!e4.puede_aplicar);
+        assert!(e4
+            .motivo
+            .as_deref()
+            .unwrap()
+            .contains("Selecciona al menos"));
     }
 }

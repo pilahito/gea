@@ -160,77 +160,123 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
     let d = gtk4::Dialog::builder()
         .title(format!("Aplicar · {}", e.nombre))
         .modal(true)
-        .default_width(670)
-        .default_height(610)
+        .default_width(720)
+        .default_height(640)
         .build();
     if let Some(w) = boton.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
         d.set_transient_for(Some(&w));
     }
+    const RESP_SELECCIONAR_TODO: i32 = 1001;
+    let btn_sel_todo = Button::with_label("Seleccionar todo");
+    d.add_action_widget(
+        &btn_sel_todo,
+        gtk4::ResponseType::Other(RESP_SELECCIONAR_TODO as u16),
+    );
     d.add_button("Cancelar", gtk4::ResponseType::Cancel);
     let aplicar = d.add_button("Aplicar selección", gtk4::ResponseType::Apply);
     aplicar.add_css_class("suggested-action");
     aplicar.set_sensitive(false);
+
     let contenido = GBox::new(Orientation::Vertical, 12);
     contenido.set_margin_top(18);
     contenido.set_margin_bottom(18);
     contenido.set_margin_start(20);
     contenido.set_margin_end(20);
-    contenido.append(&texto("Selecciona únicamente las carpetas que quieras activar. Las anteriores se guardarán en una copia; no se ejecutarán instaladores ni se pedirá sudo para archivos de usuario."));
-    let bloqueado = !plan.sesiones_faltan.is_empty() || !plan.motores_faltan.is_empty();
-    if bloqueado {
+    contenido.append(&texto("Selecciona los componentes que quieras instalar. Todo archivo reemplazado se guarda antes en una copia verificada con SHA-256; no se ejecutarán instaladores ni se pedirá sudo para archivos de usuario."));
+
+    let faltantes: Vec<&'static str> = plan
+        .sesiones_faltan
+        .iter()
+        .chain(plan.motores_faltan.iter())
+        .copied()
+        .collect();
+    let aviso_deps_sel = texto("");
+    aviso_deps_sel.add_css_class("gea-banner-warn");
+    aviso_deps_sel.set_visible(false);
+    if !faltantes.is_empty() {
         let l = texto(&format!(
-            "Dependencias no detectadas: {}. Instálalas por separado antes de aplicar.",
-            plan.sesiones_faltan
-                .iter()
-                .chain(plan.motores_faltan.iter())
-                .copied()
-                .collect::<Vec<_>>()
-                .join(", ")
+            "Advertencia — dependencias no detectadas: {}. Puedes instalar carpetas independientes (temas, atajos, scripts, etc.), pero esas sesiones o motores no funcionarán hasta instalarlos por separado.",
+            faltantes.join(", ")
         ));
         l.add_css_class("gea-banner-warn");
         contenido.append(&l);
+        contenido.append(&aviso_deps_sel);
     }
-    let mut opciones = vec![];
-    for p in &plan.pasos {
-        let n = p
-            .destino
-            .file_name()
-            .unwrap_or_default()
-            .to_string_lossy()
-            .to_string();
-        let c = CheckButton::with_label(&format!(
-            "{} → {} {}",
-            n,
-            p.destino.display(),
-            if p.reemplaza {
-                "(reemplaza; se guarda copia)"
-            } else {
-                "(nuevo)"
-            }
-        ));
-        contenido.append(&c);
-        opciones.push((n, c));
-    }
-    for n in &plan.dudosas {
-        let c = CheckButton::with_label(&format!(
-            "{n} → {} (no reconocido; {})",
-            destino.join(n).display(),
-            if std::fs::symlink_metadata(destino.join(n)).is_ok() {
-                "reemplaza"
+
+    let cab_sel = GBox::new(Orientation::Horizontal, 10);
+    let maestro_todo = CheckButton::with_label("Seleccionar todo");
+    maestro_todo.set_hexpand(true);
+    let contador_lbl = secundario("");
+    cab_sel.append(&maestro_todo);
+    cab_sel.append(&contador_lbl);
+    contenido.append(&cab_sel);
+
+    let mut opciones: Vec<(String, bool, CheckButton)> = vec![];
+    if !plan.pasos.is_empty() {
+        let grp_rec = GBox::new(Orientation::Vertical, 6);
+        grp_rec.add_css_class("gea-card");
+        let t_rec = texto("Configuración reconocida");
+        t_rec.add_css_class("gea-card-title");
+        grp_rec.append(&t_rec);
+        for p in &plan.pasos {
+            let n = p
+                .destino
+                .file_name()
+                .unwrap_or_default()
+                .to_string_lossy()
+                .to_string();
+            let fila_op = GBox::new(Orientation::Horizontal, 8);
+            let c = CheckButton::with_label(&format!("{n} → {}", p.destino.display()));
+            c.set_hexpand(true);
+            let badge = gtk4::Label::new(Some(if p.reemplaza {
+                "reemplaza · copia previa"
             } else {
                 "nuevo"
-            }
-        ));
-        contenido.append(&c);
-        opciones.push((n.clone(), c));
+            }));
+            badge.add_css_class("gea-pill");
+            fila_op.append(&c);
+            fila_op.append(&badge);
+            grp_rec.append(&fila_op);
+            opciones.push((n, p.reemplaza, c));
+        }
+        contenido.append(&grp_rec);
+    }
+    if !plan.dudosas.is_empty() {
+        let grp_dud = GBox::new(Orientation::Vertical, 6);
+        grp_dud.add_css_class("gea-card");
+        let t_dud = texto("Otras carpetas y archivos del perfil");
+        t_dud.add_css_class("gea-card-title");
+        grp_dud.append(&t_dud);
+        for n in &plan.dudosas {
+            let dest_n = destino.join(n);
+            let reemplaza = std::fs::symlink_metadata(&dest_n).is_ok();
+            let fila_op = GBox::new(Orientation::Horizontal, 8);
+            let c = CheckButton::with_label(&format!("{n} → {}", dest_n.display()));
+            c.set_hexpand(true);
+            let badge = gtk4::Label::new(Some(if reemplaza {
+                "reemplaza · copia previa"
+            } else {
+                "nuevo"
+            }));
+            badge.add_css_class("gea-pill");
+            fila_op.append(&c);
+            fila_op.append(&badge);
+            grp_dud.append(&fila_op);
+            opciones.push((n.clone(), reemplaza, c));
+        }
+        contenido.append(&grp_dud);
     }
     if !plan.de_sistema.is_empty() {
-        contenido.append(&secundario(&format!(
-            "Fuera del plan (administrador): {}",
+        let l_sis = secundario(&format!(
+            "Fuera del plan (requiere administrador, no se aplica aquí): {}",
             plan.de_sistema.join(", ")
-        )));
+        ));
+        contenido.append(&l_sis);
     }
-    let acepta=CheckButton::with_label("He revisado el origen y acepto que sus ajustes podrían ejecutar comandos al iniciar sesión.");
+
+    let acepta = CheckButton::with_label(
+        "He revisado el origen y acepto que sus ajustes podrían ejecutar comandos al iniciar sesión.",
+    );
     contenido.append(&acepta);
     let dudas = plan.dudosas.clone();
     instalar::incluir(&mut plan, &dudas, &destino);
@@ -265,10 +311,13 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
                 if !deps.binarios_faltan.is_empty() {
                     let msg = match &deps.comando_sugerido {
                         Some(cmd) => format!(
-                            "Faltan programas: {} · Sugerido: {cmd}",
+                            "Advertencia — faltan programas: {} · Sugerido: {cmd}",
                             deps.binarios_faltan.join(", ")
                         ),
-                        None => format!("Faltan programas: {}", deps.binarios_faltan.join(", ")),
+                        None => format!(
+                            "Advertencia — faltan programas: {}",
+                            deps.binarios_faltan.join(", ")
+                        ),
                     };
                     let l = texto(&msg);
                     l.add_css_class("gea-banner-warn");
@@ -276,7 +325,7 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
                 }
                 if !deps.fuentes_faltan.is_empty() {
                     let l = texto(&format!(
-                        "Faltan fuentes: {}",
+                        "Advertencia — faltan fuentes: {}",
                         deps.fuentes_faltan.join(", ")
                     ));
                     l.add_css_class("gea-banner-warn");
@@ -306,32 +355,117 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
         );
     }
 
-    let estado =
-        secundario("No se seguirá ningún enlace simbólico. No se reiniciará automáticamente.");
+    let estado = secundario("");
     contenido.append(&estado);
     d.content_area().append(&desplazar(&contenido));
     let opciones = Rc::new(opciones);
+    let sincronizando = Rc::new(Cell::new(false));
     let validar: Rc<dyn Fn()> = Rc::new({
         let a = aplicar.clone();
         let acepta = acepta.clone();
         let o = opciones.clone();
+        let m = maestro_todo.clone();
+        let b_todo = btn_sel_todo.clone();
+        let cnt = contador_lbl.clone();
+        let est = estado.clone();
+        let sync = sincronizando.clone();
+        let av_dep = aviso_deps_sel.clone();
         move || {
-            a.set_sensitive(
-                !bloqueado && acepta.is_active() && o.iter().any(|(_, c)| c.is_active()),
-            )
+            let seleccion: Vec<(String, bool)> = o
+                .iter()
+                .filter(|(_, _, c)| c.is_active())
+                .map(|(n, r, _)| (n.clone(), *r))
+                .collect();
+            let total = o.len();
+            let n_sel = seleccion.len();
+            let todos = total > 0 && n_sel == total;
+            let parcial = n_sel > 0 && n_sel < total;
+
+            sync.set(true);
+            m.set_active(todos);
+            m.set_inconsistent(parcial);
+            sync.set(false);
+            b_todo.set_label(if todos {
+                "Desmarcar todo"
+            } else {
+                "Seleccionar todo"
+            });
+            b_todo.set_sensitive(total > 0);
+            m.set_sensitive(total > 0);
+
+            let res =
+                instalar::evaluar_aplicacion(&seleccion, total, acepta.is_active(), &faltantes);
+            cnt.set_label(&res.resumen);
+            a.set_sensitive(res.puede_aplicar);
+            if let Some(motivo) = &res.motivo {
+                a.set_tooltip_text(Some(motivo));
+                est.set_label(&format!("{motivo} No se seguirá ningún enlace simbólico."));
+            } else {
+                a.set_tooltip_text(Some("Listo para aplicar con copia de seguridad SHA-256."));
+                est.set_label(
+                    "Listo para aplicar. No se seguirá ningún enlace simbólico ni se reiniciará automáticamente.",
+                );
+            }
+            if !res.deps_en_seleccion.is_empty() {
+                av_dep.set_label(&format!(
+                    "Ojo: has seleccionado elementos asociados a dependencias no detectadas ({}). Se copiarán los archivos igualmente.",
+                    res.deps_en_seleccion.join(", ")
+                ));
+                av_dep.set_visible(true);
+            } else {
+                av_dep.set_visible(false);
+            }
         }
     });
-    for (_, c) in opciones.iter() {
+    let alternar_todo: Rc<dyn Fn(bool)> = Rc::new({
+        let o = opciones.clone();
+        let sync = sincronizando.clone();
         let v = validar.clone();
-        c.connect_toggled(move |_| v());
+        move |marcar: bool| {
+            sync.set(true);
+            for (_, _, c) in o.iter() {
+                c.set_active(marcar);
+            }
+            sync.set(false);
+            v();
+        }
+    });
+    {
+        let sync = sincronizando.clone();
+        let alt = alternar_todo.clone();
+        maestro_todo.connect_toggled(move |m| {
+            if sync.get() {
+                return;
+            }
+            alt(m.is_active());
+        });
     }
-    let v = validar.clone();
-    acepta.connect_toggled(move |_| v());
+    for (_, _, c) in opciones.iter() {
+        let v = validar.clone();
+        let sync = sincronizando.clone();
+        c.connect_toggled(move |_| {
+            if !sync.get() {
+                v();
+            }
+        });
+    }
+    {
+        let v = validar.clone();
+        acepta.connect_toggled(move |_| v());
+    }
+    validar();
     // La cancelación no toca archivos. Recalcular y comparar el plan tras la revisión.
     let confirmado = Rc::new(Cell::new(false));
     let plan = Rc::new(RefCell::new(Some(plan)));
     let estado2 = estado.clone();
     d.connect_response(move |d, r| {
+        if r == gtk4::ResponseType::Other(RESP_SELECCIONAR_TODO as u16) {
+            if !confirmado.get() {
+                let todos = !opciones.is_empty() && opciones.iter().all(|(_, _, c)| c.is_active());
+                alternar_todo(!todos);
+            }
+            return;
+        }
         if confirmado.get() {
             return;
         }
@@ -339,15 +473,17 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
             d.close();
             return;
         }
-        if bloqueado || !acepta.is_active() {
+        if !acepta.is_active() {
+            validar();
             return;
         }
         let elegidas: Vec<String> = opciones
             .iter()
-            .filter(|(_, c)| c.is_active())
-            .map(|(n, _)| n.clone())
+            .filter(|(_, _, c)| c.is_active())
+            .map(|(n, _, _)| n.clone())
             .collect();
         if elegidas.is_empty() {
+            validar();
             return;
         }
         let Some(mut plan) = plan.borrow_mut().take() else {
@@ -376,12 +512,14 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
         let destino_cfg = config().ok();
         confirmado.set(true);
         aplicar.set_sensitive(false);
+        btn_sel_todo.set_sensitive(false);
+        maestro_todo.set_sensitive(false);
         d.set_deletable(false);
         if let Some(w) = d.widget_for_response(gtk4::ResponseType::Cancel) {
             w.set_sensitive(false);
         }
         estado2.set_label("Preparando copia y activando resguardo…");
-        for (_, c) in opciones.iter() {
+        for (_, _, c) in opciones.iter() {
             c.set_sensitive(false);
         }
         acepta.set_sensitive(false);
@@ -468,6 +606,194 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
         );
     });
     d.present();
+}
+
+/// Diálogo de control para la «Vista previa» en vivo (demo temporal con auto-rollback).
+pub fn mostrar_control_demo_en_vivo(
+    padre: Option<gtk4::Window>,
+    demo: gea::preview::EstadoDemo,
+    aviso_inicial: Option<String>,
+) {
+    let d = gtk4::Dialog::builder()
+        .title(format!("Demo en vivo · {}", demo.nombre))
+        .modal(true)
+        .deletable(false)
+        .default_width(500)
+        .build();
+    if let Some(w) = padre.as_ref() {
+        d.set_transient_for(Some(w));
+    }
+    let salir = d.add_button("Salir / Saltar demo", gtk4::ResponseType::Reject);
+    salir.add_css_class("destructive-action");
+    let confirmar = d.add_button("Aplicar definitivamente", gtk4::ResponseType::Accept);
+    confirmar.add_css_class("suggested-action");
+
+    let c = GBox::new(Orientation::Vertical, 12);
+    c.set_margin_top(18);
+    c.set_margin_bottom(18);
+    c.set_margin_start(20);
+    c.set_margin_end(20);
+
+    let restantes = Rc::new(Cell::new(demo.duracion_seg));
+    let contador = texto(&format!(
+        "Vista previa activa en {}. Quedan {} s antes de volver automáticamente a tu configuración anterior.",
+        demo.compositor,
+        restantes.get()
+    ));
+    let barra = gtk4::ProgressBar::new();
+    barra.set_fraction(1.0);
+    c.append(&contador);
+    c.append(&barra);
+    if let Some(aviso) = aviso_inicial {
+        let l = texto(&format!("Aviso IPC/guardián: {aviso}"));
+        l.add_css_class("gea-banner-warn");
+        c.append(&l);
+    }
+    c.append(&secundario(
+        "El guardián de seguridad restaurará tu entorno automáticamente si se cierra Gea o la sesión falla (o con: gea panic).",
+    ));
+    d.content_area().append(&c);
+
+    let total_f = demo.duracion_seg.max(1) as f64;
+    let resuelto = Rc::new(Cell::new(false));
+    let r_t = resuelto.clone();
+    let rest_t = restantes.clone();
+    let cont_t = contador.clone();
+    let barra_t = barra.clone();
+    let d_t = d.clone();
+    let sal_t = salir.clone();
+    let conf_t = confirmar.clone();
+    let comp_nom = demo.compositor.clone();
+    glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
+        if r_t.get() {
+            return glib::ControlFlow::Break;
+        }
+        let n = rest_t.get().saturating_sub(1);
+        rest_t.set(n);
+        barra_t.set_fraction((n as f64) / total_f);
+        if n == 0 {
+            r_t.set(true);
+            sal_t.set_sensitive(false);
+            conf_t.set_sensitive(false);
+            cont_t.set_label(gea::preview::AVISO_TIEMPO_AGOTADO);
+            let d_done = d_t.clone();
+            let c_done = cont_t.clone();
+            fondo(gea::preview::revertir_demo, move |res| match res {
+                Ok(()) => {
+                    c_done.set_label(gea::preview::AVISO_TIEMPO_AGOTADO);
+                    d_done.add_button("Cerrar", gtk4::ResponseType::Close);
+                    d_done.set_deletable(true);
+                    d_done.connect_response(|d, r| {
+                        if r == gtk4::ResponseType::Close {
+                            d.close();
+                        }
+                    });
+                }
+                Err(e) => {
+                    c_done.set_label(&format!(
+                        "{} Error al revertir: {e}",
+                        gea::preview::AVISO_TIEMPO_AGOTADO
+                    ));
+                    d_done.set_deletable(true);
+                    d_done.add_button("Cerrar", gtk4::ResponseType::Close);
+                    d_done.connect_response(|d, r| {
+                        if r == gtk4::ResponseType::Close {
+                            d.close();
+                        }
+                    });
+                }
+            });
+            return glib::ControlFlow::Break;
+        }
+        cont_t.set_label(&format!(
+            "Vista previa activa en {comp_nom}. Quedan {n} s antes de volver automáticamente a tu configuración anterior."
+        ));
+        glib::ControlFlow::Continue
+    });
+
+    d.connect_response(move |d, resp| {
+        if resp == gtk4::ResponseType::Close {
+            d.close();
+            return;
+        }
+        if resuelto.get() {
+            return;
+        }
+        resuelto.set(true);
+        salir.set_sensitive(false);
+        confirmar.set_sensitive(false);
+        if resp == gtk4::ResponseType::Accept {
+            if let Err(e) = gea::preview::confirmar_demo() {
+                contador.set_label(&format!("No se pudo consolidar: {e}"));
+                d.set_deletable(true);
+                return;
+            }
+            d.close();
+        } else {
+            contador.set_label("Saliendo de la demo y restaurando tu entorno…");
+            let d_done = d.clone();
+            let c_done = contador.clone();
+            fondo(gea::preview::revertir_demo, move |res| match res {
+                Ok(()) => d_done.close(),
+                Err(e) => {
+                    c_done.set_label(&format!("Error al restaurar: {e}"));
+                    d_done.set_deletable(true);
+                }
+            });
+        }
+    });
+    d.present();
+}
+
+/// Lanza una demo temporal en vivo para un repositorio ya descargado en Biblioteca.
+fn lanzar_demo_repo(boton: &Button, e: &biblioteca::Entrada, estado: Label) {
+    let origen = match galeria::repo(e) {
+        Ok(p) => p,
+        Err(x) => {
+            mensaje(boton, "Vista previa no disponible", &x);
+            return;
+        }
+    };
+    let destino = match config() {
+        Ok(p) => p,
+        Err(x) => {
+            mensaje(boton, "Vista previa no disponible", &x);
+            return;
+        }
+    };
+    let Some(base) = biblioteca::ruta_datos().parent().map(|p| p.to_path_buf()) else {
+        mensaje(
+            boton,
+            "Vista previa no disponible",
+            "Ruta de datos inválida.",
+        );
+        return;
+    };
+    let copias_dir = base.join("copias");
+    let nombre = e.nombre.clone();
+    let padre = boton.root().and_then(|r| r.downcast::<gtk4::Window>().ok());
+    estado.set_label(&format!("Preparando vista previa en vivo de «{nombre}»…"));
+    fondo(
+        move || {
+            let sys = gea::sistema::cargar();
+            if sys.pausa_juegos && gea::juego::hay_juego() {
+                return Err("Hay un juego abierto: demo pausada por seguridad.".into());
+            }
+            gea::preview::iniciar_demo_perfil(&origen, &destino, &copias_dir, &nombre, None)
+        },
+        move |res| match res {
+            Ok((demo, aviso)) => {
+                estado.set_label(&format!(
+                    "Demo activa: {} ({} s)",
+                    demo.nombre, demo.duracion_seg
+                ));
+                mostrar_control_demo_en_vivo(padre.clone(), demo, aviso);
+            }
+            Err(err) => {
+                estado.set_label(&format!("No se pudo iniciar la demo: {err}"));
+            }
+        },
+    );
 }
 
 /// Diálogo modal de confirmación con cuenta atrás configurable tras aplicar un cambio.
@@ -1051,6 +1377,13 @@ pub fn biblioteca_ui() -> GBox {
     capas_exp.set_child(Some(&capas_box));
     p.append(&capas_exp);
 
+    let ia_exp = gtk4::Expander::new(Some("IA local y lanzadores comunitarios"));
+    let ia_cont = crate::ui_ia::seccion_biblioteca_ia_y_lanzadores();
+    ia_cont.set_margin_top(6);
+    ia_cont.set_margin_bottom(6);
+    ia_exp.set_child(Some(&ia_cont));
+    p.append(&ia_exp);
+
     let g = grilla();
     p.append(&desplazar(&g));
     type Refrescar = Rc<RefCell<Option<Rc<dyn Fn()>>>>;
@@ -1411,22 +1744,35 @@ pub fn biblioteca_ui() -> GBox {
                     let prev_btn = boton(gea::idioma::tr("cat.vista_previa"));
                     {
                         let e_prev = e.clone();
+                        let est_prev = estado.clone();
                         prev_btn.connect_clicked(move |b| {
+                            let e_demo = e_prev.clone();
+                            let est_demo = est_prev.clone();
+                            let accion_demo: Option<(&str, AccionVistaPrevia)> = if disponible {
+                                Some((
+                                    "Iniciar demo en vivo",
+                                    Box::new(move |btn| {
+                                        lanzar_demo_repo(btn, &e_demo, est_demo.clone());
+                                    }),
+                                ))
+                            } else {
+                                None
+                            };
                             vista_previa_dialog(
                                 b,
                                 InfoVistaPrevia {
                                     titulo: &e_prev.nombre,
                                     subtitulo: &e_prev.url,
                                     descripcion: if disponible {
-                                        "Repositorio descargado en tu equipo. Pulsa «Revisar y aplicar» para ver los cambios antes de instalar."
+                                        "Repositorio descargado en tu equipo. Puedes lanzar una demo temporal en vivo (con auto-rollback) o pulsar «Revisar y aplicar» para elegir archivos."
                                     } else {
                                         "Entrada guardada en tu biblioteca."
                                     },
                                     url: &e_prev.url,
                                     clave_preview: gea::previews::clave_preview(&e_prev.url),
                                     preview_url: None,
-                                    accion_texto: None,
-                                    accion: None,
+                                    accion_texto: accion_demo.as_ref().map(|(t, _)| *t),
+                                    accion: accion_demo.map(|(_, cb)| cb),
                                 },
                             );
                         });
@@ -1947,6 +2293,10 @@ pub fn explorar_ui() -> GBox {
         b.connect_clicked(move |_| cat_dd.set_selected(target_idx));
         fila_rapida.append(&b);
     }
+    let pill_ia = boton("IA local");
+    pill_ia.add_css_class("gea-pill");
+    pill_ia.connect_clicked(crate::ui_ia::abrir_dialogo_ia_local);
+    fila_rapida.append(&pill_ia);
     p.append(&fila_rapida);
     let estado = secundario("");
     p.append(&estado);

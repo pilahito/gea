@@ -1,3 +1,4 @@
+pub mod arranque;
 pub mod biblioteca;
 pub mod buscar;
 pub mod busqueda;
@@ -37,8 +38,12 @@ pub mod paleta;
 
 pub mod componentes;
 pub mod dependencias;
+pub mod diversion;
+pub mod docks_atajos;
 pub mod hardware;
+pub mod ia_local;
 pub mod personalizacion;
+pub mod preview;
 pub mod previews;
 pub mod rollback;
 pub mod rutas;

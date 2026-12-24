@@ -2,8 +2,11 @@
 //! catálogo de modelos. `--smoke` construye la ventana sin mostrarla (comprobación rápida).
 
 mod ui_apariencia;
+mod ui_avanzado;
 mod ui_componentes;
+mod ui_ia;
 mod ui_personalizar;
+mod ui_personalizar_extra;
 mod ui_tienda;
 
 use gea::biblioteca;
@@ -289,6 +292,7 @@ fn pagina_opciones() -> GBox {
     enlaces.append(&btn_acerca);
     acerca.append(&enlaces);
     p.append(&acerca);
+    p.append(&ui_avanzado::bloque_opciones_avanzadas());
     p
 }
 

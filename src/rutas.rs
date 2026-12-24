@@ -57,6 +57,11 @@ pub fn dir_perfiles() -> PathBuf {
     dir_datos().join("perfiles")
 }
 
+/// Carpeta compartida de modelos de IA local (`.gguf` y descargas `.part`).
+pub fn dir_modelos() -> PathBuf {
+    dir_datos().join("models")
+}
+
 /// Ruta de capas acoplables (widgets/docks/temas/fondos) en configuración.
 pub fn ruta_capas() -> PathBuf {
     dir_config().join("capas.json")
