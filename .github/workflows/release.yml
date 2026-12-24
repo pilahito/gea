@@ -1,0 +1,70 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag de release existente o deseado (p. ej. v1.1.0)'
+        required: true
+        default: 'v1.1.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout del repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar dependencias de compilación GTK4
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-4-dev pkg-config
+
+      - name: Instalar toolchain Rust estable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Caché de Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-release-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Compilar binario release
+        run: cargo build --release --locked
+
+      - name: Empaquetar tarball y calcular SHA-256
+        id: pkg
+        run: |
+          TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          STAGE="gea-${TAG}-x86_64"
+          rm -rf "$STAGE" "${STAGE}.tar.gz" SHA256SUMS.txt
+          mkdir -p "${STAGE}/icons/hicolor/scalable/apps"
+          install -Dm755 target/release/gea "${STAGE}/gea"
+          install -Dm644 data/io.pilahito.Gea.desktop "${STAGE}/io.pilahito.Gea.desktop"
+          install -Dm644 data/io.pilahito.Gea.metainfo.xml "${STAGE}/io.pilahito.Gea.metainfo.xml"
+          install -Dm644 data/icons/hicolor/scalable/apps/io.pilahito.Gea.svg "${STAGE}/icons/hicolor/scalable/apps/io.pilahito.Gea.svg"
+          install -Dm644 LICENSE "${STAGE}/LICENSE"
+          install -Dm644 README.md "${STAGE}/README.md"
+          tar -czf "${STAGE}.tar.gz" "${STAGE}"
+          sha256sum "${STAGE}.tar.gz" "${STAGE}/gea" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          echo "tarball=${STAGE}.tar.gz" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Subir artefactos a GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.pkg.outputs.tag }}
+          files: |
+            ${{ steps.pkg.outputs.tarball }}
+            SHA256SUMS.txt
+          generate_release_notes: false

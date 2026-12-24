@@ -61,23 +61,25 @@ impl Default for Ajustes {
 }
 
 pub fn ruta_ajustes() -> PathBuf {
-    biblioteca::ruta_datos().with_file_name("decoracion.json")
+    crate::rutas::dir_config().join("decoracion.json")
 }
 
 /// Si no hay archivo o está dañado, vale lo de por defecto (todo activado).
 pub fn cargar_ajustes(ruta: &Path) -> Ajustes {
-    fs::read_to_string(ruta)
-        .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
+    if fs::symlink_metadata(ruta).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Ajustes::default();
+    }
+    let legado = biblioteca::ruta_datos().with_file_name("decoracion.json");
+    crate::rutas::leer_con_fallback(ruta, &legado)
+        .and_then(|b| serde_json::from_slice(&b).ok())
         .unwrap_or_default()
 }
 
 pub fn guardar_ajustes(ruta: &Path, a: &Ajustes) -> Result<(), String> {
-    if let Some(dir) = ruta.parent() {
-        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    if fs::symlink_metadata(ruta).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("decoracion.json no puede ser un enlace simbólico".into());
     }
-    let t = serde_json::to_string_pretty(a).map_err(|e| e.to_string())?;
-    fs::write(ruta, t).map_err(|e| e.to_string())
+    biblioteca::guardar_json(ruta, a)
 }
 
 // ---------- paleta ----------

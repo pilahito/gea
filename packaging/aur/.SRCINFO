@@ -1,0 +1,23 @@
+pkgbase = gea
+	pkgdesc = Visual and reversible Linux desktop and dotfiles manager
+	pkgver = 1.1.0
+	pkgrel = 1
+	url = https://github.com/pilahito/gea
+	arch = x86_64
+	arch = aarch64
+	license = GPL-3.0-only
+	makedepends = cargo
+	depends = gtk4
+	depends = git
+	depends = curl
+	optdepends = hyprland: window controls, hardware layer, and gaming performance mode
+	optdepends = sway: Sway compositor support
+	optdepends = niri: Niri compositor support
+	optdepends = quickshell: Quickshell-based shells (Vitreus, Caelestia, Ryoku, Caparazón Shell)
+	optdepends = grim: automatic desktop preview screenshots when saving profiles
+	optdepends = flatpak: inspect Flathub applications
+	optdepends = fontconfig: verify installed fonts and Nerd Fonts before installing dotfiles
+	source = gea-1.1.0.tar.gz::https://github.com/pilahito/gea/archive/refs/tags/v1.1.0.tar.gz
+	sha256sums = 2f0b5c58513422707c51cd1028a748ce59af0d53bd2e78728ae78c590bf15f41
+
+pkgname = gea

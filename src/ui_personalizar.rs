@@ -420,6 +420,84 @@ fn panel_ajustes_visuales() -> GBox {
     fila_extras.append(&b_div);
     p.append(&fila_extras);
 
+    // Decoración de ventanas (`src/decoracion.rs`): botones `hyprbars` y dock con paleta del dotfile.
+    let card_dec = GBox::new(Orientation::Vertical, 6);
+    card_dec.add_css_class("gea-card");
+    let t_dec = etiqueta("Decoración de ventanas (hyprbars · Hyprland .conf y .lua)");
+    t_dec.add_css_class("gea-card-title");
+    card_dec.append(&t_dec);
+    let dec_actual = gea::decoracion::cargar_ajustes(&gea::decoracion::ruta_ajustes());
+    let cb_dec_botones = gtk4::CheckButton::with_label(
+        "Añadir botones de ventana (− □ ✕) con la paleta del dotfile si no los trae",
+    );
+    cb_dec_botones.set_active(dec_actual.botones);
+    let cb_dec_dock = gtk4::CheckButton::with_label(
+        "Generar estilo de dock con la paleta del dotfile si no lo trae",
+    );
+    cb_dec_dock.set_active(dec_actual.dock);
+    let est_dec = etiqueta(
+        "Respeta siempre los botones y dock propios del dotfile. Se guarda en decoracion.json.",
+    );
+    est_dec.add_css_class("gea-muted");
+    let dec_rc = std::rc::Rc::new(std::cell::RefCell::new(dec_actual));
+    {
+        let d = dec_rc.clone();
+        let e = est_dec.clone();
+        cb_dec_botones.connect_toggled(move |cb| {
+            d.borrow_mut().botones = cb.is_active();
+            match gea::decoracion::guardar_ajustes(&gea::decoracion::ruta_ajustes(), &d.borrow()) {
+                Ok(()) => e.set_label("Preferencia de botones de ventana guardada."),
+                Err(err) => e.set_label(&format!("Error al guardar decoración: {err}")),
+            }
+        });
+    }
+    {
+        let d = dec_rc.clone();
+        let e = est_dec.clone();
+        cb_dec_dock.connect_toggled(move |cb| {
+            d.borrow_mut().dock = cb.is_active();
+            match gea::decoracion::guardar_ajustes(&gea::decoracion::ruta_ajustes(), &d.borrow()) {
+                Ok(()) => e.set_label("Preferencia de dock con paleta guardada."),
+                Err(err) => e.set_label(&format!("Error al guardar decoración: {err}")),
+            }
+        });
+    }
+    let btn_quitar_dec = Button::with_label("Quitar bloque de decoración");
+    {
+        let e = est_dec.clone();
+        btn_quitar_dec.connect_clicked(move |_| {
+            let res = dir_config_usuario().and_then(|cfg| {
+                let datos = gea::rutas::dir_datos();
+                let hypr = cfg.join("hypr");
+                // Crea respaldo previo de hyprland.lua / hyprland.conf antes de quitar el bloque.
+                let respaldo = datos.join("copias").join(format!(
+                    "decoracion-{}",
+                    std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_secs()
+                ));
+                for f in ["hyprland.lua", "hyprland.conf"] {
+                    let origen = hypr.join(f);
+                    if origen.is_file() {
+                        let _ = std::fs::create_dir_all(&respaldo);
+                        let _ = std::fs::copy(&origen, respaldo.join(f));
+                    }
+                }
+                gea::decoracion::quitar(&datos, &hypr)
+            });
+            match res {
+                Ok(()) => e.set_label("Bloque gea-decoracion quitado (copia previa guardada)."),
+                Err(err) => e.set_label(&format!("No se pudo quitar: {err}")),
+            }
+        });
+    }
+    card_dec.append(&cb_dec_botones);
+    card_dec.append(&cb_dec_dock);
+    card_dec.append(&btn_quitar_dec);
+    card_dec.append(&est_dec);
+    p.append(&card_dec);
+
     p
 }
 
