@@ -1,4 +1,6 @@
 //! Paneles GTK4 de Fase 5: `Docks y barras`, `Atajos de teclado` y `Diversión`.
+//! Exponen tanto constructores de panel (`panel_*`) para las sub-pestañas directas de
+//! `Personalizar` como diálogos modales (`abrir_dialogo_*`).
 
 use gea::diversion::{self, ConfigDiversion};
 use gea::docks_atajos::{self, ConfigDock, PresetDock, RegistroAtajos};
@@ -21,25 +23,17 @@ fn secundario(s: &str) -> Label {
     l
 }
 
-/// Diálogo para elegir y guardar preajustes de Docks/Barras (+ demo en vivo si Hyprland IPC responde).
-pub fn abrir_dialogo_docks(padre: &Button) {
-    let d = gtk4::Dialog::builder()
-        .title("Docks y barras · Preajustes")
-        .modal(true)
-        .default_width(640)
-        .default_height(500)
-        .build();
-    if let Some(w) = padre.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
-        d.set_transient_for(Some(&w));
-    }
-    d.add_button("Cerrar", gtk4::ResponseType::Close);
-    d.connect_response(|d, _| d.close());
-
-    let c = GBox::new(Orientation::Vertical, 10);
+/// Panel reutilizable de preajustes de Docks/Barras (+ demo en vivo si Hyprland IPC responde).
+pub fn panel_docks() -> GBox {
+    let c = GBox::new(Orientation::Vertical, 12);
     c.set_margin_top(16);
     c.set_margin_bottom(16);
-    c.set_margin_start(18);
-    c.set_margin_end(18);
+    c.set_margin_start(24);
+    c.set_margin_end(24);
+
+    let tit = texto("Docks y barras · Preajustes");
+    tit.add_css_class("gea-page-title");
+    c.append(&tit);
 
     let cfg = Rc::new(RefCell::new(docks_atajos::cargar_dock_en(
         &docks_atajos::ruta_docks(),
@@ -50,9 +44,9 @@ pub fn abrir_dialogo_docks(padre: &Button) {
     for preset in PresetDock::todos() {
         let card = GBox::new(Orientation::Vertical, 6);
         card.add_css_class("gea-card");
-        let tit = texto(preset.nombre());
-        tit.add_css_class("gea-card-title");
-        card.append(&tit);
+        let t = texto(preset.nombre());
+        t.add_css_class("gea-card-title");
+        card.append(&t);
         card.append(&secundario(preset.descripcion()));
         let fila = GBox::new(Orientation::Horizontal, 8);
         let btn_usar = Button::with_label("Usar este estilo");
@@ -101,30 +95,20 @@ pub fn abrir_dialogo_docks(padre: &Button) {
         card.append(&fila);
         c.append(&card);
     }
-
-    d.content_area().append(&c);
-    d.present();
+    c
 }
 
-/// Diálogo para ver, cambiar perfil activo y generar bloque idempotente de Atajos de teclado.
-pub fn abrir_dialogo_atajos(padre: &Button) {
-    let d = gtk4::Dialog::builder()
-        .title("Atajos de teclado · Perfiles")
-        .modal(true)
-        .default_width(660)
-        .default_height(520)
-        .build();
-    if let Some(w) = padre.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
-        d.set_transient_for(Some(&w));
-    }
-    d.add_button("Cerrar", gtk4::ResponseType::Close);
-    d.connect_response(|d, _| d.close());
-
-    let c = GBox::new(Orientation::Vertical, 10);
+/// Panel reutilizable para ver, cambiar perfil activo y generar bloque idempotente de Atajos.
+pub fn panel_atajos() -> GBox {
+    let c = GBox::new(Orientation::Vertical, 12);
     c.set_margin_top(16);
     c.set_margin_bottom(16);
-    c.set_margin_start(18);
-    c.set_margin_end(18);
+    c.set_margin_start(24);
+    c.set_margin_end(24);
+
+    let tit = texto("Atajos de teclado · Perfiles");
+    tit.add_css_class("gea-page-title");
+    c.append(&tit);
 
     let reg = Rc::new(RefCell::new(docks_atajos::cargar_atajos_en(
         &docks_atajos::ruta_atajos(),
@@ -136,9 +120,9 @@ pub fn abrir_dialogo_atajos(padre: &Button) {
     for p in perfiles {
         let card = GBox::new(Orientation::Vertical, 6);
         card.add_css_class("gea-card");
-        let tit = texto(&p.nombre);
-        tit.add_css_class("gea-card-title");
-        card.append(&tit);
+        let t = texto(&p.nombre);
+        t.add_css_class("gea-card-title");
+        card.append(&t);
         for a in &p.atajos {
             card.append(&secundario(&format!(
                 "{} + {} → {} ({})",
@@ -173,31 +157,23 @@ pub fn abrir_dialogo_atajos(padre: &Button) {
         card.append(&btn_act);
         c.append(&card);
     }
-
-    d.content_area().append(&c);
-    d.present();
+    c
 }
 
-/// Diálogo del módulo `Diversión` (hooks desacoplados del núcleo).
-pub fn abrir_dialogo_diversion(padre: &Button) {
-    let d = gtk4::Dialog::builder()
-        .title("Diversión · Ganchos opcionales")
-        .modal(true)
-        .default_width(580)
-        .default_height(460)
-        .build();
-    if let Some(w) = padre.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
-        d.set_transient_for(Some(&w));
-    }
-    d.add_button("Cerrar", gtk4::ResponseType::Close);
-    d.connect_response(|d, _| d.close());
-
-    let c = GBox::new(Orientation::Vertical, 10);
+/// Panel reutilizable del módulo `Diversión` (hooks desacoplados del núcleo).
+pub fn panel_diversion() -> GBox {
+    let c = GBox::new(Orientation::Vertical, 12);
     c.set_margin_top(16);
     c.set_margin_bottom(16);
-    c.set_margin_start(18);
-    c.set_margin_end(18);
+    c.set_margin_start(24);
+    c.set_margin_end(24);
 
+    let tit = texto("Diversión · Ganchos opcionales");
+    tit.add_css_class("gea-page-title");
+    c.append(&tit);
+
+    let card = GBox::new(Orientation::Vertical, 10);
+    card.add_css_class("gea-card");
     let cfg = diversion::cargar_en(&diversion::ruta_diversion());
     let sw_hab = CheckButton::with_label("Activar módulo Diversión (hooks desacoplados)");
     sw_hab.set_active(cfg.habilitado);
@@ -224,19 +200,23 @@ pub fn abrir_dialogo_diversion(padre: &Button) {
     fila_txt.append(&texto("Textos e iconos divertidos en un clic"));
     fila_txt.append(&sw_txt);
 
-    let estado = secundario("Los hooks se guardan en diversion.json y nunca modifican archivos del sistema sin tu acción.");
+    let estado = secundario(
+        "Los hooks se guardan en diversion.json y nunca modifican archivos del sistema sin tu acción.",
+    );
     let btn_guardar = Button::with_label("Guardar ajustes de Diversión");
     btn_guardar.add_css_class("suggested-action");
-    c.append(&sw_hab);
-    c.append(&sw_bienv);
-    c.append(&sw_ff);
-    c.append(&sw_img);
-    c.append(&ent_dir);
-    c.append(&ent_ff);
-    c.append(&sw_anime);
-    c.append(&fila_txt);
-    c.append(&btn_guardar);
-    c.append(&estado);
+
+    card.append(&sw_hab);
+    card.append(&sw_bienv);
+    card.append(&sw_ff);
+    card.append(&sw_img);
+    card.append(&ent_dir);
+    card.append(&ent_ff);
+    card.append(&sw_anime);
+    card.append(&fila_txt);
+    card.append(&btn_guardar);
+    card.append(&estado);
+    c.append(&card);
 
     {
         let est = estado.clone();
@@ -268,6 +248,36 @@ pub fn abrir_dialogo_diversion(padre: &Button) {
             }
         });
     }
-    d.content_area().append(&c);
+    c
+}
+
+#[allow(dead_code)]
+pub fn abrir_dialogo_docks(padre: &Button) {
+    abrir_modal(padre, "Docks y barras · Preajustes", panel_docks());
+}
+
+#[allow(dead_code)]
+pub fn abrir_dialogo_atajos(padre: &Button) {
+    abrir_modal(padre, "Atajos de teclado · Perfiles", panel_atajos());
+}
+
+#[allow(dead_code)]
+pub fn abrir_dialogo_diversion(padre: &Button) {
+    abrir_modal(padre, "Diversión · Ganchos opcionales", panel_diversion());
+}
+
+fn abrir_modal(padre: &Button, titulo: &str, contenido: GBox) {
+    let d = gtk4::Dialog::builder()
+        .title(titulo)
+        .modal(true)
+        .default_width(660)
+        .default_height(520)
+        .build();
+    if let Some(w) = padre.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
+        d.set_transient_for(Some(&w));
+    }
+    d.add_button("Cerrar", gtk4::ResponseType::Close);
+    d.connect_response(|d, _| d.close());
+    d.content_area().append(&contenido);
     d.present();
 }

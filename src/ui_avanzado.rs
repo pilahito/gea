@@ -1,8 +1,8 @@
-//! Interfaz GTK4 para `Opciones avanzadas` (junto a Acerca de Gea en Sistema)
-//! y gestión de pantallas de inicio de sesión SDDM (`src/arranque.rs`).
+//! Interfaz GTK4 para `Arranque (SDDM)` (pestaña directa en `Personalizar`) y
+//! `Opciones avanzadas` (junto a `Acerca de Gea` en `Sistema`, sin duplicar controles).
 
 use gea::arranque::{self, TemaSddm};
-use gtk4::{prelude::*, Box as GBox, Button, Label, Orientation, ScrolledWindow};
+use gtk4::{prelude::*, Box as GBox, Button, Label, Orientation};
 
 fn texto(s: &str) -> Label {
     Label::builder()
@@ -19,26 +19,17 @@ fn secundario(s: &str) -> Label {
     l
 }
 
-/// Abre el panel de gestión de pantalla de inicio de sesión SDDM con vista previa,
-/// respaldo previo en carpeta de usuario y comando seguro para aplicar/restaurar.
-pub fn abrir_dialogo_sddm(padre: &Button) {
-    let d = gtk4::Dialog::builder()
-        .title("Inicio de sesión · SDDM")
-        .modal(true)
-        .default_width(720)
-        .default_height(580)
-        .build();
-    if let Some(w) = padre.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
-        d.set_transient_for(Some(&w));
-    }
-    d.add_button("Cerrar", gtk4::ResponseType::Close);
-    d.connect_response(|d, _| d.close());
-
+/// Panel reutilizable de gestión de pantalla de inicio de sesión SDDM (usado en `Personalizar`).
+pub fn panel_sddm() -> GBox {
     let cont = GBox::new(Orientation::Vertical, 12);
     cont.set_margin_top(16);
     cont.set_margin_bottom(16);
-    cont.set_margin_start(18);
-    cont.set_margin_end(18);
+    cont.set_margin_start(24);
+    cont.set_margin_end(24);
+
+    let tit = texto("Inicio de sesión · SDDM");
+    tit.add_css_class("gea-page-title");
+    cont.append(&tit);
 
     let est_sddm = arranque::detectar_estado_sddm();
     let resumen = texto(&format!(
@@ -57,11 +48,12 @@ pub fn abrir_dialogo_sddm(padre: &Button) {
     cont.append(&resumen);
 
     let estado = secundario(
-        "Gea nunca ejecuta sudo en segundo plano. Al elegir un tema se guarda copia previa en tu carpeta de datos y se muestra el comando seguro para aplicarlo o restaurarlo.",
+        "Gea nunca ejecuta sudo en segundo plano. Al elegir un tema se guarda copia previa en $XDG_DATA_HOME/gea/sddm-backups/ y se muestra el comando seguro para aplicarlo o restaurarlo.",
     );
     cont.append(&estado);
 
     let b_rest = Button::with_label("Preparar restauración del respaldo previo");
+    b_rest.set_halign(gtk4::Align::Start);
     {
         let est_lbl = estado.clone();
         b_rest.connect_clicked(move |_| {
@@ -81,13 +73,12 @@ pub fn abrir_dialogo_sddm(padre: &Button) {
     }
     cont.append(&b_rest);
 
-    let lista = GBox::new(Orientation::Vertical, 8);
     if !est_sddm.temas_locales.is_empty() {
         let h = texto("Temas SDDM detectados localmente");
         h.add_css_class("gea-card-title");
-        lista.append(&h);
+        cont.append(&h);
         for t in est_sddm.temas_locales {
-            lista.append(&tarjeta_sddm(
+            cont.append(&tarjeta_sddm(
                 t,
                 est_sddm.tema_actual.clone(),
                 estado.clone(),
@@ -98,23 +89,16 @@ pub fn abrir_dialogo_sddm(padre: &Button) {
     let h_cur =
         texto("Estilos SDDM curados (cristal esmerilado, fondos animados, anime/temporada)");
     h_cur.add_css_class("gea-card-title");
-    lista.append(&h_cur);
+    cont.append(&h_cur);
     for t in arranque::catalogo_estilos_sddm() {
-        lista.append(&tarjeta_sddm(
+        cont.append(&tarjeta_sddm(
             t,
             est_sddm.tema_actual.clone(),
             estado.clone(),
         ));
     }
 
-    let scroll = ScrolledWindow::builder()
-        .vexpand(true)
-        .hexpand(true)
-        .child(&lista)
-        .build();
-    cont.append(&scroll);
-    d.content_area().append(&cont);
-    d.present();
+    cont
 }
 
 fn tarjeta_sddm(t: TemaSddm, tema_actual: Option<String>, estado: Label) -> GBox {
@@ -169,7 +153,8 @@ fn tarjeta_sddm(t: TemaSddm, tema_actual: Option<String>, estado: Label) -> GBox
     card
 }
 
-/// Bloque compacto `Opciones avanzadas` para mostrar junto a `Acerca de Gea` en `Sistema`.
+/// Bloque compacto `Opciones avanzadas` junto a `Acerca de Gea` en `Sistema`.
+/// Solo incluye herramientas específicas de sistema avanzado (sin duplicar las pestañas de `Personalizar`).
 pub fn bloque_opciones_avanzadas() -> GBox {
     let card = GBox::new(Orientation::Vertical, 8);
     card.add_css_class("gea-card");
@@ -177,11 +162,11 @@ pub fn bloque_opciones_avanzadas() -> GBox {
     tit.add_css_class("gea-card-title");
     card.append(&tit);
     card.append(&secundario(
-        "Mantén la interfaz estándar limpia y despliega aquí las herramientas avanzadas.",
+        "Docks, Atajos, Arranque (SDDM) y Diversión ahora tienen pestaña directa en «Personalizar». Aquí quedan los apartados avanzados de sistema.",
     ));
 
     let exp = gtk4::Expander::new(Some(
-        "Mostrar herramientas avanzadas (Calendarios, Widgets, Fondos dinámicos, SDDM y Scripts)",
+        "Mostrar herramientas avanzadas (Calendarios, Widgets, Fondos dinámicos y Scripts)",
     ));
     exp.set_expanded(false);
     let cont = GBox::new(Orientation::Vertical, 8);
@@ -214,22 +199,10 @@ pub fn bloque_opciones_avanzadas() -> GBox {
     }
 
     let fila_btn = GBox::new(Orientation::Horizontal, 8);
-    let btn_sddm = Button::with_label("Inicio de sesión (SDDM)");
-    btn_sddm.add_css_class("suggested-action");
-    btn_sddm.connect_clicked(abrir_dialogo_sddm);
-    let btn_ia = Button::with_label("IA local / MCP");
+    let btn_ia = Button::with_label("Abrir IA local / MCP");
+    btn_ia.add_css_class("suggested-action");
     btn_ia.connect_clicked(crate::ui_ia::abrir_dialogo_ia_local);
-    let btn_docks = Button::with_label("Docks y barras");
-    btn_docks.connect_clicked(crate::ui_personalizar_extra::abrir_dialogo_docks);
-    let btn_atajos = Button::with_label("Atajos de teclado");
-    btn_atajos.connect_clicked(crate::ui_personalizar_extra::abrir_dialogo_atajos);
-    let btn_div = Button::with_label("Diversión");
-    btn_div.connect_clicked(crate::ui_personalizar_extra::abrir_dialogo_diversion);
-    fila_btn.append(&btn_sddm);
     fila_btn.append(&btn_ia);
-    fila_btn.append(&btn_docks);
-    fila_btn.append(&btn_atajos);
-    fila_btn.append(&btn_div);
     cont.append(&fila_btn);
 
     exp.set_child(Some(&cont));

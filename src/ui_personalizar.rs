@@ -5,7 +5,7 @@
 use gea::personalizacion::{self, AjustesVisuales, ColoresSincronizados, ProgramacionDiaNoche};
 use gtk4::{
     prelude::*, Adjustment, Box as GBox, Button, DropDown, Entry, Label, Orientation,
-    ScrolledWindow, SpinButton, Stack, StackSwitcher, Switch,
+    ScrolledWindow, SpinButton, Stack, Switch,
 };
 use std::path::PathBuf;
 
@@ -408,18 +408,6 @@ fn panel_ajustes_visuales() -> GBox {
         }
     });
 
-    let fila_extras = GBox::new(Orientation::Horizontal, 8);
-    let b_docks = Button::with_label("Docks y barras");
-    b_docks.connect_clicked(crate::ui_personalizar_extra::abrir_dialogo_docks);
-    let b_atajos = Button::with_label("Atajos de teclado");
-    b_atajos.connect_clicked(crate::ui_personalizar_extra::abrir_dialogo_atajos);
-    let b_div = Button::with_label("Diversión");
-    b_div.connect_clicked(crate::ui_personalizar_extra::abrir_dialogo_diversion);
-    fila_extras.append(&b_docks);
-    fila_extras.append(&b_atajos);
-    fila_extras.append(&b_div);
-    p.append(&fila_extras);
-
     // Decoración de ventanas (`src/decoracion.rs`): botones `hyprbars` y dock con paleta del dotfile.
     let card_dec = GBox::new(Orientation::Vertical, 6);
     card_dec.add_css_class("gea-card");
@@ -501,38 +489,89 @@ fn panel_ajustes_visuales() -> GBox {
     p
 }
 
-/// Construye la pestaña «Personalizar» agrupando Paletas/Apariencia y Ajustes visuales.
+fn envolver_scroll(contenido: GBox) -> ScrolledWindow {
+    ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vscrollbar_policy(gtk4::PolicyType::Automatic)
+        .vexpand(true)
+        .hexpand(true)
+        .child(&contenido)
+        .build()
+}
+
+/// Construye la pestaña «Personalizar» con barra superior directa de 6 sub-pestañas pill
+/// (adaptable con scroll horizontal ligero para que no desborde en pantallas 1080p).
 pub fn crear(apariencia: GBox) -> GBox {
     let raiz = GBox::new(Orientation::Vertical, 10);
     raiz.set_margin_top(12);
     let sub = Stack::new();
     sub.set_vexpand(true);
     sub.set_hexpand(true);
-    let switcher = StackSwitcher::new();
-    switcher.set_stack(Some(&sub));
-    switcher.set_halign(gtk4::Align::Start);
-    switcher.set_margin_start(24);
-    switcher.set_margin_end(24);
+    sub.set_transition_type(gtk4::StackTransitionType::Crossfade);
 
-    let scroll_ajustes = ScrolledWindow::builder()
-        .hscrollbar_policy(gtk4::PolicyType::Never)
-        .vscrollbar_policy(gtk4::PolicyType::Automatic)
-        .vexpand(true)
-        .child(&panel_ajustes_visuales())
+    let scroll_ajustes = envolver_scroll(panel_ajustes_visuales());
+    let scroll_docks = envolver_scroll(crate::ui_personalizar_extra::panel_docks());
+    let scroll_atajos = envolver_scroll(crate::ui_personalizar_extra::panel_atajos());
+    let scroll_sddm = envolver_scroll(crate::ui_avanzado::panel_sddm());
+    let scroll_diversion = envolver_scroll(crate::ui_personalizar_extra::panel_diversion());
+
+    let pestanas: Vec<(&str, &str)> = vec![
+        ("colores", "Colores y tema"),
+        ("compositor", "Ajustes visuales"),
+        ("docks", "Docks"),
+        ("atajos", "Atajos"),
+        ("sddm", "Arranque (SDDM)"),
+        ("diversion", "Diversión"),
+    ];
+
+    sub.add_named(&apariencia, Some("colores"));
+    sub.add_named(&scroll_ajustes, Some("compositor"));
+    sub.add_named(&scroll_docks, Some("docks"));
+    sub.add_named(&scroll_atajos, Some("atajos"));
+    sub.add_named(&scroll_sddm, Some("sddm"));
+    sub.add_named(&scroll_diversion, Some("diversion"));
+
+    let barra = GBox::new(Orientation::Horizontal, 6);
+    barra.set_margin_start(24);
+    barra.set_margin_end(24);
+    barra.set_margin_bottom(2);
+
+    let mut botones: Vec<(String, Button)> = Vec::new();
+    for (id, titulo) in &pestanas {
+        let b = Button::with_label(titulo);
+        b.add_css_class("gea-pill");
+        if *id == "colores" {
+            b.add_css_class("suggested-action");
+        }
+        barra.append(&b);
+        botones.push(((*id).to_string(), b));
+    }
+
+    let botones_rc = std::rc::Rc::new(botones);
+    for (id, b) in botones_rc.iter() {
+        let id_sel = id.clone();
+        let sub_c = sub.clone();
+        let lista_b = botones_rc.clone();
+        b.connect_clicked(move |_| {
+            sub_c.set_visible_child_name(&id_sel);
+            for (otro_id, otro_b) in lista_b.iter() {
+                if otro_id == &id_sel {
+                    otro_b.add_css_class("suggested-action");
+                } else {
+                    otro_b.remove_css_class("suggested-action");
+                }
+            }
+        });
+    }
+
+    let barra_scroll = ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Automatic)
+        .vscrollbar_policy(gtk4::PolicyType::Never)
+        .hexpand(true)
+        .child(&barra)
         .build();
 
-    sub.add_titled(
-        &apariencia,
-        Some("colores"),
-        gea::idioma::tr("cust.colores"),
-    );
-    sub.add_titled(
-        &scroll_ajustes,
-        Some("compositor"),
-        gea::idioma::tr("cust.ajustes"),
-    );
-
-    raiz.append(&switcher);
+    raiz.append(&barra_scroll);
     raiz.append(&sub);
     raiz
 }
