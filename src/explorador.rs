@@ -608,6 +608,290 @@ impl Explorador {
         r
     }
 }
+/// Catálogo curado offline unificado para todas las categorías rápidas del Explorador
+/// (`widgets`, `docks`, `fondos`, `temas`, `iconos`, `cursores`).
+///
+/// Todas las entradas tienen URL real verificada en GitHub (`arch=false`) y licencia SPDX
+/// declarada. Cuando un proyecto pertenece a varias categorías (ej. `nwg-panel`, `ironbar`),
+/// se devuelve una sola ficha con ambas categorías para evitar duplicados.
+pub fn fichas_curadas_todas() -> Vec<Ficha> {
+    let mut mapa: BTreeMap<String, Ficha> = BTreeMap::new();
+    let mut insertar =
+        |cat: &str, nombre: &str, url: &str, desc: &str, estrellas: u64, lic: &str| {
+            let clave = url.to_ascii_lowercase();
+            let entry = mapa.entry(clave).or_insert_with(|| Ficha {
+                candidato: Candidato {
+                    id: nombre.replace('/', "-").to_lowercase(),
+                    nombre_completo: nombre.to_string(),
+                    url: url.to_string(),
+                    descripcion: desc.to_string(),
+                    estrellas,
+                    licencia: Some(lic.to_string()),
+                    preview_url: None,
+                },
+                categorias: Vec::new(),
+                ultima_vez: u64::MAX - 1,
+            });
+            if !entry.categorias.iter().any(|c| c == cat) {
+                entry.categorias.push(cat.to_string());
+            }
+        };
+
+    // Cursores
+    for f in fichas_curadas_cursores() {
+        insertar(
+            "cursores",
+            &f.candidato.nombre_completo,
+            &f.candidato.url,
+            &f.candidato.descripcion,
+            f.candidato.estrellas,
+            f.candidato.licencia.as_deref().unwrap_or(""),
+        );
+    }
+
+    // Widgets
+    for (n, u, d, e, l) in [
+        (
+            "elkowar/eww",
+            "https://github.com/elkowar/eww",
+            "Sistema de widgets independientes en Yuck/CSS para Wayland y X11.",
+            12805,
+            "MIT",
+        ),
+        (
+            "Aylur/ags",
+            "https://github.com/Aylur/ags",
+            "Framework de widgets y shells configurables para Wayland basado en GTK/TypeScript.",
+            3127,
+            "GPL-3.0",
+        ),
+        (
+            "quickshell-mirror/quickshell",
+            "https://github.com/quickshell-mirror/quickshell",
+            "Toolkit moderno basado en QtQuick/QML para crear widgets, barras y shells en Wayland.",
+            3317,
+            "LGPL-3.0",
+        ),
+        (
+            "karlstav/cava",
+            "https://github.com/karlstav/cava",
+            "Visualizador de espectro de audio ligero y multiplataforma para terminal y escritorio.",
+            6609,
+            "MIT",
+        ),
+        (
+            "nwg-piotr/nwg-panel",
+            "https://github.com/nwg-piotr/nwg-panel",
+            "Panel y widgets GTK3 altamente configurables para Sway e Hyprland.",
+            784,
+            "MIT",
+        ),
+        (
+            "JakeStanger/ironbar",
+            "https://github.com/JakeStanger/ironbar",
+            "Barra y widgets ligeros en Rust/GTK para compositores wlroots e Hyprland.",
+            1543,
+            "MIT",
+        ),
+    ] {
+        insertar("widgets", n, u, d, e, l);
+    }
+
+    // Barras y docks
+    for (n, u, d, e, l) in [
+        (
+            "Alexays/Waybar",
+            "https://github.com/Alexays/Waybar",
+            "Barra de estado personalizable con CSS y módulos para Sway, Hyprland y Niri.",
+            12285,
+            "MIT",
+        ),
+        (
+            "polybar/polybar",
+            "https://github.com/polybar/polybar",
+            "Barra de estado rápida y flexible para entornos de ventanas Linux.",
+            15401,
+            "MIT",
+        ),
+        (
+            "nwg-piotr/nwg-dock-hyprland",
+            "https://github.com/nwg-piotr/nwg-dock-hyprland",
+            "Dock flotante GTK3 nativo para Hyprland con ocultación automática y pinned apps.",
+            459,
+            "MIT",
+        ),
+        (
+            "nwg-piotr/nwg-dock",
+            "https://github.com/nwg-piotr/nwg-dock",
+            "Dock ligero GTK3 para Sway y compositores compatibles.",
+            236,
+            "MIT",
+        ),
+        (
+            "JakeStanger/ironbar",
+            "https://github.com/JakeStanger/ironbar",
+            "Barra y widgets ligeros en Rust/GTK para compositores wlroots e Hyprland.",
+            1543,
+            "MIT",
+        ),
+        (
+            "nwg-piotr/nwg-panel",
+            "https://github.com/nwg-piotr/nwg-panel",
+            "Panel y widgets GTK3 altamente configurables para Sway e Hyprland.",
+            784,
+            "MIT",
+        ),
+    ] {
+        insertar("docks", n, u, d, e, l);
+    }
+
+    // Fondos de pantalla y utilidades abiertas
+    for (n, u, d, e, l) in [
+        (
+            "D3Ext/aesthetic-wallpapers",
+            "https://github.com/D3Ext/aesthetic-wallpapers",
+            "Colección variada de fondos minimalistas, pixel-art, anime y paisajes.",
+            3754,
+            "MIT",
+        ),
+        (
+            "linuxdotexe/nordic-wallpapers",
+            "https://github.com/linuxdotexe/nordic-wallpapers",
+            "Colección de fondos en paleta fría/Nord para escritorios Linux.",
+            1906,
+            "MIT",
+        ),
+        (
+            "hyprwm/hyprpaper",
+            "https://github.com/hyprwm/hyprpaper",
+            "Utilidad rápida de fondos de pantalla para Hyprland con soporte multimonitor e IPC.",
+            1379,
+            "BSD-3-Clause",
+        ),
+        (
+            "zhichaoh/catppuccin-wallpapers",
+            "https://github.com/zhichaoh/catppuccin-wallpapers",
+            "Fondos coordinados con las cuatro variantes de la paleta Catppuccin.",
+            938,
+            "MIT",
+        ),
+        (
+            "mylinuxforwork/wallpaper",
+            "https://github.com/mylinuxforwork/wallpaper",
+            "Colección curada de fondos de alta resolución para Hyprland y escritorios tiling.",
+            926,
+            "GPL-2.0",
+        ),
+        (
+            "FrenzyExists/wallpapers",
+            "https://github.com/FrenzyExists/wallpapers",
+            "Galería abierta de fondos oscuros, ilustraciones y paisajes para Linux.",
+            784,
+            "MIT",
+        ),
+    ] {
+        insertar("fondos", n, u, d, e, l);
+    }
+
+    // Temas GTK
+    for (n, u, d, e, l) in [
+        (
+            "vinceliuice/WhiteSur-gtk-theme",
+            "https://github.com/vinceliuice/WhiteSur-gtk-theme",
+            "Tema GTK limpio y moderno inspirado en el diseño de escritorio macOS.",
+            9518,
+            "MIT",
+        ),
+        (
+            "vinceliuice/Orchis-theme",
+            "https://github.com/vinceliuice/Orchis-theme",
+            "Tema Material Design para GTK/GNOME/Xfce con variantes claras, oscuras y compactas.",
+            4206,
+            "GPL-3.0",
+        ),
+        (
+            "EliverLara/Nordic",
+            "https://github.com/EliverLara/Nordic",
+            "Tema oscuro creado con la paleta Nord para GTK y aplicaciones de escritorio.",
+            2753,
+            "GPL-3.0",
+        ),
+        (
+            "vinceliuice/Graphite-gtk-theme",
+            "https://github.com/vinceliuice/Graphite-gtk-theme",
+            "Tema minimalista de bordes definidos y alto contraste para GTK.",
+            1559,
+            "GPL-3.0",
+        ),
+        (
+            "vinceliuice/Colloid-gtk-theme",
+            "https://github.com/vinceliuice/Colloid-gtk-theme",
+            "Tema GTK equilibrado compatible con libadwaita y paletas populares.",
+            1540,
+            "GPL-3.0",
+        ),
+        (
+            "dracula/gtk",
+            "https://github.com/dracula/gtk",
+            "Tema oscuro oficial basado en la paleta Dracula para entornos GTK.",
+            1064,
+            "GPL-3.0",
+        ),
+    ] {
+        insertar("temas", n, u, d, e, l);
+    }
+
+    // Iconos
+    for (n, u, d, e, l) in [
+        (
+            "PapirusDevelopmentTeam/papirus-icon-theme",
+            "https://github.com/PapirusDevelopmentTeam/papirus-icon-theme",
+            "Tema de iconos SVG completo, nítido y muy mantenido para Linux.",
+            8293,
+            "GPL-3.0",
+        ),
+        (
+            "vinceliuice/WhiteSur-icon-theme",
+            "https://github.com/vinceliuice/WhiteSur-icon-theme",
+            "Iconos nítidos con estilo redondeado y limpio para escritorios GTK y KDE.",
+            2156,
+            "GPL-3.0",
+        ),
+        (
+            "vinceliuice/Tela-icon-theme",
+            "https://github.com/vinceliuice/Tela-icon-theme",
+            "Tema de iconos plano y colorido con múltiples variantes de acento.",
+            1926,
+            "GPL-3.0",
+        ),
+        (
+            "EliverLara/candy-icons",
+            "https://github.com/EliverLara/candy-icons",
+            "Iconos degradados vibrantes para temas oscuros y estética cyberpunk.",
+            1346,
+            "GPL-3.0",
+        ),
+        (
+            "vinceliuice/Colloid-icon-theme",
+            "https://github.com/vinceliuice/Colloid-icon-theme",
+            "Paquete de iconos limpio y moderno coordinado con Colloid GTK.",
+            1248,
+            "GPL-3.0",
+        ),
+        (
+            "zayronxio/Zafiro-icons",
+            "https://github.com/zayronxio/Zafiro-icons",
+            "Iconos minimalistas planos en tonos pastel y aspecto suave.",
+            466,
+            "GPL-3.0",
+        ),
+    ] {
+        insertar("iconos", n, u, d, e, l);
+    }
+
+    mapa.into_values().collect()
+}
+
 /// Cursores populares curados (verificados) para que el filtro «Cursores» tenga resultados
 /// reales incluso en modo offline o antes del primer barrido de red.
 pub fn fichas_curadas_cursores() -> Vec<Ficha> {
@@ -828,6 +1112,36 @@ mod tests {
             assert!(f.categorias.iter().any(|c| c == "cursores"));
             assert!(f.candidato.licencia.is_some());
             assert!(f.candidato.url.starts_with("https://github.com/"));
+        }
+    }
+
+    #[test]
+    fn ninguna_categoria_rapida_arranca_vacia_en_offline() {
+        let todas = fichas_curadas_todas();
+        for f in &todas {
+            assert!(
+                f.candidato.url.starts_with("https://"),
+                "URL inválida en {}",
+                f.candidato.nombre_completo
+            );
+            assert!(
+                f.candidato
+                    .licencia
+                    .as_deref()
+                    .is_some_and(|l| !l.trim().is_empty()),
+                "Falta licencia en {}",
+                f.candidato.nombre_completo
+            );
+        }
+        for cat in ["widgets", "docks", "fondos", "temas", "iconos", "cursores"] {
+            let n = todas
+                .iter()
+                .filter(|f| f.categorias.iter().any(|c| c == cat))
+                .count();
+            assert!(
+                n >= 5,
+                "La categoría offline '{cat}' tiene solo {n} entradas (mínimo 5)"
+            );
         }
     }
 }

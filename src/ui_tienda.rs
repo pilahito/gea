@@ -2322,12 +2322,17 @@ pub fn explorar_ui() -> GBox {
                 ultima_vez: u64::MAX,
             });
         }
-        for ficha in explorador::fichas_curadas_cursores() {
+        for ficha in explorador::fichas_curadas_todas() {
             let clave = gea::origen::identidad_enlace(&ficha.candidato.url)
                 .unwrap_or_else(|| ficha.candidato.id.clone());
             let entry = e.fichas.entry(clave).or_insert_with(|| ficha.clone());
-            if !entry.categorias.iter().any(|c| c == "cursores") {
-                entry.categorias.push("cursores".into());
+            for cat in ficha.categorias {
+                if !entry.categorias.iter().any(|c| c == &cat) {
+                    entry.categorias.push(cat);
+                }
+            }
+            if entry.candidato.licencia.is_none() {
+                entry.candidato.licencia = ficha.candidato.licencia.clone();
             }
         }
     };

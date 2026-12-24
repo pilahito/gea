@@ -40,6 +40,24 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.1.0" date="2026-12-24">
+      <description>
+        <p>
+          Fixed Library Apply dialog with Select All and non-blocking optional dependency warnings,
+          added native Hyprland IPC live preview demos with auto-rollback, local AI catalog (GGUF,
+          mobile models, Hugging Face search, resumable downloads, MCP hooks), Advanced Options and
+          SDDM manager, Dock/Shortcut presets, decoupled Fun hooks, and curated offline catalogs for
+          every Explorer category.
+        </p>
+        <p xml:lang="es">
+          Modal Aplicar reparado con Seleccionar todo y advertencias no bloqueantes, Vista previa en
+          vivo por IPC nativo con auto-rollback, catálogo de IA local (GGUF, modelos móviles,
+          búsqueda en Hugging Face, descargas reanudables y ganchos MCP), Opciones avanzadas y
+          gestor SDDM, preajustes de Docks y Atajos, hooks de Diversión y catálogos curados offline
+          en todas las categorías del Explorador.
+        </p>
+      </description>
+    </release>
     <release version="1.0.0" date="2026-12-23">
       <description>
         <p>First unified release ready for Arch, AUR, and CachyOS packaging.</p>
