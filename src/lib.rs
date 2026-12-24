@@ -37,6 +37,7 @@ pub mod paquetes;
 pub mod paleta;
 
 pub mod componentes;
+pub mod decoracion;
 pub mod dependencias;
 pub mod diversion;
 pub mod docks_atajos;
