@@ -565,6 +565,11 @@ fn pagina_sistema() -> (GBox, Stack) {
         Some("widgets"),
         gea::idioma::tr("sys.widgets"),
     );
+    sub.add_titled(
+        &ui_ia::construir_panel_ia_local(),
+        Some("ia_local"),
+        "IA local",
+    );
 
     raiz.append(&sw_scroll);
     raiz.append(&sub);
