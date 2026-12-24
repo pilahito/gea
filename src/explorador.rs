@@ -608,6 +608,71 @@ impl Explorador {
         r
     }
 }
+/// Cursores populares curados (verificados) para que el filtro «Cursores» tenga resultados
+/// reales incluso en modo offline o antes del primer barrido de red.
+pub fn fichas_curadas_cursores() -> Vec<Ficha> {
+    const CURADOS: &[(&str, &str, &str, u64, &str)] = &[
+        (
+            "ful1e5/Bibata_Cursor",
+            "https://github.com/ful1e5/Bibata_Cursor",
+            "Conjunto de cursores compacto y moderno de código abierto (Xcursor/HiDPI).",
+            4421,
+            "GPL-3.0",
+        ),
+        (
+            "catppuccin/cursors",
+            "https://github.com/catppuccin/cursors",
+            "Cursores pastel suaves para GTK, KDE Plasma e Hyprland (Latte, Frappé, Macchiato, Mocha).",
+            774,
+            "GPL-2.0",
+        ),
+        (
+            "ful1e5/BreezeX_Cursor",
+            "https://github.com/ful1e5/BreezeX_Cursor",
+            "Versión extendida del cursor Breeze de KDE con soporte HiDPI y múltiples tamaños.",
+            496,
+            "GPL-3.0",
+        ),
+        (
+            "ful1e5/Google_Cursor",
+            "https://github.com/ful1e5/Google_Cursor",
+            "Tema de cursores limpio inspirado en Google para escritorios Linux.",
+            464,
+            "GPL-3.0",
+        ),
+        (
+            "guillaumeboehm/Nordzy-cursors",
+            "https://github.com/guillaumeboehm/Nordzy-cursors",
+            "Cursores con estética minimalista inspirados en la paleta Nord.",
+            330,
+            "GPL-3.0",
+        ),
+        (
+            "rose-pine/cursors",
+            "https://github.com/rose-pine/cursors",
+            "Cursores elegantes con la paleta Soho/Rosé Pine para Linux y Wayland.",
+            190,
+            "GPL-3.0",
+        ),
+    ];
+    CURADOS
+        .iter()
+        .map(|(nombre, url, desc, estrellas, lic)| Ficha {
+            candidato: Candidato {
+                id: nombre.replace('/', "-").to_lowercase(),
+                nombre_completo: (*nombre).to_string(),
+                url: (*url).to_string(),
+                descripcion: (*desc).to_string(),
+                estrellas: *estrellas,
+                licencia: Some((*lic).to_string()),
+                preview_url: None,
+            },
+            categorias: vec!["cursores".into()],
+            ultima_vez: u64::MAX - 1,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -752,5 +817,17 @@ mod tests {
         f.candidato.url = "https://github.com/user/hypr-dots".into();
         assert_eq!(etiqueta_categoria_real(&f), "Dotfiles · Hyprland");
         assert!(!es_widget_o_complemento(&f));
+    }
+
+    #[test]
+    fn fichas_curadas_cursores_estan_clasificadas_y_con_licencia() {
+        let cur = fichas_curadas_cursores();
+        assert!(cur.len() >= 5);
+        for f in cur {
+            assert_eq!(etiqueta_categoria_real(&f), "Cursores");
+            assert!(f.categorias.iter().any(|c| c == "cursores"));
+            assert!(f.candidato.licencia.is_some());
+            assert!(f.candidato.url.starts_with("https://github.com/"));
+        }
     }
 }

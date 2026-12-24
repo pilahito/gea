@@ -2322,6 +2322,14 @@ pub fn explorar_ui() -> GBox {
                 ultima_vez: u64::MAX,
             });
         }
+        for ficha in explorador::fichas_curadas_cursores() {
+            let clave = gea::origen::identidad_enlace(&ficha.candidato.url)
+                .unwrap_or_else(|| ficha.candidato.id.clone());
+            let entry = e.fichas.entry(clave).or_insert_with(|| ficha.clone());
+            if !entry.categorias.iter().any(|c| c == "cursores") {
+                entry.categorias.push("cursores".into());
+            }
+        }
     };
     let mut inicial = explorador::cargar(&explorador::ruta()).unwrap_or_default();
     mezclar_curadas(&mut inicial);
