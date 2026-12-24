@@ -649,6 +649,9 @@ mod pruebas {
         assert!(modelos
             .iter()
             .any(|m| m.cuantizacion.as_deref() == Some("Q4_K_M")));
+        assert!(modelos.iter().any(|m| m.id == "qwen2-5-0-5b-q4km-movil"));
+        assert!(modelos.iter().any(|m| m.id == "smollm2-360m-q4km-movil"));
+        assert!(modelos.iter().any(|m| m.id == "llama3-2-1b-q4km-movil"));
     }
 
     #[test]
