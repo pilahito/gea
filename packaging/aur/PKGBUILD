@@ -18,8 +18,7 @@ optdepends=(
   'fontconfig: verify installed fonts and Nerd Fonts before installing dotfiles'
 )
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-# Update after tagging v1.1.0 on GitHub:
-sha256sums=('SKIP')
+sha256sums=('2f0b5c58513422707c51cd1028a748ce59af0d53bd2e78728ae78c590bf15f41')
 
 prepare() {
   cd "${srcdir}/${pkgname}-${pkgver}"
