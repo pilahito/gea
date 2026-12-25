@@ -265,7 +265,7 @@ fn pagina_opciones() -> GBox {
     let enlaces = GBox::new(Orientation::Horizontal, 8);
     let web = gtk4::LinkButton::with_label("https://pilahito.org", "pilahito.org");
     let github = gtk4::LinkButton::with_label("https://github.com/pilahito", "github.com/pilahito");
-    let btn_acerca = Button::with_label("Acerca de Gea");
+    let btn_acerca = Button::with_label(gea::idioma::tr("main.acerca_de"));
     btn_acerca.connect_clicked(|b| {
         let dialog = gtk4::AboutDialog::builder()
             .program_name("Gea")
@@ -303,10 +303,10 @@ fn pagina_importar() -> GBox {
     let p = pagina(gea::idioma::tr("sys.importar_titulo"));
     p.append(&etiqueta("Pega un repositorio público de GitHub, GitLab o Codeberg, o indica una carpeta local. Los enlaces a otras comunidades se guardan sin instalar."));
     let ruta = gtk4::Entry::builder()
-        .placeholder_text("Enlace HTTPS o /ruta/local")
+        .placeholder_text(gea::idioma::tr("main.enlace_hint"))
         .hexpand(true)
         .build();
-    let boton = Button::with_label("Analizar");
+    let boton = Button::with_label(gea::idioma::tr("main.analizar"));
     boton.add_css_class("suggested-action");
     let fila = GBox::new(Orientation::Horizontal, 8);
     fila.append(&ruta);
@@ -368,7 +368,7 @@ fn pagina_ventanas() -> GBox {
     let p = pagina(gea::idioma::tr("sys.ventanas"));
     p.append(&etiqueta("Carga controles para las ventanas abiertas, incluidas las que no traen sus propios botones. No se dibujan encima de otras aplicaciones."));
     let estado = etiqueta("");
-    let actualizar = Button::with_label("Cargar / actualizar controles");
+    let actualizar = Button::with_label(gea::idioma::tr("main.cargar_controles"));
     let lb = lista();
     let refrescar: Rc<dyn Fn()> = Rc::new({
         let lb = lb.clone();
@@ -416,7 +416,7 @@ fn pagina_ventanas() -> GBox {
                                 b.connect_clicked(move |_| {
                                     match gea::ventanas::mover_monitor(&dir, derecha) {
                                         Ok(()) => estado
-                                            .set_label("Ventana enviada al monitor seleccionado."),
+                                            .set_label(gea::idioma::tr("main.ventana_enviada")),
                                         Err(e) => estado.set_label(&e),
                                     }
                                 });
@@ -433,10 +433,14 @@ fn pagina_ventanas() -> GBox {
                             }));
                             let direccion = v.address.clone();
                             let estado = estado.clone();
-                            boton.connect_clicked(move |_| match gea::ventanas::ejecutar(&direccion,accion) {
-                            Ok(())=>estado.set_label("Solicitud enviada. Actualiza la lista para comprobar el resultado."),
-                            Err(e)=>estado.set_label(&e),
-                        });
+                            boton.connect_clicked(move |_| {
+                                match gea::ventanas::ejecutar(&direccion, accion) {
+                                    Ok(()) => {
+                                        estado.set_label(gea::idioma::tr("main.solicitud_enviada"))
+                                    }
+                                    Err(e) => estado.set_label(&e),
+                                }
+                            });
                             caja.append(&boton);
                         }
                         let fila = ListBoxRow::new();
@@ -476,9 +480,9 @@ fn pagina_hardware() -> GBox {
     let estado = etiqueta("Sin acciones ejecutadas en esta sesión.");
     estado.add_css_class("dim-label");
     let fila = GBox::new(Orientation::Horizontal, 8);
-    let capturar = Button::with_label("Capturar perfil actual");
+    let capturar = Button::with_label(gea::idioma::tr("main.capturar_perfil"));
     capturar.add_css_class("suggested-action");
-    let actualizar = Button::with_label("Recapturar (sobrescribir)");
+    let actualizar = Button::with_label(gea::idioma::tr("main.recapturar"));
     fila.append(&capturar);
     fila.append(&actualizar);
     p.append(&fila);
@@ -492,7 +496,7 @@ fn pagina_hardware() -> GBox {
                 std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".config"))
             });
         let Some(cfg) = cfg else {
-            est.set_label("No se pudo determinar ~/.config.");
+            est.set_label(gea::idioma::tr("main.sin_config"));
             return;
         };
         match gea::hardware::capturar_hardware(&cfg, &gea::hardware::dir_hardware(), forzar) {
@@ -602,9 +606,16 @@ fn construir(app: &Application) -> ApplicationWindow {
         }
     });
 
-    let (personalizar_ui, personalizar_sub) =
-        ui_personalizar::crear_con_paleta(apariencia, Some(on_extraer_paleta.clone()));
+    let (personalizar_ui, personalizar_sub) = ui_personalizar::crear(apariencia);
     *psub_ref.borrow_mut() = Some(personalizar_sub);
+    let fondos_scroll = gtk4::ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Never)
+        .vexpand(true)
+        .hexpand(true)
+        .child(&ui_fondos::panel_fondos_con_paleta(Some(
+            on_extraer_paleta.clone(),
+        )))
+        .build();
     let (sistema_ui, sistema_sub) = pagina_sistema();
 
     stack.add_titled(
@@ -618,11 +629,20 @@ fn construir(app: &Application) -> ApplicationWindow {
         gea::idioma::tr("tab.biblioteca"),
     );
     stack.add_titled(
+        &fondos_scroll,
+        Some("fondos"),
+        gea::idioma::tr("tab.fondos"),
+    );
+    stack.add_titled(
         &personalizar_ui,
         Some("personalizar"),
         gea::idioma::tr("tab.personalizar"),
     );
     stack.add_titled(&sistema_ui, Some("sistema"), gea::idioma::tr("tab.sistema"));
+
+    if std::env::args().any(|a| a == "--fondos") {
+        stack.set_visible_child_name("fondos");
+    }
 
     if std::env::args().any(|a| a == "--explorar") {
         stack.set_visible_child_name("catalogo");

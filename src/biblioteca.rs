@@ -63,7 +63,9 @@ impl Biblioteca {
             verificado: false,
             favorito: false,
         });
-        Ok(self.entradas.last().expect("recién añadida"))
+        self.entradas
+            .last()
+            .ok_or_else(|| "No se pudo añadir la entrada.".to_string())
     }
 
     /// Siguiente escritorio en orden circular entre los verificados y con perfil.

@@ -66,7 +66,7 @@ pub fn panel_sddm() -> GBox {
                         Err(e) => est_lbl.set_label(&e),
                     }
                 }
-                None => est_lbl.set_label("Todavía no hay respaldos SDDM guardados en Gea."),
+                None => est_lbl.set_label(tr("avz.sddm_sin_respaldos")),
             }
         });
     }

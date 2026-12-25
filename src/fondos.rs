@@ -4,7 +4,9 @@
 //! - Soporte de escenas de Steam Workshop (`431960`) vía `linux-wallpaperengine` si está instalado.
 //! - Guarda `fondos.json` de forma atómica, rechaza symlinks y permite restaurar el fondo previo.
 
-use crate::{biblioteca, juego, rutas};
+use crate::{biblioteca, juego, paleta, rutas};
+use image::codecs::png::PngEncoder;
+use image::{ExtendedColorType, ImageEncoder, Rgb, RgbImage};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -621,6 +623,301 @@ pub fn carpeta_descargas_online() -> PathBuf {
     }
 }
 
+/// Carpeta de destino para fondos generados localmente desde la pestaña Crear.
+pub fn carpeta_creados() -> PathBuf {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return rutas::dir_datos().join("fondos-creados");
+    };
+    let es = home.join("Imágenes");
+    if es.is_dir() {
+        es.join("Fondos").join("Gea-Creados")
+    } else {
+        home.join("Pictures").join("Wallpapers").join("Gea-Creados")
+    }
+}
+
+/// Devuelve la lista ordenada y sin duplicados de colecciones (subcarpetas) detectadas.
+pub fn listar_colecciones(items: &[ItemFondo]) -> Vec<String> {
+    let mut set = BTreeSet::new();
+    for it in items {
+        let c = it.carpeta.trim();
+        if !c.is_empty() {
+            set.insert(c.to_string());
+        }
+    }
+    set.into_iter().collect()
+}
+
+/// Filtra fondos por colección (`""` o `"*"` devuelve todos).
+pub fn filtrar_por_coleccion<'a>(items: &'a [ItemFondo], coleccion: &str) -> Vec<&'a ItemFondo> {
+    let c = coleccion.trim();
+    if c.is_empty() || c == "*" {
+        return items.iter().collect();
+    }
+    items.iter().filter(|it| it.carpeta == c).collect()
+}
+
+/// Estilos disponibles en el generador local de fondos PNG (Rust puro).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EstiloFondoGenerado {
+    Degradado,
+    Aurora,
+    Cyberpunk,
+    Grano,
+}
+
+impl EstiloFondoGenerado {
+    pub fn codigo(self) -> &'static str {
+        match self {
+            Self::Degradado => "degradado",
+            Self::Aurora => "aurora",
+            Self::Cyberpunk => "cyberpunk",
+            Self::Grano => "grano",
+        }
+    }
+}
+
+/// Parámetros de renderizado para la pestaña «Crear».
+#[derive(Debug, Clone)]
+pub struct ParamsGenerarFondo {
+    pub estilo: EstiloFondoGenerado,
+    pub ancho: u32,
+    pub alto: u32,
+    pub colores: [[u8; 3]; 3],
+    pub nombre: String,
+    pub semilla: u64,
+}
+
+/// Parsea un color hexadecimal `#RRGGBB` o `RRGGBB`.
+pub fn parsear_hex_rgb(s: &str) -> Option<[u8; 3]> {
+    let h = s.trim().trim_start_matches('#');
+    if h.len() != 6 || !h.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let r = u8::from_str_radix(&h[0..2], 16).ok()?;
+    let g = u8::from_str_radix(&h[2..4], 16).ok()?;
+    let b = u8::from_str_radix(&h[4..6], 16).ok()?;
+    Some([r, g, b])
+}
+
+/// Formatea un color RGB a `#RRGGBB`.
+pub fn rgb_a_hex(c: [u8; 3]) -> String {
+    format!("#{:02X}{:02X}{:02X}", c[0], c[1], c[2])
+}
+
+/// Lee la paleta actual de Gea (personalizada o Vitreus), o devuelve grafito + azul acero.
+pub fn paleta_actual_gea() -> [[u8; 3]; 3] {
+    if let Some(bytes) =
+        rutas::leer_con_fallback(&rutas::ruta_apariencia(), &rutas::ruta_apariencia_legado())
+    {
+        if let Ok(v) = serde_json::from_slice::<Value>(&bytes) {
+            if let Some(p_val) = v.get("personalizada") {
+                if let Ok(p) = serde_json::from_value::<paleta::Paleta>(p_val.clone()) {
+                    return [
+                        [p.tint.0, p.tint.1, p.tint.2],
+                        [p.panel.0, p.panel.1, p.panel.2],
+                        [p.mint.0, p.mint.1, p.mint.2],
+                    ];
+                }
+            }
+        }
+    }
+    if let Ok(p) = paleta::leer_vitreus() {
+        return [
+            [p.tint.0, p.tint.1, p.tint.2],
+            [p.panel.0, p.panel.1, p.panel.2],
+            [p.mint.0, p.mint.1, p.mint.2],
+        ];
+    }
+    [[13, 17, 23], [22, 42, 74], [88, 166, 255]]
+}
+
+fn mezclar(a: [u8; 3], b: [u8; 3], t: f32) -> [f32; 3] {
+    let u = t.clamp(0.0, 1.0);
+    [
+        a[0] as f32 + (b[0] as f32 - a[0] as f32) * u,
+        a[1] as f32 + (b[1] as f32 - a[1] as f32) * u,
+        a[2] as f32 + (b[2] as f32 - a[2] as f32) * u,
+    ]
+}
+
+fn ruido_hash(mut x: u64) -> f32 {
+    x = x.wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    x ^= x >> 30;
+    x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x ^= x >> 27;
+    x = x.wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    ((x & 0xFFFF) as f32) / 65535.0
+}
+
+fn a_u8(v: f32) -> u8 {
+    v.round().clamp(0.0, 255.0) as u8
+}
+
+/// Genera un fondo PNG en memoria usando Rust puro (`image::RgbImage`).
+pub fn renderizar_fondo_png(params: &ParamsGenerarFondo) -> Result<Vec<u8>, String> {
+    if !(64..=3840).contains(&params.ancho) || !(64..=2160).contains(&params.alto) {
+        return Err("Resolución fuera de rango permitido (64..3840 x 64..2160).".into());
+    }
+    let w = params.ancho;
+    let h = params.alto;
+    let [c0, c1, c2] = params.colores;
+    let wf = (w.max(2) - 1) as f32;
+    let hf = (h.max(2) - 1) as f32;
+    let mut img = RgbImage::new(w, h);
+
+    for (x, y, px) in img.enumerate_pixels_mut() {
+        let nx = x as f32 / wf;
+        let ny = y as f32 / hf;
+        let n = (ruido_hash((y as u64) << 32 ^ (x as u64) ^ params.semilla) - 0.5) * 3.0;
+        let rgb = match params.estilo {
+            EstiloFondoGenerado::Degradado => {
+                let t = (nx * 0.55 + ny * 0.45).clamp(0.0, 1.0);
+                if t < 0.5 {
+                    mezclar(c0, c1, t * 2.0)
+                } else {
+                    mezclar(c1, c2, (t - 0.5) * 2.0)
+                }
+            }
+            EstiloFondoGenerado::Aurora => {
+                let b1 = (-(nx - 0.28).powi(2) * 5.0 - (ny - 0.35).powi(2) * 6.5).exp();
+                let wave = (nx * 6.2 + (ny * 2.5).sin() * 1.4).sin() * 0.5 + 0.5;
+                let b2 =
+                    (-(nx - 0.72).powi(2) * 4.5 - (ny - 0.62 + wave * 0.08).powi(2) * 5.5).exp();
+                let base = mezclar(c0, c1, ny * 0.7 + nx * 0.2);
+                [
+                    base[0]
+                        + (c1[0] as f32 - base[0]) * (b1 * 0.8)
+                        + (c2[0] as f32 - base[0]) * (b2 * 0.75),
+                    base[1]
+                        + (c1[1] as f32 - base[1]) * (b1 * 0.8)
+                        + (c2[1] as f32 - base[1]) * (b2 * 0.75),
+                    base[2]
+                        + (c1[2] as f32 - base[2]) * (b1 * 0.8)
+                        + (c2[2] as f32 - base[2]) * (b2 * 0.75),
+                ]
+            }
+            EstiloFondoGenerado::Cyberpunk => {
+                let horiz = 0.58;
+                if ny < horiz {
+                    let t = ny / horiz;
+                    let mut sky = mezclar(c0, c1, t * t);
+                    let dx = (nx - 0.5) * (w as f32 / h as f32);
+                    let dy = ny - 0.42;
+                    let d = (dx * dx + dy * dy).sqrt();
+                    let halo = (-d * 4.8).exp() * 0.45;
+                    sky[0] += c2[0] as f32 * halo;
+                    sky[1] += c2[1] as f32 * halo;
+                    sky[2] += c2[2] as f32 * halo;
+                    if d < 0.16 {
+                        let scan = ((ny * 95.0).sin() > -0.35) || ny < 0.36;
+                        if scan {
+                            let sun = mezclar(c2, c1, ((ny - 0.26) / 0.32).clamp(0.0, 1.0));
+                            sky = [sun[0], sun[1], sun[2]];
+                        }
+                    }
+                    sky
+                } else {
+                    let p = ((ny - horiz) / (1.0 - horiz)).max(0.015);
+                    let gx = (nx - 0.5) / (p * 0.85 + 0.15) * 4.0;
+                    let gy = 1.0 / p * 1.4;
+                    let lx = (gx.fract().abs() - 0.5).abs() > 0.46;
+                    let ly = (gy.fract().abs() - 0.5).abs() > 0.45;
+                    let glow = if lx || ly {
+                        (1.0 - (1.0 - p) * 0.65) * 0.9
+                    } else {
+                        0.0
+                    };
+                    let line_horiz = if ny - horiz < 0.008 { 1.0 } else { 0.0 };
+                    let k = (glow + line_horiz).clamp(0.0, 1.0);
+                    let floor = mezclar(c0, c1, (1.0 - p) * 0.35);
+                    [
+                        floor[0] + (c2[0] as f32 - floor[0]) * k,
+                        floor[1] + (c2[1] as f32 - floor[1]) * k,
+                        floor[2] + (c2[2] as f32 - floor[2]) * k,
+                    ]
+                }
+            }
+            EstiloFondoGenerado::Grano => {
+                let g_extra =
+                    (ruido_hash(((y as u64) * 7919) ^ ((x as u64) * 104729) ^ params.semilla)
+                        - 0.5)
+                        * 16.0;
+                let base = mezclar(c0, c1, ny * 0.6 + nx * 0.4);
+                let vig = 1.0 - ((nx - 0.5).powi(2) + (ny - 0.5).powi(2)) * 0.35;
+                let glow = (-(nx - 0.5).powi(2) * 3.0 - (ny - 0.45).powi(2) * 4.0).exp() * 0.25;
+                [
+                    (base[0] + c2[0] as f32 * glow) * vig + g_extra,
+                    (base[1] + c2[1] as f32 * glow) * vig + g_extra,
+                    (base[2] + c2[2] as f32 * glow) * vig + g_extra,
+                ]
+            }
+        };
+        *px = Rgb([a_u8(rgb[0] + n), a_u8(rgb[1] + n), a_u8(rgb[2] + n)]);
+    }
+
+    let mut out = Vec::new();
+    let enc = PngEncoder::new(&mut out);
+    enc.write_image(img.as_raw(), w, h, ExtendedColorType::Rgb8)
+        .map_err(|e| format!("No se pudo codificar PNG: {e}"))?;
+    Ok(out)
+}
+
+fn sanitizar_nombre_archivo(nombre: &str, estilo: EstiloFondoGenerado, semilla: u64) -> String {
+    let limpio: String = nombre
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_' || *c == ' ')
+        .take(48)
+        .collect::<String>()
+        .trim()
+        .replace(' ', "-");
+    if limpio.is_empty() {
+        format!("gea-{}-{}", estilo.codigo(), semilla % 100_000)
+    } else {
+        limpio.to_lowercase()
+    }
+}
+
+/// Genera un fondo PNG y lo guarda de forma atómica (`.tmp` + rename) validando symlinks.
+pub fn crear_y_guardar_fondo(
+    params: &ParamsGenerarFondo,
+    destino_dir: &Path,
+) -> Result<ItemFondo, String> {
+    if fs::symlink_metadata(destino_dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("La carpeta de destino no puede ser un enlace simbólico.".into());
+    }
+    let bytes = renderizar_fondo_png(params)?;
+    fs::create_dir_all(destino_dir)
+        .map_err(|e| format!("No se pudo crear {}: {e}", destino_dir.display()))?;
+    let slug = sanitizar_nombre_archivo(&params.nombre, params.estilo, params.semilla);
+    let archivo = format!("{slug}.png");
+    let destino = destino_dir.join(&archivo);
+    if fs::symlink_metadata(&destino).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("El archivo de destino no puede ser un enlace simbólico.".into());
+    }
+    let tmp = destino_dir.join(format!(".{archivo}.tmp"));
+    fs::write(&tmp, &bytes).map_err(|e| format!("No se pudo escribir temporal: {e}"))?;
+    fs::rename(&tmp, &destino).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("No se pudo finalizar guardado: {e}")
+    })?;
+    let canon = fs::canonicalize(&destino).unwrap_or(destino);
+    let carpeta = canon
+        .parent()
+        .and_then(|p| p.file_name())
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "Gea-Creados".into());
+    Ok(ItemFondo {
+        id: canon.to_string_lossy().into_owned(),
+        nombre: slug,
+        ruta: canon,
+        tipo: TipoFondo::Imagen,
+        carpeta,
+    })
+}
+
 /// Valida y guarda de forma atómica un fondo online descargado en `destino_dir`.
 pub fn guardar_fondo_online_bytes(
     fondo: &FondoOnline,
@@ -1135,6 +1432,90 @@ mod pruebas {
         let it = guardar_fondo_online_bytes(&bueno, b"pngdata", &base).unwrap();
         assert!(it.ruta.is_file());
         assert_eq!(it.tipo, TipoFondo::Imagen);
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn listar_colecciones_y_filtrar_por_subcarpeta() {
+        let items = vec![
+            ItemFondo {
+                id: "1".into(),
+                nombre: "uno".into(),
+                ruta: PathBuf::from("/f/Gea-Online/uno.png"),
+                tipo: TipoFondo::Imagen,
+                carpeta: "Gea-Online".into(),
+            },
+            ItemFondo {
+                id: "2".into(),
+                nombre: "dos".into(),
+                ruta: PathBuf::from("/f/Gea-Creados/dos.png"),
+                tipo: TipoFondo::Imagen,
+                carpeta: "Gea-Creados".into(),
+            },
+            ItemFondo {
+                id: "3".into(),
+                nombre: "tres".into(),
+                ruta: PathBuf::from("/f/Gea-Online/tres.png"),
+                tipo: TipoFondo::Imagen,
+                carpeta: "Gea-Online".into(),
+            },
+        ];
+        assert_eq!(
+            listar_colecciones(&items),
+            vec!["Gea-Creados".to_string(), "Gea-Online".to_string()]
+        );
+        assert_eq!(filtrar_por_coleccion(&items, "").len(), 3);
+        assert_eq!(filtrar_por_coleccion(&items, "*").len(), 3);
+        let online = filtrar_por_coleccion(&items, "Gea-Online");
+        assert_eq!(online.len(), 2);
+        assert!(online.iter().all(|i| i.carpeta == "Gea-Online"));
+    }
+
+    #[test]
+    fn parsea_hex_rgb_valido_e_invalido() {
+        assert_eq!(parsear_hex_rgb("#58A6FF"), Some([88, 166, 255]));
+        assert_eq!(parsear_hex_rgb("0d1117"), Some([13, 17, 23]));
+        assert_eq!(parsear_hex_rgb("#12345"), None);
+        assert_eq!(parsear_hex_rgb("zzzzzz"), None);
+        assert_eq!(rgb_a_hex([13, 17, 23]), "#0D1117");
+    }
+
+    #[test]
+    fn generador_local_crea_png_valido_en_los_4_estilos() {
+        let base = dir_tmp("crear");
+        for estilo in [
+            EstiloFondoGenerado::Degradado,
+            EstiloFondoGenerado::Aurora,
+            EstiloFondoGenerado::Cyberpunk,
+            EstiloFondoGenerado::Grano,
+        ] {
+            let p = ParamsGenerarFondo {
+                estilo,
+                ancho: 128,
+                alto: 72,
+                colores: [[13, 17, 23], [40, 26, 72], [88, 166, 255]],
+                nombre: format!("test {}", estilo.codigo()),
+                semilla: 42,
+            };
+            let item = crear_y_guardar_fondo(&p, &base).unwrap();
+            let data = fs::read(&item.ruta).unwrap();
+            assert!(data.starts_with(b"\x89PNG\r\n\x1a\n"));
+            assert_eq!(item.tipo, TipoFondo::Imagen);
+        }
+        #[cfg(unix)]
+        {
+            let link = base.join("escape");
+            let _ = std::os::unix::fs::symlink(&base, &link);
+            let p = ParamsGenerarFondo {
+                estilo: EstiloFondoGenerado::Degradado,
+                ancho: 64,
+                alto: 64,
+                colores: [[0, 0, 0], [10, 10, 10], [20, 20, 20]],
+                nombre: "nope".into(),
+                semilla: 1,
+            };
+            assert!(crear_y_guardar_fondo(&p, &link).is_err());
+        }
         let _ = fs::remove_dir_all(&base);
     }
 }

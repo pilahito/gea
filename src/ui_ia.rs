@@ -245,7 +245,7 @@ pub fn construir_panel_ia_local() -> GBox {
         btn_pr.connect_clicked(move |b| {
             let prompt = ent.text().to_string();
             b.set_sensitive(false);
-            out.set_label("Consultando servidor local…");
+            out.set_label(tr("ia.consultando"));
             let b = b.clone();
             let o = out.clone();
             fondo(
@@ -430,7 +430,7 @@ pub fn seccion_biblioteca_ia_y_lanzadores() -> GBox {
                 dir.display()
             ));
             if modelos.is_empty() {
-                lista_mod.append(&secundario("No tienes modelos .gguf descargados todavía."));
+                lista_mod.append(&secundario(tr("ia.sin_modelos")));
                 return;
             }
             for m in modelos {

@@ -37,9 +37,9 @@ pub fn repositorio(url: &str) -> Result<Repositorio, String> {
     let h = host_https(u).ok_or("Enlace HTTPS no válido")?;
     let ruta = u
         .strip_prefix("https://")
-        .unwrap()
+        .ok_or("Enlace HTTPS no válido")?
         .strip_prefix(h)
-        .unwrap()
+        .ok_or("Enlace HTTPS no válido")?
         .strip_prefix('/')
         .ok_or("Falta la ruta")?;
     let ruta = ruta.strip_suffix(".git").unwrap_or(ruta);

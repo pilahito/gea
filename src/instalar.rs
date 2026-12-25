@@ -529,7 +529,13 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     fs::create_dir(&temporal).map_err(|e| e.to_string())?;
     // La preparación no toca los destinos reales.
     for (p, em) in plan.pasos.iter().zip(entradas_manifiesto.iter_mut()) {
-        let n = p.destino.file_name().unwrap();
+        let Some(n) = p.destino.file_name() else {
+            let _ = fs::remove_dir_all(&temporal);
+            return Err(format!(
+                "Ruta de destino sin nombre: {}",
+                p.destino.display()
+            ));
+        };
         let es_archivo = tipo_real(&p.origen) == Some(false);
         let ruta_temp = temporal.join(n);
         if let Err(e) = copiar_elemento(&p.origen, &ruta_temp) {
@@ -571,7 +577,10 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     let mut movido_actual = None;
     let resultado = (|| -> Result<(), String> {
         for (i, p) in plan.pasos.iter().enumerate() {
-            let n = p.destino.file_name().unwrap();
+            let n = p
+                .destino
+                .file_name()
+                .ok_or_else(|| format!("Ruta de destino sin nombre: {}", p.destino.display()))?;
             let es_archivo = tipo_real(&p.origen) == Some(false);
             if tipo_real(&temporal.join(n)) != tipo_real(&p.origen)
                 || p.reemplaza != existe(&p.destino)
@@ -604,13 +613,17 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         let mut fallos = Vec::new();
         if let Some(i) = movido_actual {
             let p = &plan.pasos[i];
-            if let Err(x) = fs::rename(copia.join(p.destino.file_name().unwrap()), &p.destino) {
-                fallos.push(x.to_string());
+            if let Some(n) = p.destino.file_name() {
+                if let Err(x) = fs::rename(copia.join(n), &p.destino) {
+                    fallos.push(x.to_string());
+                }
             }
         }
         for i in completados.into_iter().rev() {
             let p = &plan.pasos[i];
-            let n = p.destino.file_name().unwrap();
+            let Some(n) = p.destino.file_name() else {
+                continue;
+            };
             if let Err(x) = fs::rename(&p.destino, temporal.join(n)) {
                 fallos.push(x.to_string());
                 continue;
@@ -798,7 +811,9 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
             cambios.push((tipo, nombre.clone(), activo, false));
             if reemplazado {
                 fs::rename(copia.join(&nombre), &destino).map_err(|e| e.to_string())?;
-                cambios.last_mut().unwrap().3 = true;
+                if let Some(ultimo) = cambios.last_mut() {
+                    ultimo.3 = true;
+                }
             }
         }
         fs::rename(copia.join(archivo_origen), copia.join(archivo_restaurado))

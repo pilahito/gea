@@ -155,11 +155,15 @@ impl Paleta {
                 media[j] += *a as u64;
             }
         }
-        let (peso, suma) = cubetas.iter().max_by_key(|(w, _)| *w).unwrap();
+        let (peso, suma) = cubetas
+            .iter()
+            .max_by_key(|(w, _)| *w)
+            .ok_or("Imagen sin datos de color")?;
+        let peso_seguro = (*peso).max(1);
         let c = Rgb(
-            (suma[0] / peso) as u8,
-            (suma[1] / peso) as u8,
-            (suma[2] / peso) as u8,
+            (suma[0] / peso_seguro) as u8,
+            (suma[1] / peso_seguro) as u8,
+            (suma[2] / peso_seguro) as u8,
         );
         let medio = Rgb(
             (media[0] / size as u64) as u8,

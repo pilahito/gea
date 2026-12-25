@@ -487,7 +487,7 @@ fn panel_ajustes_visuales() -> GBox {
         cb_dec_botones.connect_toggled(move |cb| {
             d.borrow_mut().botones = cb.is_active();
             match gea::decoracion::guardar_ajustes(&gea::decoracion::ruta_ajustes(), &d.borrow()) {
-                Ok(()) => e.set_label("Preferencia de botones de ventana guardada."),
+                Ok(()) => e.set_label(gea::idioma::tr("pers.dec_btn_ok")),
                 Err(err) => e.set_label(&format!("Error al guardar decoración: {err}")),
             }
         });
@@ -498,12 +498,12 @@ fn panel_ajustes_visuales() -> GBox {
         cb_dec_dock.connect_toggled(move |cb| {
             d.borrow_mut().dock = cb.is_active();
             match gea::decoracion::guardar_ajustes(&gea::decoracion::ruta_ajustes(), &d.borrow()) {
-                Ok(()) => e.set_label("Preferencia de dock con paleta guardada."),
+                Ok(()) => e.set_label(gea::idioma::tr("pers.dec_dock_ok")),
                 Err(err) => e.set_label(&format!("Error al guardar decoración: {err}")),
             }
         });
     }
-    let btn_quitar_dec = Button::with_label("Quitar bloque de decoración");
+    let btn_quitar_dec = Button::with_label(gea::idioma::tr("pers.dec_quitar"));
     {
         let e = est_dec.clone();
         btn_quitar_dec.connect_clicked(move |_| {
@@ -528,7 +528,7 @@ fn panel_ajustes_visuales() -> GBox {
                 gea::decoracion::quitar(&datos, &hypr)
             });
             match res {
-                Ok(()) => e.set_label("Bloque gea-decoracion quitado (copia previa guardada)."),
+                Ok(()) => e.set_label(gea::idioma::tr("pers.dec_quitado")),
                 Err(err) => e.set_label(&format!("No se pudo quitar: {err}")),
             }
         });
@@ -552,12 +552,9 @@ fn envolver_scroll(contenido: GBox) -> ScrolledWindow {
         .build()
 }
 
-/// Construye la pestaña «Personalizar» con barra superior directa de sub-pestañas pill,
-/// permitiendo conectar el botón «Extraer paleta» de Fondos con Colores.
-pub fn crear_con_paleta(
-    apariencia: GBox,
-    on_extraer_paleta: Option<crate::ui_fondos::CallbackPaleta>,
-) -> (GBox, Stack) {
+/// Construye la pestaña «Personalizar» con barra superior directa de 6 sub-pestañas pill
+/// (Fondos vive ahora en su propia sección principal).
+pub fn crear(apariencia: GBox) -> (GBox, Stack) {
     let raiz = GBox::new(Orientation::Vertical, 10);
     raiz.set_margin_top(12);
     let sub = Stack::new();
@@ -566,8 +563,6 @@ pub fn crear_con_paleta(
     sub.set_transition_type(gtk4::StackTransitionType::Crossfade);
 
     let scroll_ajustes = envolver_scroll(panel_ajustes_visuales());
-    let scroll_fondos =
-        envolver_scroll(crate::ui_fondos::panel_fondos_con_paleta(on_extraer_paleta));
     let scroll_docks = envolver_scroll(crate::ui_personalizar_extra::panel_docks());
     let scroll_atajos = envolver_scroll(crate::ui_personalizar_extra::panel_atajos());
     let scroll_sddm = envolver_scroll(crate::ui_avanzado::panel_sddm());
@@ -576,7 +571,6 @@ pub fn crear_con_paleta(
     let pestanas: Vec<(&str, &str)> = vec![
         ("colores", gea::idioma::tr("pers.tab_colores")),
         ("compositor", gea::idioma::tr("pers.tab_visuales")),
-        ("fondos", gea::idioma::tr("pers.tab_fondos")),
         ("docks", gea::idioma::tr("pers.tab_docks")),
         ("atajos", gea::idioma::tr("pers.tab_atajos")),
         ("sddm", gea::idioma::tr("pers.tab_sddm")),
@@ -585,7 +579,6 @@ pub fn crear_con_paleta(
 
     sub.add_named(&apariencia, Some("colores"));
     sub.add_named(&scroll_ajustes, Some("compositor"));
-    sub.add_named(&scroll_fondos, Some("fondos"));
     sub.add_named(&scroll_docks, Some("docks"));
     sub.add_named(&scroll_atajos, Some("atajos"));
     sub.add_named(&scroll_sddm, Some("sddm"));

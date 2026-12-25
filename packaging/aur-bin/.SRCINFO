@@ -1,6 +1,6 @@
 pkgbase = gea-bin
 	pkgdesc = Visual and reversible Linux desktop and dotfiles manager (prebuilt binary)
-	pkgver = 1.2.0
+	pkgver = 1.3.0
 	pkgrel = 1
 	url = https://github.com/pilahito/gea
 	arch = x86_64
@@ -19,7 +19,7 @@ pkgbase = gea-bin
 	optdepends = awww: static wallpaper daemon compatible with desktop widgets
 	provides = gea
 	conflicts = gea
-	source = gea-v1.2.0-x86_64.tar.gz::https://github.com/pilahito/gea/releases/download/v1.2.0/gea-v1.2.0-x86_64.tar.gz
+	source = gea-v1.3.0-x86_64.tar.gz::https://github.com/pilahito/gea/releases/download/v1.3.0/gea-v1.3.0-x86_64.tar.gz
 	sha256sums = SKIP
 
 pkgname = gea-bin

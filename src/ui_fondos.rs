@@ -1,7 +1,10 @@
 //! Sub-pestaña GTK4 «Fondos» (estilo Wallpaper Engine multi-pestaña) integrada en `Personalizar`.
 //! Pestañas: Biblioteca · Animados · Imágenes · Presentación · Efectos · Steam Workshop · Online.
 
-use gea::fondos::{self, ConfigFondos, FondoOnline, ItemFondo, TipoFondo, TRANSICIONES_VALIDAS};
+use gea::fondos::{
+    self, ConfigFondos, EstiloFondoGenerado, FondoOnline, ItemFondo, ParamsGenerarFondo, TipoFondo,
+    TRANSICIONES_VALIDAS,
+};
 use gea::idioma::tr;
 use gea::{juego, previews, rutas};
 use gtk4::{
@@ -152,6 +155,7 @@ struct CtxFondos {
     ruta_cfg: PathBuf,
     estado: Label,
     texto_buscar: Rc<RefCell<String>>,
+    coleccion: Rc<RefCell<String>>,
     solo_favoritos: Rc<Cell<bool>>,
     on_extraer_paleta: Option<CallbackPaleta>,
 }
@@ -166,6 +170,7 @@ fn poblar_grilla(
         grilla.remove(&child);
     }
     let query = ctx.texto_buscar.borrow().to_lowercase();
+    let col_sel = ctx.coleccion.borrow().clone();
     let solo_fav = ctx.solo_favoritos.get();
     let activo_path = ctx.cfg.borrow().fondo_activo.clone();
 
@@ -175,6 +180,9 @@ fn poblar_grilla(
         .iter()
         .filter(|it| match filtro {
             FiltroGrilla::Biblioteca => {
+                if !col_sel.is_empty() && col_sel != "*" && it.carpeta != col_sel {
+                    return false;
+                }
                 if solo_fav && !fondos::es_favorito(&ctx.cfg.borrow(), &it.id) {
                     return false;
                 }
@@ -370,6 +378,7 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
         ruta_cfg: ruta_cfg.clone(),
         estado: estado.clone(),
         texto_buscar: Rc::new(RefCell::new(String::new())),
+        coleccion: Rc::new(RefCell::new("*".to_string())),
         solo_favoritos: Rc::new(Cell::new(false)),
         on_extraer_paleta,
     };
@@ -386,8 +395,13 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
     let search_bib = SearchEntry::new();
     search_bib.set_placeholder_text(Some(tr("wall.buscar_hint")));
     search_bib.set_hexpand(true);
+    let dd_col = DropDown::from_strings(&[tr("wall.coleccion_todas")]);
+    let colecciones_ids: Rc<RefCell<Vec<String>>> = Rc::new(RefCell::new(vec!["*".to_string()]));
+    let actualizando_cols = Rc::new(Cell::new(false));
     let cb_solo_fav = CheckButton::with_label(tr("wall.solo_favs"));
     fila_busq.append(&search_bib);
+    fila_busq.append(&secundario(tr("wall.coleccion")));
+    fila_busq.append(&dd_col);
     fila_busq.append(&cb_solo_fav);
     tab_bib.append(&fila_busq);
 
@@ -637,7 +651,86 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
     grilla_on.insert(&vacio_on, -1);
     tab_on.append(&scroll_on);
 
-    // Montar las 7 pestañas
+    // ---- 8. Crear (generador local PNG en Rust puro) ----
+    let tab_crear = GBox::new(Orientation::Vertical, 12);
+    let card_crear = GBox::new(Orientation::Vertical, 10);
+    card_crear.add_css_class("gea-card");
+    card_crear.append(&titulo_seccion(tr("wall.crear_titulo")));
+    card_crear.append(&secundario(tr("wall.crear_desc")));
+
+    let estilos_crear = [
+        EstiloFondoGenerado::Degradado,
+        EstiloFondoGenerado::Aurora,
+        EstiloFondoGenerado::Cyberpunk,
+        EstiloFondoGenerado::Grano,
+    ];
+    let dd_estilo = DropDown::from_strings(&[
+        tr("wall.crear_estilo_degradado"),
+        tr("wall.crear_estilo_aurora"),
+        tr("wall.crear_estilo_cyberpunk"),
+        tr("wall.crear_estilo_grano"),
+    ]);
+    let resoluciones = [(1920u32, 1080u32), (2560u32, 1440u32)];
+    let dd_res = DropDown::from_strings(&["1920×1080", "2560×1440"]);
+
+    let fila_er = GBox::new(Orientation::Horizontal, 10);
+    fila_er.append(&secundario(tr("wall.crear_estilo")));
+    fila_er.append(&dd_estilo);
+    fila_er.append(&secundario(tr("wall.crear_resolucion")));
+    fila_er.append(&dd_res);
+    card_crear.append(&fila_er);
+
+    let pal_init = fondos::paleta_actual_gea();
+    let ent_c0 = Entry::builder()
+        .text(fondos::rgb_a_hex(pal_init[0]))
+        .width_chars(9)
+        .build();
+    let ent_c1 = Entry::builder()
+        .text(fondos::rgb_a_hex(pal_init[1]))
+        .width_chars(9)
+        .build();
+    let ent_c2 = Entry::builder()
+        .text(fondos::rgb_a_hex(pal_init[2]))
+        .width_chars(9)
+        .build();
+    let btn_usar_pal = Button::with_label(tr("wall.crear_usar_paleta"));
+    let fila_cols = GBox::new(Orientation::Horizontal, 8);
+    fila_cols.append(&secundario(tr("wall.crear_colores")));
+    fila_cols.append(&ent_c0);
+    fila_cols.append(&ent_c1);
+    fila_cols.append(&ent_c2);
+    fila_cols.append(&btn_usar_pal);
+    card_crear.append(&fila_cols);
+
+    let ent_nom_crear = Entry::builder()
+        .placeholder_text(tr("wall.crear_nombre_hint"))
+        .hexpand(true)
+        .build();
+    let fila_nom = GBox::new(Orientation::Horizontal, 8);
+    fila_nom.append(&ent_nom_crear);
+    card_crear.append(&fila_nom);
+
+    let fila_acc_crear = GBox::new(Orientation::Horizontal, 8);
+    let btn_gen = Button::with_label(tr("wall.crear_generar"));
+    let btn_gen_ap = Button::with_label(tr("wall.crear_generar_aplicar"));
+    btn_gen_ap.add_css_class("suggested-action");
+    let btn_gen_pal = Button::with_label(tr("wall.extraer_paleta"));
+    btn_gen_pal.set_sensitive(ctx.on_extraer_paleta.is_some());
+    btn_gen_pal.set_visible(false);
+    fila_acc_crear.append(&btn_gen);
+    fila_acc_crear.append(&btn_gen_ap);
+    fila_acc_crear.append(&btn_gen_pal);
+    card_crear.append(&fila_acc_crear);
+    tab_crear.append(&card_crear);
+
+    let pic_creado = Picture::new();
+    pic_creado.set_size_request(-1, 220);
+    pic_creado.set_can_shrink(true);
+    pic_creado.add_css_class("gea-preview-box");
+    tab_crear.append(&pic_creado);
+    let ultimo_creado: Rc<RefCell<Option<PathBuf>>> = Rc::new(RefCell::new(None));
+
+    // Montar las 8 pestañas
     sub_stack.add_named(&tab_bib, Some("biblioteca"));
     sub_stack.add_named(&tab_anim, Some("animados"));
     sub_stack.add_named(&tab_img, Some("imagenes"));
@@ -645,6 +738,7 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
     sub_stack.add_named(&tab_ef, Some("efectos"));
     sub_stack.add_named(&tab_ws, Some("workshop"));
     sub_stack.add_named(&tab_on, Some("online"));
+    sub_stack.add_named(&tab_crear, Some("crear"));
 
     let pestanas = [
         ("biblioteca", tr("wall.tab_biblioteca")),
@@ -654,6 +748,7 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
         ("efectos", tr("wall.tab_efectos")),
         ("workshop", tr("wall.tab_workshop")),
         ("online", tr("wall.tab_online")),
+        ("crear", tr("wall.tab_crear")),
     ];
     let barra_pills = GBox::new(Orientation::Horizontal, 6);
     let mut btns_tabs = Vec::new();
@@ -717,16 +812,44 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
     let escanear: Rc<dyn Fn()> = Rc::new({
         let ctx_c = ctx.clone();
         let rep = repintar_todo.clone();
+        let dd_col_c = dd_col.clone();
+        let cols_ids = colecciones_ids.clone();
+        let act_flag = actualizando_cols.clone();
         move || {
             let carpetas = carpetas_completas(&ctx_c.cfg.borrow());
             let ctx2 = ctx_c.clone();
             let rep2 = rep.clone();
+            let dd_col2 = dd_col_c.clone();
+            let cols_ids2 = cols_ids.clone();
+            let act_flag2 = act_flag.clone();
             fondo_bg(
                 move || fondos::escanear_fondos(&carpetas),
                 move |res| {
                     let n = res.len();
+                    let nuevas_cols = fondos::listar_colecciones(&res);
                     *ctx2.items.borrow_mut() = res;
-                    ctx2.estado.set_label(&format!("{n} fondos detectados"));
+
+                    // Actualizar lista de colecciones sin perder la selección si sigue existiendo.
+                    let actual = ctx2.coleccion.borrow().clone();
+                    let mut ids = vec!["*".to_string()];
+                    let mut etiquetas = vec![tr("wall.coleccion_todas").to_string()];
+                    for col in nuevas_cols {
+                        etiquetas.push(col.clone());
+                        ids.push(col);
+                    }
+                    let pos = ids.iter().position(|x| x == &actual).unwrap_or(0);
+                    if pos == 0 {
+                        *ctx2.coleccion.borrow_mut() = "*".to_string();
+                    }
+                    let refs: Vec<&str> = etiquetas.iter().map(String::as_str).collect();
+                    act_flag2.set(true);
+                    dd_col2.set_model(Some(&gtk4::StringList::new(&refs)));
+                    dd_col2.set_selected(pos as u32);
+                    act_flag2.set(false);
+                    *cols_ids2.borrow_mut() = ids;
+
+                    ctx2.estado
+                        .set_label(&format!("{n} {}", tr("wall.detectados_fmt")));
                     rep2();
                 },
             );
@@ -840,8 +963,11 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
                             return;
                         }
                     };
-                    ctx2.estado
-                        .set_label(&format!("{} resultados online", lista.len()));
+                    ctx2.estado.set_label(&format!(
+                        "{} {}",
+                        lista.len(),
+                        tr("wall.resultados_online")
+                    ));
                     for f in lista.into_iter().take(18) {
                         let card = GBox::new(Orientation::Vertical, 6);
                         card.add_css_class("gea-card");
@@ -923,6 +1049,131 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
     // Conexiones de controles
     {
         let ctx_c = ctx.clone();
+        let cols_ids = colecciones_ids.clone();
+        let act_flag = actualizando_cols.clone();
+        let rep = repintar_todo.clone();
+        dd_col.connect_selected_notify(move |dd| {
+            if act_flag.get() {
+                return;
+            }
+            let sel = cols_ids
+                .borrow()
+                .get(dd.selected() as usize)
+                .cloned()
+                .unwrap_or_else(|| "*".to_string());
+            *ctx_c.coleccion.borrow_mut() = sel;
+            rep();
+        });
+    }
+    {
+        let c0 = ent_c0.clone();
+        let c1 = ent_c1.clone();
+        let c2 = ent_c2.clone();
+        btn_usar_pal.connect_clicked(move |_| {
+            let pal = fondos::paleta_actual_gea();
+            c0.set_text(&fondos::rgb_a_hex(pal[0]));
+            c1.set_text(&fondos::rgb_a_hex(pal[1]));
+            c2.set_text(&fondos::rgb_a_hex(pal[2]));
+        });
+    }
+    {
+        let lanzar_crear = {
+            let ctx_c = ctx.clone();
+            let dd_est = dd_estilo.clone();
+            let dd_r = dd_res.clone();
+            let e0 = ent_c0.clone();
+            let e1 = ent_c1.clone();
+            let e2 = ent_c2.clone();
+            let e_nom = ent_nom_crear.clone();
+            let pic_c = pic_creado.clone();
+            let ult = ultimo_creado.clone();
+            let b_pal = btn_gen_pal.clone();
+            let esc = escanear.clone();
+            let rep = repintar_todo.clone();
+            Rc::new(move |btn: &Button, aplicar_al_terminar: bool| {
+                let (Some(c0), Some(c1), Some(c2)) = (
+                    fondos::parsear_hex_rgb(&e0.text()),
+                    fondos::parsear_hex_rgb(&e1.text()),
+                    fondos::parsear_hex_rgb(&e2.text()),
+                ) else {
+                    ctx_c.estado.set_label(tr("wall.crear_color_invalido"));
+                    return;
+                };
+                let estilo = estilos_crear
+                    .get(dd_est.selected() as usize)
+                    .copied()
+                    .unwrap_or(EstiloFondoGenerado::Degradado);
+                let (ancho, alto) = resoluciones
+                    .get(dd_r.selected() as usize)
+                    .copied()
+                    .unwrap_or((1920, 1080));
+                let params = ParamsGenerarFondo {
+                    estilo,
+                    ancho,
+                    alto,
+                    colores: [c0, c1, c2],
+                    nombre: e_nom.text().to_string(),
+                    semilla: semilla_actual(),
+                };
+                let dest = fondos::carpeta_creados();
+                let mut copia_cfg = ctx_c.cfg.borrow().clone();
+                btn.set_sensitive(false);
+                ctx_c.estado.set_label(tr("wall.crear_generando"));
+                let b2 = btn.clone();
+                let ctx2 = ctx_c.clone();
+                let pic2 = pic_c.clone();
+                let ult2 = ult.clone();
+                let b_pal2 = b_pal.clone();
+                let esc2 = esc.clone();
+                let rep2 = rep.clone();
+                fondo_bg(
+                    move || {
+                        let item = fondos::crear_y_guardar_fondo(&params, &dest)?;
+                        let msg = if aplicar_al_terminar {
+                            fondos::aplicar_fondo(&item, &mut copia_cfg)?
+                        } else {
+                            tr("wall.crear_guardado").to_string()
+                        };
+                        Ok::<_, String>((item, msg, copia_cfg))
+                    },
+                    move |res| {
+                        b2.set_sensitive(true);
+                        match res {
+                            Ok((item, msg, nueva_cfg)) => {
+                                pic2.set_filename(Some(&item.ruta));
+                                *ult2.borrow_mut() = Some(item.ruta);
+                                if ctx2.on_extraer_paleta.is_some() {
+                                    b_pal2.set_visible(true);
+                                }
+                                if aplicar_al_terminar {
+                                    *ctx2.cfg.borrow_mut() = nueva_cfg;
+                                    let _ = fondos::guardar_en(&ctx2.ruta_cfg, &ctx2.cfg.borrow());
+                                }
+                                ctx2.estado.set_label(&msg);
+                                esc2();
+                                rep2();
+                            }
+                            Err(e) => ctx2.estado.set_label(&e),
+                        }
+                    },
+                );
+            })
+        };
+        let l1 = lanzar_crear.clone();
+        btn_gen.connect_clicked(move |b| l1(b, false));
+        let l2 = lanzar_crear;
+        btn_gen_ap.connect_clicked(move |b| l2(b, true));
+        if let Some(cb_pal) = ctx.on_extraer_paleta.clone() {
+            let ult = ultimo_creado.clone();
+            btn_gen_pal.connect_clicked(move |_| {
+                if let Some(p) = ult.borrow().clone() {
+                    cb_pal(p);
+                }
+            });
+        }
+    }
+    {
+        let ctx_c = ctx.clone();
         let rep = repintar_todo.clone();
         search_bib.connect_search_changed(move |se| {
             *ctx_c.texto_buscar.borrow_mut() = se.text().to_string();
@@ -960,9 +1211,7 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
             let txt = entry_dir.text().trim().to_string();
             let p = PathBuf::from(&txt);
             if txt.is_empty() || !p.is_absolute() || !p.is_dir() {
-                ctx_c
-                    .estado
-                    .set_label("Indica una carpeta absoluta existente.");
+                ctx_c.estado.set_label(tr("wall.carpeta_invalida"));
                 return;
             }
             {

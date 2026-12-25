@@ -338,7 +338,7 @@ pub fn abrir_dialogo_unixporn(
                         Ok(_) => {
                             b.set_label(tr("up.guardado"));
                             b.set_sensitive(false);
-                            est.set_label("Repositorio añadido a Mi biblioteca.");
+                            est.set_label(tr("up.repo_anadido"));
                         }
                         Err(e) => est.set_label(&e),
                     });
@@ -352,7 +352,7 @@ pub fn abrir_dialogo_unixporn(
                     let pr = pintar_ref.clone();
                     btn_op.connect_clicked(move |b| {
                         b.set_sensitive(false);
-                        est.set_label("Buscando enlace de dotfiles en comentario del autor...");
+                        est.set_label(tr("up.buscando_op"));
                         let r2 = r.clone();
                         let r3 = r.clone();
                         let pid2 = pid.clone();
@@ -395,7 +395,7 @@ pub fn abrir_dialogo_unixporn(
                     let dc = dlg_close.clone();
                     btn_pal.connect_clicked(move |b| {
                         b.set_sensitive(false);
-                        est.set_label("Descargando captura para extraer paleta...");
+                        est.set_label(tr("up.descargando_paleta"));
                         let u = img_url.clone();
                         let pid2 = pid.clone();
                         let est2 = est.clone();
@@ -535,7 +535,7 @@ pub fn abrir_dialogo_unixporn(
                 return;
             }
             btn.set_sensitive(false);
-            est.set_label("Consultando r/unixporn de forma segura...");
+            est.set_label(tr("up.consultando"));
             let esc = escaneando.clone();
             let b = btn.clone();
             let est2 = est.clone();

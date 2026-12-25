@@ -98,7 +98,10 @@ impl Descubridor {
 /// Pasa un candidato a favorito: entra en la biblioteca como no verificado.
 pub fn marcar_favorito(lib: &mut Biblioteca, c: &Candidato) -> Result<(), String> {
     lib.anadir_url(&c.url)?;
-    let e: &mut Entrada = lib.entradas.last_mut().expect("recién añadida");
+    let e: &mut Entrada = lib
+        .entradas
+        .last_mut()
+        .ok_or_else(|| "No se pudo marcar el favorito.".to_string())?;
     e.favorito = true;
     Ok(())
 }

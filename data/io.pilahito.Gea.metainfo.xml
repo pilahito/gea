@@ -40,6 +40,24 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.3.0" date="2026-12-25">
+      <description>
+        <p>
+          Promoted Wallpapers to a dedicated top-level section with 8 tabs (Library with
+          collection/subfolder filters, Animated, Images, Slideshow, Effects, Steam Workshop,
+          Wallhaven SFW Online, and a pure-Rust local PNG generator Create tab with Gea palette
+          integration), added native Umbriel/Mandara/Monstar/Dux Files/Helix detection, eliminated
+          all production unwrap/expect calls, and finalized full EN/ES UI localization.
+        </p>
+        <p xml:lang="es">
+          Fondos promovido a sección principal independiente con 8 pestañas (Biblioteca con filtro
+          por colecciones/subcarpetas, Animados, Imágenes, Presentación, Efectos, Steam Workshop,
+          Online Wallhaven SFW y pestaña Crear con generador PNG en Rust puro integrado con la
+          paleta de Gea), soporte nativo para Umbriel/Mandara/Monstar/Dux Files/Helix, eliminación
+          de todos los unwrap/expect en producción y traducción EN/ES completada.
+        </p>
+      </description>
+    </release>
     <release version="1.2.0" date="2026-12-25">
       <description>
         <p>

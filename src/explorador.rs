@@ -563,7 +563,9 @@ impl Explorador {
                 .find(|i| f.acepta(ORDEN_BARRIDA[*i]))
                 .unwrap_or(0);
             let k = categoria.unwrap_or(ORDEN_BARRIDA[cursor]);
-            let (_, _, consulta) = CATEGORIAS.iter().find(|(id, _, _)| *id == k).unwrap();
+            let Some((_, _, consulta)) = CATEGORIAS.iter().find(|(id, _, _)| *id == k) else {
+                continue;
+            };
             let clave = if f == Fuente::GitHub {
                 k.to_owned()
             } else {

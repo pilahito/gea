@@ -129,7 +129,7 @@ pub fn parsear_catalogo(json: &str) -> Result<Vec<Shell>, String> {
 
 /// Carga siempre el catálogo embebido (`assets/catalogo.json`), garantizando modo offline.
 pub fn cargar_embebido() -> Vec<Shell> {
-    parsear_catalogo(CATALOGO_EMBEBIDO).expect("assets/catalogo.json debe ser válido")
+    parsear_catalogo(CATALOGO_EMBEBIDO).unwrap_or_default()
 }
 
 /// Carga desde la caché si existe, no es symlink y es válida; en caso contrario usa el embebido.
