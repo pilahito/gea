@@ -1,5 +1,6 @@
 //! Diálogo / panel GTK4 para el escáner incremental de `r/unixporn` con historial persistente.
 
+use gea::idioma::tr;
 use gea::{galeria, previews, rutas, unixporn};
 use gtk4::{
     glib, prelude::*, Box as GBox, Button, FlowBox, Label, Orientation, Picture, ScrolledWindow,
@@ -106,7 +107,7 @@ pub fn abrir_dialogo_unixporn(
     let escaneando = Rc::new(Cell::new(false));
 
     let d = gtk4::Dialog::builder()
-        .title("r/unixporn · Historial persistente")
+        .title(tr("up.titulo_dlg"))
         .modal(true)
         .default_width(960)
         .default_height(700)
@@ -114,7 +115,7 @@ pub fn abrir_dialogo_unixporn(
     if let Some(w) = ancla.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
         d.set_transient_for(Some(&w));
     }
-    d.add_button("Cerrar", gtk4::ResponseType::Close);
+    d.add_button(tr("comun.cerrar"), gtk4::ResponseType::Close);
     let dlg_c = d.clone();
     d.connect_response(move |_, _| dlg_c.close());
 
@@ -126,17 +127,17 @@ pub fn abrir_dialogo_unixporn(
 
     // Cabecera de control
     let cab = GBox::new(Orientation::Horizontal, 10);
-    let titulo = texto("r/unixporn · Descubrimientos e historial local");
+    let titulo = texto(tr("up.cabecera"));
     titulo.add_css_class("gea-card-title");
     titulo.set_hexpand(true);
-    let sw_lbl = secundario("Auto-escaneo");
+    let sw_lbl = secundario(tr("up.auto"));
     let sw_auto = Switch::new();
     sw_auto.set_active(hist.borrow().config.auto_escaneo);
     sw_auto.set_valign(gtk4::Align::Center);
-    let btn_escanear = Button::with_label("Escanear ahora");
+    let btn_escanear = Button::with_label(tr("up.escanear"));
     btn_escanear.add_css_class("suggested-action");
-    let btn_leido = Button::with_label("Marcar leído");
-    let btn_limpiar = Button::with_label("Limpiar no fav.");
+    let btn_leido = Button::with_label(tr("up.leido"));
+    let btn_limpiar = Button::with_label(tr("up.limpiar"));
     cab.append(&titulo);
     cab.append(&sw_lbl);
     cab.append(&sw_auto);
@@ -152,10 +153,10 @@ pub fn abrir_dialogo_unixporn(
     let fila_estado = GBox::new(Orientation::Horizontal, 6);
     let mut btns_estado: Vec<(FiltroEstado, Button)> = Vec::new();
     for (fe, nom) in [
-        (FiltroEstado::Todos, "Todo el historial"),
-        (FiltroEstado::Nuevos, "Nuevos"),
-        (FiltroEstado::Dotfiles, "Con dotfiles"),
-        (FiltroEstado::Favoritos, "Favoritos"),
+        (FiltroEstado::Todos, tr("up.todo")),
+        (FiltroEstado::Nuevos, tr("up.nuevos")),
+        (FiltroEstado::Dotfiles, tr("up.con_dotfiles")),
+        (FiltroEstado::Favoritos, tr("up.favoritos")),
     ] {
         let b = Button::with_label(nom);
         b.add_css_class("gea-pill");
@@ -244,12 +245,10 @@ pub fn abrir_dialogo_unixporn(
             if filtradas.is_empty() {
                 let c = GBox::new(Orientation::Vertical, 6);
                 c.add_css_class("gea-card");
-                let t = texto("No hay publicaciones que coincidan con este filtro.");
+                let t = texto(tr("up.vacio_titulo"));
                 t.add_css_class("gea-card-title");
                 c.append(&t);
-                c.append(&secundario(
-                    "Pulsa «Escanear ahora» para consultar el feed público de r/unixporn.",
-                ));
+                c.append(&secundario(tr("up.vacio_sub")));
                 grilla.insert(&c, -1);
                 return;
             }
@@ -272,18 +271,18 @@ pub fn abrir_dialogo_unixporn(
                 // Chips: Nuevo + clasificación + etiquetas
                 let chips = GBox::new(Orientation::Horizontal, 6);
                 if post.es_nuevo {
-                    let b = Label::new(Some("Nuevo"));
+                    let b = Label::new(Some(tr("up.nuevo")));
                     b.add_css_class("gea-pill");
                     chips.append(&b);
                 }
                 let clasif_txt = if post.tiene_dotfiles() {
                     if let Some(lic) = &post.licencia_repo {
-                        format!("Dotfiles detectados · {lic}")
+                        format!("{} · {lic}", tr("up.dotfiles_ok"))
                     } else {
-                        "Dotfiles detectados".to_string()
+                        tr("up.dotfiles_ok").to_string()
                     }
                 } else {
-                    "Solo inspiración".to_string()
+                    tr("up.solo_insp").to_string()
                 };
                 let chip_cls = Label::new(Some(&clasif_txt));
                 chip_cls.add_css_class("gea-pill");
@@ -332,12 +331,12 @@ pub fn abrir_dialogo_unixporn(
                 acciones.append(&btn_fav);
 
                 if let Some(repo) = post.repo_principal.clone() {
-                    let btn_guardar = Button::with_label("Guardar repo");
+                    let btn_guardar = Button::with_label(tr("up.guardar_repo"));
                     btn_guardar.add_css_class("suggested-action");
                     let est = estado_lbl.clone();
                     btn_guardar.connect_clicked(move |b| match galeria::guardar_url(&repo, true) {
                         Ok(_) => {
-                            b.set_label("Guardado");
+                            b.set_label(tr("up.guardado"));
                             b.set_sensitive(false);
                             est.set_label("Repositorio añadido a Mi biblioteca.");
                         }
@@ -345,7 +344,7 @@ pub fn abrir_dialogo_unixporn(
                     });
                     acciones.append(&btn_guardar);
                 } else if !post.comentarios_revisados {
-                    let btn_op = Button::with_label("Buscar repo (OP)");
+                    let btn_op = Button::with_label(tr("up.buscar_op"));
                     let r = ruta.clone();
                     let pid = post.post_id.clone();
                     let h = hist.clone();
@@ -389,7 +388,7 @@ pub fn abrir_dialogo_unixporn(
                 }
 
                 if let Some(img_url) = post.imagen_url.clone() {
-                    let btn_pal = Button::with_label("Extraer paleta");
+                    let btn_pal = Button::with_label(tr("up.extraer_paleta"));
                     let pid = post.post_id.clone();
                     let est = estado_lbl.clone();
                     let cb = on_extraer_paleta.clone();
@@ -420,7 +419,7 @@ pub fn abrir_dialogo_unixporn(
                     acciones.append(&btn_pal);
                 }
 
-                let btn_post = Button::with_label("Abrir");
+                let btn_post = Button::with_label(tr("up.abrir"));
                 let perm = post.permalink.clone();
                 btn_post.connect_clicked(move |_| {
                     let _ = gtk4::gio::AppInfo::launch_default_for_uri(

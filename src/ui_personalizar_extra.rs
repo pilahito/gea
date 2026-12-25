@@ -4,6 +4,7 @@
 
 use gea::diversion::{self, ConfigDiversion};
 use gea::docks_atajos::{self, ConfigDock, PresetDock, RegistroAtajos};
+use gea::idioma::tr;
 use gtk4::{prelude::*, Box as GBox, Button, CheckButton, Entry, Label, Orientation, Switch};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -31,14 +32,18 @@ pub fn panel_docks() -> GBox {
     c.set_margin_start(24);
     c.set_margin_end(24);
 
-    let tit = texto("Docks y barras · Preajustes");
+    let tit = texto(tr("dock.titulo"));
     tit.add_css_class("gea-page-title");
     c.append(&tit);
 
     let cfg = Rc::new(RefCell::new(docks_atajos::cargar_dock_en(
         &docks_atajos::ruta_docks(),
     )));
-    let estado = secundario(&format!("Estilo activo: {}", cfg.borrow().preset.nombre()));
+    let estado = secundario(&format!(
+        "{}: {}",
+        tr("dock.estilo_activo"),
+        cfg.borrow().preset.nombre()
+    ));
     c.append(&estado);
 
     for preset in PresetDock::todos() {
@@ -49,9 +54,9 @@ pub fn panel_docks() -> GBox {
         card.append(&t);
         card.append(&secundario(preset.descripcion()));
         let fila = GBox::new(Orientation::Horizontal, 8);
-        let btn_usar = Button::with_label("Usar este estilo");
+        let btn_usar = Button::with_label(tr("dock.usar"));
         btn_usar.add_css_class("suggested-action");
-        let btn_demo = Button::with_label("Vista previa en vivo");
+        let btn_demo = Button::with_label(tr("dock.preview"));
         {
             let cfg_c = cfg.clone();
             let est = estado.clone();
@@ -68,7 +73,11 @@ pub fn panel_docks() -> GBox {
                 match docks_atajos::guardar_dock_en(&docks_atajos::ruta_docks(), &nuevo) {
                     Ok(()) => {
                         *cfg_c.borrow_mut() = nuevo;
-                        est.set_label(&format!("Estilo guardado: {}", preset.nombre()));
+                        est.set_label(&format!(
+                            "{}: {}",
+                            tr("dock.estilo_guardado"),
+                            preset.nombre()
+                        ));
                     }
                     Err(e) => est.set_label(&e),
                 }
@@ -106,14 +115,18 @@ pub fn panel_atajos() -> GBox {
     c.set_margin_start(24);
     c.set_margin_end(24);
 
-    let tit = texto("Atajos de teclado · Perfiles");
+    let tit = texto(tr("keys.titulo"));
     tit.add_css_class("gea-page-title");
     c.append(&tit);
 
     let reg = Rc::new(RefCell::new(docks_atajos::cargar_atajos_en(
         &docks_atajos::ruta_atajos(),
     )));
-    let estado = secundario(&format!("Perfil activo: {}", reg.borrow().perfil_activo));
+    let estado = secundario(&format!(
+        "{}: {}",
+        tr("keys.perfil_activo"),
+        reg.borrow().perfil_activo
+    ));
     c.append(&estado);
 
     let perfiles: Vec<_> = reg.borrow().perfiles.clone();
@@ -129,7 +142,7 @@ pub fn panel_atajos() -> GBox {
                 a.modificadores, a.tecla, a.accion, a.descripcion
             )));
         }
-        let btn_act = Button::with_label("Activar perfil y previsualizar bloque");
+        let btn_act = Button::with_label(tr("keys.activar"));
         btn_act.add_css_class("suggested-action");
         {
             let reg_c = reg.clone();
@@ -168,42 +181,39 @@ pub fn panel_diversion() -> GBox {
     c.set_margin_start(24);
     c.set_margin_end(24);
 
-    let tit = texto("Diversión · Ganchos opcionales");
+    let tit = texto(tr("fun.titulo"));
     tit.add_css_class("gea-page-title");
     c.append(&tit);
 
     let card = GBox::new(Orientation::Vertical, 10);
     card.add_css_class("gea-card");
     let cfg = diversion::cargar_en(&diversion::ruta_diversion());
-    let sw_hab = CheckButton::with_label("Activar módulo Diversión (hooks desacoplados)");
+    let sw_hab = CheckButton::with_label(tr("fun.habilitar"));
     sw_hab.set_active(cfg.habilitado);
-    let sw_bienv = CheckButton::with_label("Pantalla / mensaje de bienvenida aleatorio");
+    let sw_bienv = CheckButton::with_label(tr("fun.bienvenida"));
     sw_bienv.set_active(cfg.bienvenida_aleatoria);
-    let sw_ff = CheckButton::with_label("Ejecutar fastfetch temático al abrir terminal");
+    let sw_ff = CheckButton::with_label(tr("fun.fastfetch"));
     sw_ff.set_active(cfg.fastfetch_tematico);
-    let sw_img =
-        CheckButton::with_label("Imagen/foto aleatoria al iniciar sesión o abrir terminal");
+    let sw_img = CheckButton::with_label(tr("fun.imagen"));
     sw_img.set_active(cfg.imagen_aleatoria_terminal);
-    let sw_anime = CheckButton::with_label("Widgets, textos e iconos anime divertidos");
+    let sw_anime = CheckButton::with_label(tr("fun.anime"));
     sw_anime.set_active(cfg.widgets_anime);
     let ent_dir = Entry::builder()
-        .placeholder_text("Carpeta absoluta de imágenes (opcional)")
+        .placeholder_text(tr("fun.dir_hint"))
         .text(cfg.carpeta_imagenes.as_deref().unwrap_or(""))
         .build();
     let ent_ff = Entry::builder()
-        .placeholder_text("Estilo fastfetch (clasico, anime, minimal…)")
+        .placeholder_text(tr("fun.ff_hint"))
         .text(&cfg.estilo_fastfetch)
         .build();
     let fila_txt = GBox::new(Orientation::Horizontal, 8);
     let sw_txt = Switch::new();
     sw_txt.set_active(cfg.textos_e_iconos_divertidos);
-    fila_txt.append(&texto("Textos e iconos divertidos en un clic"));
+    fila_txt.append(&texto(tr("fun.textos_iconos")));
     fila_txt.append(&sw_txt);
 
-    let estado = secundario(
-        "Los hooks se guardan en diversion.json y nunca modifican archivos del sistema sin tu acción.",
-    );
-    let btn_guardar = Button::with_label("Guardar ajustes de Diversión");
+    let estado = secundario(tr("fun.nota"));
+    let btn_guardar = Button::with_label(tr("fun.guardar"));
     btn_guardar.add_css_class("suggested-action");
 
     card.append(&sw_hab);
@@ -253,17 +263,17 @@ pub fn panel_diversion() -> GBox {
 
 #[allow(dead_code)]
 pub fn abrir_dialogo_docks(padre: &Button) {
-    abrir_modal(padre, "Docks y barras · Preajustes", panel_docks());
+    abrir_modal(padre, tr("dock.titulo"), panel_docks());
 }
 
 #[allow(dead_code)]
 pub fn abrir_dialogo_atajos(padre: &Button) {
-    abrir_modal(padre, "Atajos de teclado · Perfiles", panel_atajos());
+    abrir_modal(padre, tr("keys.titulo"), panel_atajos());
 }
 
 #[allow(dead_code)]
 pub fn abrir_dialogo_diversion(padre: &Button) {
-    abrir_modal(padre, "Diversión · Ganchos opcionales", panel_diversion());
+    abrir_modal(padre, tr("fun.titulo"), panel_diversion());
 }
 
 fn abrir_modal(padre: &Button, titulo: &str, contenido: GBox) {
@@ -276,7 +286,7 @@ fn abrir_modal(padre: &Button, titulo: &str, contenido: GBox) {
     if let Some(w) = padre.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
         d.set_transient_for(Some(&w));
     }
-    d.add_button("Cerrar", gtk4::ResponseType::Close);
+    d.add_button(tr("comun.cerrar"), gtk4::ResponseType::Close);
     d.connect_response(|d, _| d.close());
     d.content_area().append(&contenido);
     d.present();

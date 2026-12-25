@@ -39,19 +39,19 @@ impl PresetDock {
 
     pub fn nombre(self) -> &'static str {
         match self {
-            Self::MacosFlotante => "Dock flotante estilo macOS",
-            Self::DockLateral => "Dock lateral",
-            Self::BarraMinimalista => "Barra minimalista",
-            Self::IslasFlotantes => "Islas flotantes",
+            Self::MacosFlotante => crate::idioma::tr("dock.macos_nom"),
+            Self::DockLateral => crate::idioma::tr("dock.lateral_nom"),
+            Self::BarraMinimalista => crate::idioma::tr("dock.barra_nom"),
+            Self::IslasFlotantes => crate::idioma::tr("dock.islas_nom"),
         }
     }
 
     pub fn descripcion(self) -> &'static str {
         match self {
-            Self::MacosFlotante => "Dock inferior centrado, esquinas redondeadas, iconos grandes y ocultación automática opcional.",
-            Self::DockLateral => "Dock vertical compacto pegado al borde izquierdo o derecho para aprovechar toda la altura.",
-            Self::BarraMinimalista => "Barra superior fina y limpia con reloj, espacios de trabajo e indicadores esenciales.",
-            Self::IslasFlotantes => "Cápsulas/islas independientes flotantes en lugar de una barra continua de borde a borde.",
+            Self::MacosFlotante => crate::idioma::tr("dock.macos_desc"),
+            Self::DockLateral => crate::idioma::tr("dock.lateral_desc"),
+            Self::BarraMinimalista => crate::idioma::tr("dock.barra_desc"),
+            Self::IslasFlotantes => crate::idioma::tr("dock.islas_desc"),
         }
     }
 

@@ -2,6 +2,7 @@
 //! descargas reanudables, mini consola de prueba y lanzadores comunitarios).
 
 use gea::ia_local::{self, HardwareIa, RecursoIa, TipoRecursoIa};
+use gea::idioma::tr;
 use gtk4::{
     glib, prelude::*, Box as GBox, Button, CheckButton, Entry, Label, Orientation, ProgressBar,
     ScrolledWindow,
@@ -56,7 +57,7 @@ fn limpiar_box(b: &GBox) {
 /// Abre el panel de IA local (catálogo curado + búsqueda Hugging Face `.gguf` + descargas).
 pub fn abrir_dialogo_ia_local(padre: &Button) {
     let d = gtk4::Dialog::builder()
-        .title("IA local · Motores y modelos GGUF")
+        .title(tr("ai.titulo_dlg"))
         .modal(true)
         .default_width(780)
         .default_height(640)
@@ -64,7 +65,7 @@ pub fn abrir_dialogo_ia_local(padre: &Button) {
     if let Some(w) = padre.root().and_then(|r| r.downcast::<gtk4::Window>().ok()) {
         d.set_transient_for(Some(&w));
     }
-    d.add_button("Cerrar", gtk4::ResponseType::Close);
+    d.add_button(tr("comun.cerrar"), gtk4::ResponseType::Close);
     d.connect_response(|d, _| d.close());
     let panel = construir_panel_ia_local();
     d.content_area().append(&panel);
@@ -84,17 +85,17 @@ pub fn construir_panel_ia_local() -> GBox {
         vram_total_mb: 0,
         gpu_nombre: "Detectando…".into(),
     }));
-    let lbl_hw = texto("Detectando RAM y VRAM local…");
+    let lbl_hw = texto(tr("ai.detectando"));
     lbl_hw.add_css_class("gea-card");
     raiz.append(&lbl_hw);
 
     let barra_filtro = GBox::new(Orientation::Horizontal, 8);
     let q_entry = Entry::builder()
-        .placeholder_text("Filtrar catálogo o buscar .gguf en Hugging Face…")
+        .placeholder_text(tr("ai.filtro_hint"))
         .hexpand(true)
         .build();
-    let btn_hf = Button::with_label("Buscar en Hugging Face");
-    let solo_lic = CheckButton::with_label("Solo licencia declarada");
+    let btn_hf = Button::with_label(tr("ai.buscar_hf"));
+    let solo_lic = CheckButton::with_label(tr("cat.solo_licencia"));
     solo_lic.set_active(true);
     barra_filtro.append(&q_entry);
     barra_filtro.append(&solo_lic);
@@ -136,7 +137,7 @@ pub fn construir_panel_ia_local() -> GBox {
             let modelos = ia_local::filtrar_recursos(&todos, Some(TipoRecursoIa::Modelo), lic, &q);
 
             if !motores.is_empty() {
-                let h = texto("Motores y runtimes locales");
+                let h = texto(tr("ai.motores"));
                 h.add_css_class("gea-card-title");
                 lista_box.append(&h);
                 for r in motores {
@@ -144,7 +145,7 @@ pub fn construir_panel_ia_local() -> GBox {
                 }
             }
             if !modelos.is_empty() {
-                let h = texto("Modelos .gguf");
+                let h = texto(tr("ai.modelos"));
                 h.add_css_class("gea-card-title");
                 lista_box.append(&h);
                 for r in modelos {
@@ -217,17 +218,15 @@ pub fn construir_panel_ia_local() -> GBox {
     }
 
     // Mini consola rápida para probar un runtime local activo (llama-server / Ollama) y ver hooks MCP.
-    let exp_mcp = gtk4::Expander::new(Some("Consola de prueba rápida y ganchos MCP"));
+    let exp_mcp = gtk4::Expander::new(Some(tr("ai.consola")));
     let box_mcp = GBox::new(Orientation::Vertical, 6);
     box_mcp.set_margin_top(6);
     let fila_pr = GBox::new(Orientation::Horizontal, 8);
     let ent_pr = Entry::builder()
-        .placeholder_text(
-            "Escribe una pregunta de prueba para llama-server (:8080) u Ollama (:11434)…",
-        )
+        .placeholder_text(tr("ai.prompt_hint"))
         .hexpand(true)
         .build();
-    let btn_pr = Button::with_label("Probar");
+    let btn_pr = Button::with_label(tr("ai.probar"));
     let salida_pr = secundario(&format!(
         "Hooks MCP registrados: {}",
         ia_local::herramientas_mcp_gea()
@@ -304,9 +303,9 @@ fn tarjeta_recurso_ia(r: RecursoIa, hw: &HardwareIa, estado: Label) -> GBox {
     prog.set_hexpand(true);
 
     if let (Some(url_desc), Some(archivo)) = (r.descarga_url.clone(), r.archivo.clone()) {
-        let btn_desc = Button::with_label("Descargar");
+        let btn_desc = Button::with_label(tr("ai.descargar"));
         btn_desc.add_css_class("suggested-action");
-        let btn_pausa = Button::with_label("Pausar");
+        let btn_pausa = Button::with_label(tr("ai.pausar"));
         btn_pausa.set_visible(false);
         let cancel = Rc::new(RefCell::new(Arc::new(AtomicBool::new(false))));
         let sha = r.sha256.clone();
@@ -366,13 +365,13 @@ fn tarjeta_recurso_ia(r: RecursoIa, hw: &HardwareIa, estado: Label) -> GBox {
                             Ok(p) => {
                                 pr_done.set_fraction(1.0);
                                 est_done.set_label(&format!("Modelo guardado en {}", p.display()));
-                                b_done.set_label("Descargado");
+                                b_done.set_label(tr("ai.descargado"));
                             }
                             Err(e) => {
                                 pr_done.set_visible(false);
                                 est_done.set_label(&e);
                                 if e.contains("pausada") {
-                                    b_done.set_label("Reanudar");
+                                    b_done.set_label(tr("ai.reanudar"));
                                 }
                             }
                         }
@@ -385,7 +384,10 @@ fn tarjeta_recurso_ia(r: RecursoIa, hw: &HardwareIa, estado: Label) -> GBox {
     }
 
     if r.url.starts_with("https://") {
-        fila.append(&gtk4::LinkButton::with_label(&r.url, "Abrir proyecto"));
+        fila.append(&gtk4::LinkButton::with_label(
+            &r.url,
+            tr("sddm.abrir_proyecto"),
+        ));
     }
     card.append(&fila);
     card.append(&prog);
@@ -398,16 +400,16 @@ pub fn seccion_biblioteca_ia_y_lanzadores() -> GBox {
 
     let card_mod = GBox::new(Orientation::Vertical, 6);
     card_mod.add_css_class("gea-card");
-    let tit_mod = texto("IA local · Modelos descargados");
+    let tit_mod = texto(tr("ai.bib_titulo"));
     tit_mod.add_css_class("gea-card-title");
     card_mod.append(&tit_mod);
     let est_mod = secundario("");
     let lista_mod = GBox::new(Orientation::Vertical, 6);
     let fila_cab = GBox::new(Orientation::Horizontal, 8);
-    let btn_abrir_ia = Button::with_label("Explorar IA local");
+    let btn_abrir_ia = Button::with_label(tr("ai.explorar"));
     btn_abrir_ia.add_css_class("suggested-action");
     btn_abrir_ia.connect_clicked(abrir_dialogo_ia_local);
-    let btn_ref = Button::with_label("Refrescar");
+    let btn_ref = Button::with_label(tr("ai.refrescar"));
     fila_cab.append(&btn_abrir_ia);
     fila_cab.append(&btn_ref);
     card_mod.append(&fila_cab);
@@ -440,7 +442,7 @@ pub fn seccion_biblioteca_ia_y_lanzadores() -> GBox {
                     if m.parcial { " · parcial" } else { "" }
                 ));
                 l.set_hexpand(true);
-                let btn_del = Button::with_label("Eliminar");
+                let btn_del = Button::with_label(tr("ai.eliminar"));
                 let nom = m.nombre.clone();
                 let est = est_mod.clone();
                 let dir_del = dir.clone();
@@ -470,7 +472,7 @@ pub fn seccion_biblioteca_ia_y_lanzadores() -> GBox {
 
     let card_lanz = GBox::new(Orientation::Vertical, 6);
     card_lanz.add_css_class("gea-card");
-    let tit_lanz = texto("Lanzadores comunitarios");
+    let tit_lanz = texto(tr("ai.lanzadores"));
     tit_lanz.add_css_class("gea-card-title");
     card_lanz.append(&tit_lanz);
     for l in ia_local::lanzadores_curados() {

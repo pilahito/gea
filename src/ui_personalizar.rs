@@ -516,12 +516,12 @@ pub fn crear(apariencia: GBox) -> (GBox, Stack) {
     let scroll_diversion = envolver_scroll(crate::ui_personalizar_extra::panel_diversion());
 
     let pestanas: Vec<(&str, &str)> = vec![
-        ("colores", "Colores y tema"),
-        ("compositor", "Ajustes visuales"),
-        ("docks", "Docks"),
-        ("atajos", "Atajos"),
-        ("sddm", "Arranque (SDDM)"),
-        ("diversion", "Diversión"),
+        ("colores", gea::idioma::tr("pers.tab_colores")),
+        ("compositor", gea::idioma::tr("pers.tab_visuales")),
+        ("docks", gea::idioma::tr("pers.tab_docks")),
+        ("atajos", gea::idioma::tr("pers.tab_atajos")),
+        ("sddm", gea::idioma::tr("pers.tab_sddm")),
+        ("diversion", gea::idioma::tr("pers.tab_diversion")),
     ];
 
     sub.add_named(&apariencia, Some("colores"));

@@ -2314,7 +2314,7 @@ pub fn explorar_ui_con_paleta(on_extraer_paleta: Rc<dyn Fn(PathBuf)>) -> GBox {
         });
     }
     fila_rapida.append(&pill_unixporn);
-    let pill_ia = boton("IA local");
+    let pill_ia = boton(gea::idioma::tr("cat.ia_local"));
     pill_ia.add_css_class("gea-pill");
     pill_ia.connect_clicked(crate::ui_ia::abrir_dialogo_ia_local);
     fila_rapida.append(&pill_ia);

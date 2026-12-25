@@ -2,6 +2,7 @@
 //! `Opciones avanzadas` (junto a `Acerca de Gea` en `Sistema`, sin duplicar controles).
 
 use gea::arranque::{self, TemaSddm};
+use gea::idioma::tr;
 use gtk4::{prelude::*, Box as GBox, Button, Label, Orientation};
 
 fn texto(s: &str) -> Label {
@@ -27,7 +28,7 @@ pub fn panel_sddm() -> GBox {
     cont.set_margin_start(24);
     cont.set_margin_end(24);
 
-    let tit = texto("Inicio de sesión · SDDM");
+    let tit = texto(tr("sddm.titulo"));
     tit.add_css_class("gea-page-title");
     cont.append(&tit);
 
@@ -47,12 +48,10 @@ pub fn panel_sddm() -> GBox {
     resumen.add_css_class("gea-card");
     cont.append(&resumen);
 
-    let estado = secundario(
-        "Gea nunca ejecuta sudo en segundo plano. Al elegir un tema se guarda copia previa en $XDG_DATA_HOME/gea/sddm-backups/ y se muestra el comando seguro para aplicarlo o restaurarlo.",
-    );
+    let estado = secundario(tr("sddm.nota"));
     cont.append(&estado);
 
-    let b_rest = Button::with_label("Preparar restauración del respaldo previo");
+    let b_rest = Button::with_label(tr("sddm.restaurar"));
     b_rest.set_halign(gtk4::Align::Start);
     {
         let est_lbl = estado.clone();
@@ -74,7 +73,7 @@ pub fn panel_sddm() -> GBox {
     cont.append(&b_rest);
 
     if !est_sddm.temas_locales.is_empty() {
-        let h = texto("Temas SDDM detectados localmente");
+        let h = texto(tr("sddm.locales"));
         h.add_css_class("gea-card-title");
         cont.append(&h);
         for t in est_sddm.temas_locales {
@@ -86,8 +85,7 @@ pub fn panel_sddm() -> GBox {
         }
     }
 
-    let h_cur =
-        texto("Estilos SDDM curados (cristal esmerilado, fondos animados, anime/temporada)");
+    let h_cur = texto(tr("sddm.curados"));
     h_cur.add_css_class("gea-card-title");
     cont.append(&h_cur);
     for t in arranque::catalogo_estilos_sddm() {
@@ -117,7 +115,7 @@ fn tarjeta_sddm(t: TemaSddm, tema_actual: Option<String>, estado: Label) -> GBox
     card.append(&texto(&t.descripcion));
 
     let fila = GBox::new(Orientation::Horizontal, 8);
-    let btn_prep = Button::with_label("Preparar cambio seguro");
+    let btn_prep = Button::with_label(tr("sddm.preparar"));
     btn_prep.add_css_class("suggested-action");
     {
         let id = t.id.clone();
@@ -146,7 +144,10 @@ fn tarjeta_sddm(t: TemaSddm, tema_actual: Option<String>, estado: Label) -> GBox
     fila.append(&btn_prep);
     if let Some(url) = &t.url_proyecto {
         if url.starts_with("https://") {
-            fila.append(&gtk4::LinkButton::with_label(url, "Abrir proyecto"));
+            fila.append(&gtk4::LinkButton::with_label(
+                url,
+                tr("sddm.abrir_proyecto"),
+            ));
         }
     }
     card.append(&fila);
@@ -158,16 +159,12 @@ fn tarjeta_sddm(t: TemaSddm, tema_actual: Option<String>, estado: Label) -> GBox
 pub fn bloque_opciones_avanzadas() -> GBox {
     let card = GBox::new(Orientation::Vertical, 8);
     card.add_css_class("gea-card");
-    let tit = texto("Opciones avanzadas");
+    let tit = texto(tr("adv.titulo"));
     tit.add_css_class("gea-card-title");
     card.append(&tit);
-    card.append(&secundario(
-        "Docks, Atajos, Arranque (SDDM) y Diversión ahora tienen pestaña directa en «Personalizar». Aquí quedan los apartados avanzados de sistema.",
-    ));
+    card.append(&secundario(tr("adv.sub")));
 
-    let exp = gtk4::Expander::new(Some(
-        "Mostrar herramientas avanzadas (Calendarios, Widgets, Fondos dinámicos y Scripts)",
-    ));
+    let exp = gtk4::Expander::new(Some(tr("adv.expander")));
     exp.set_expanded(false);
     let cont = GBox::new(Orientation::Vertical, 8);
     cont.set_margin_top(8);
@@ -199,7 +196,7 @@ pub fn bloque_opciones_avanzadas() -> GBox {
     }
 
     let fila_btn = GBox::new(Orientation::Horizontal, 8);
-    let btn_ia = Button::with_label("Abrir IA local / MCP");
+    let btn_ia = Button::with_label(tr("adv.abrir_ia"));
     btn_ia.add_css_class("suggested-action");
     btn_ia.connect_clicked(crate::ui_ia::abrir_dialogo_ia_local);
     fila_btn.append(&btn_ia);
