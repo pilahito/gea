@@ -110,7 +110,7 @@ fn elegir_archivo(b: &Button, campo: &Entry) {
     });
     chooser.show();
 }
-pub fn crear() -> (CssProvider, GBox) {
+pub fn crear() -> (CssProvider, GBox, Rc<dyn Fn(PathBuf)>) {
     let proveedor = CssProvider::new();
     let prefs = Rc::new(RefCell::new(cargar()));
     let nombres = nombres_tema();
@@ -207,6 +207,8 @@ pub fn crear() -> (CssProvider, GBox) {
     let ac = actual.clone();
     let pr = proveedor.clone();
     let st = estado.clone();
+    let campo_paleta = campo.clone();
+    let generar_paleta = generar.clone();
     let list = lista.clone();
     let ms = mostrar.clone();
     generar.connect_clicked(move |b| {
@@ -361,5 +363,9 @@ pub fn crear() -> (CssProvider, GBox) {
             }
         });
     }
-    (proveedor, p)
+    let aplicar_imagen: Rc<dyn Fn(PathBuf)> = Rc::new(move |ruta_img: PathBuf| {
+        campo_paleta.set_text(&ruta_img.to_string_lossy());
+        generar_paleta.emit_clicked();
+    });
+    (proveedor, p, aplicar_imagen)
 }

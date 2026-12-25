@@ -2227,7 +2227,7 @@ fn fuentes_dialog(b: &Button, actualizar: Rc<dyn Fn()>) {
     d.present();
 }
 
-pub fn explorar_ui() -> GBox {
+pub fn explorar_ui_con_paleta(on_extraer_paleta: Rc<dyn Fn(PathBuf)>) -> GBox {
     let p = pagina(
         gea::idioma::tr("cat.titulo"),
         gea::idioma::tr("cat.subtitulo_explorar"),
@@ -2277,6 +2277,7 @@ pub fn explorar_ui() -> GBox {
         (gea::idioma::tr("cat.temas"), "temas"),
         (gea::idioma::tr("cat.iconos"), "iconos"),
         (gea::idioma::tr("cat.cursores"), "cursores"),
+        (gea::idioma::tr("cat.fuentes"), "fuentes"),
     ] {
         let b = boton(etiq);
         b.add_css_class("gea-pill");
@@ -2293,11 +2294,41 @@ pub fn explorar_ui() -> GBox {
         b.connect_clicked(move |_| cat_dd.set_selected(target_idx));
         fila_rapida.append(&b);
     }
+    let pill_unixporn = boton("r/unixporn");
+    pill_unixporn.add_css_class("gea-pill");
+    let actualizar_badge_up: Rc<dyn Fn(usize)> = Rc::new({
+        let b = pill_unixporn.clone();
+        move |nuevos: usize| {
+            if nuevos > 0 {
+                b.set_label(&format!("r/unixporn ({nuevos})"));
+            } else {
+                b.set_label("r/unixporn");
+            }
+        }
+    });
+    {
+        let on_pal = on_extraer_paleta.clone();
+        let on_cnt = actualizar_badge_up.clone();
+        pill_unixporn.connect_clicked(move |b| {
+            crate::ui_unixporn::abrir_dialogo_unixporn(b, on_pal.clone(), on_cnt.clone());
+        });
+    }
+    fila_rapida.append(&pill_unixporn);
     let pill_ia = boton("IA local");
     pill_ia.add_css_class("gea-pill");
     pill_ia.connect_clicked(crate::ui_ia::abrir_dialogo_ia_local);
     fila_rapida.append(&pill_ia);
-    p.append(&fila_rapida);
+    let scroll_rapida = ScrolledWindow::builder()
+        .hscrollbar_policy(gtk4::PolicyType::Automatic)
+        .vscrollbar_policy(gtk4::PolicyType::Never)
+        .hexpand(true)
+        .child(&fila_rapida)
+        .build();
+    p.append(&scroll_rapida);
+    crate::ui_unixporn::iniciar_auto_escaneo_fondo(
+        p.upcast_ref::<gtk4::Widget>(),
+        actualizar_badge_up,
+    );
     let estado = secundario("");
     p.append(&estado);
     let g = grilla();

@@ -304,6 +304,7 @@ pub const TEXTOS_UI: &[(&str, &str, &str)] = &[
     ("cat.temas", "Temas", "Themes"),
     ("cat.iconos", "Iconos", "Icons"),
     ("cat.cursores", "Cursores", "Cursors"),
+    ("cat.fuentes", "Fuentes", "Fonts"),
     ("cat.mas_capa", "+ Capa", "+ Layer"),
     ("cat.mas_perfil", "+ Perfil", "+ Profile"),
     ("cat.vista_previa", "Vista previa", "Preview"),

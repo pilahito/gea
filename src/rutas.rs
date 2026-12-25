@@ -77,6 +77,11 @@ pub fn ruta_pending() -> PathBuf {
     dir_datos().join("pending.json")
 }
 
+/// Ruta del historial persistente de `r/unixporn` (`$XDG_DATA_HOME/gea/unixporn_history.json`).
+pub fn ruta_unixporn_historial() -> PathBuf {
+    dir_datos().join("unixporn_history.json")
+}
+
 /// Ruta actual de `apariencia.json` en configuración.
 pub fn ruta_apariencia() -> PathBuf {
     dir_config().join("apariencia.json")

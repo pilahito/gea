@@ -8,6 +8,7 @@ mod ui_ia;
 mod ui_personalizar;
 mod ui_personalizar_extra;
 mod ui_tienda;
+mod ui_unixporn;
 
 use gea::biblioteca;
 use gea::modelos;
@@ -577,7 +578,8 @@ fn pagina_sistema() -> (GBox, Stack) {
 }
 
 fn construir(app: &Application) -> ApplicationWindow {
-    let (_proveedor, apariencia) = ui_apariencia::crear();
+    let (_proveedor, apariencia, aplicar_imagen_paleta) = ui_apariencia::crear();
+    let (personalizar_ui, personalizar_sub) = ui_personalizar::crear(apariencia);
     let stack = Stack::new();
     stack.set_hexpand(true);
     stack.set_hhomogeneous(false);
@@ -586,8 +588,19 @@ fn construir(app: &Application) -> ApplicationWindow {
     stack.set_transition_duration(160);
     let (sistema_ui, sistema_sub) = pagina_sistema();
 
+    let on_extraer_paleta: Rc<dyn Fn(std::path::PathBuf)> = Rc::new({
+        let stack = stack.clone();
+        let psub = personalizar_sub.clone();
+        let aplicar = aplicar_imagen_paleta.clone();
+        move |ruta_img| {
+            aplicar(ruta_img);
+            stack.set_visible_child_name("personalizar");
+            psub.set_visible_child_name("colores");
+        }
+    });
+
     stack.add_titled(
-        &ui_tienda::explorar_ui(),
+        &ui_tienda::explorar_ui_con_paleta(on_extraer_paleta),
         Some("catalogo"),
         gea::idioma::tr("tab.catalogo"),
     );
@@ -597,7 +610,7 @@ fn construir(app: &Application) -> ApplicationWindow {
         gea::idioma::tr("tab.biblioteca"),
     );
     stack.add_titled(
-        &ui_personalizar::crear(apariencia),
+        &personalizar_ui,
         Some("personalizar"),
         gea::idioma::tr("tab.personalizar"),
     );

@@ -501,7 +501,7 @@ fn envolver_scroll(contenido: GBox) -> ScrolledWindow {
 
 /// Construye la pestaña «Personalizar» con barra superior directa de 6 sub-pestañas pill
 /// (adaptable con scroll horizontal ligero para que no desborde en pantallas 1080p).
-pub fn crear(apariencia: GBox) -> GBox {
+pub fn crear(apariencia: GBox) -> (GBox, Stack) {
     let raiz = GBox::new(Orientation::Vertical, 10);
     raiz.set_margin_top(12);
     let sub = Stack::new();
@@ -573,5 +573,5 @@ pub fn crear(apariencia: GBox) -> GBox {
 
     raiz.append(&barra_scroll);
     raiz.append(&sub);
-    raiz
+    (raiz, sub)
 }

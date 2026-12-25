@@ -189,6 +189,15 @@ pub fn etiqueta_categoria_real(f: &Ficha) -> String {
         || texto.contains("iconos")
     {
         Some("iconos")
+    } else if texto.contains("font")
+        || texto.contains("fuente")
+        || texto.contains("tipografía")
+        || texto.contains("monaspace")
+        || texto.contains("iosevka")
+        || texto.contains("firacode")
+        || texto.contains("jetbrainsmono")
+    {
+        Some("fuentes")
     } else if texto.contains("wallpaper")
         || texto.contains("fondo de pantalla")
         || texto.contains("fondos")
@@ -693,6 +702,34 @@ pub fn fichas_curadas_todas() -> Vec<Ficha> {
             1543,
             "MIT",
         ),
+        (
+            "chubin/wttr.in",
+            "https://github.com/chubin/wttr.in",
+            "Widget y servicio de clima en terminal ideal para barras Waybar y paneles.",
+            30924,
+            "Apache-2.0",
+        ),
+        (
+            "xorg62/tty-clock",
+            "https://github.com/xorg62/tty-clock",
+            "Reloj digital minimalista para terminal compatible con escritorios tiling.",
+            1159,
+            "BSD-3-Clause",
+        ),
+        (
+            "pipeseroni/pipes.sh",
+            "https://github.com/pipeseroni/pipes.sh",
+            "Animación clásica de tuberías de colores para terminal y capturas rice.",
+            3067,
+            "MIT",
+        ),
+        (
+            "TheCrappyActionFigureMaster/fbonsai",
+            "https://github.com/TheCrappyActionFigureMaster/fbonsai",
+            "Generador de bonsái ASCII animado para terminal y ganchos de diversión.",
+            15,
+            "MIT",
+        ),
     ] {
         insertar("widgets", n, u, d, e, l);
     }
@@ -887,6 +924,61 @@ pub fn fichas_curadas_todas() -> Vec<Ficha> {
         ),
     ] {
         insertar("iconos", n, u, d, e, l);
+    }
+
+    // Fuentes (repositorios activos verificados HTTP 200 con licencia SPDX OFL-1.1)
+    for (n, u, d, e, l) in [
+        (
+            "tonsky/FiraCode",
+            "https://github.com/tonsky/FiraCode",
+            "Fuente monoespaciada con ligaduras de programación muy legible para terminal y editores.",
+            82259,
+            "OFL-1.1",
+        ),
+        (
+            "subframe7536/maple-font",
+            "https://github.com/subframe7536/maple-font",
+            "Tipografía monoespaciada redondeada de estilo moderno con iconos Nerd Font opcionales.",
+            30449,
+            "OFL-1.1",
+        ),
+        (
+            "be5invis/Iosevka",
+            "https://github.com/be5invis/Iosevka",
+            "Fuente monoespaciada estrecha y muy personalizable pensada para terminales y paneles.",
+            23568,
+            "OFL-1.1",
+        ),
+        (
+            "rsms/inter",
+            "https://github.com/rsms/inter",
+            "Tipografía sans-serif nítida diseñada específicamente para interfaces de escritorio.",
+            20228,
+            "OFL-1.1",
+        ),
+        (
+            "githubnext/monaspace",
+            "https://github.com/githubnext/monaspace",
+            "Superfamilia de fuentes monoespaciadas modernas para código y consolas Linux.",
+            19993,
+            "OFL-1.1",
+        ),
+        (
+            "JetBrains/JetBrainsMono",
+            "https://github.com/JetBrains/JetBrainsMono",
+            "Fuente diseñada para lectura prolongada de código con soporte completo de ligaduras.",
+            13294,
+            "OFL-1.1",
+        ),
+        (
+            "Gissio/font_DotMatrix",
+            "https://github.com/Gissio/font_DotMatrix",
+            "Tipografía de matriz de puntos retro ideal para relojes, widgets y estética minimalista.",
+            294,
+            "OFL-1.1",
+        ),
+    ] {
+        insertar("fuentes", n, u, d, e, l);
     }
 
     mapa.into_values().collect()
@@ -1133,7 +1225,9 @@ mod tests {
                 f.candidato.nombre_completo
             );
         }
-        for cat in ["widgets", "docks", "fondos", "temas", "iconos", "cursores"] {
+        for cat in [
+            "widgets", "docks", "fondos", "temas", "iconos", "cursores", "fuentes",
+        ] {
             let n = todas
                 .iter()
                 .filter(|f| f.categorias.iter().any(|c| c == cat))
