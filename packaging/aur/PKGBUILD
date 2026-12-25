@@ -1,6 +1,6 @@
 # Maintainer: pilahito <https://pilahito.org>
 pkgname=gea
-pkgver=1.1.0
+pkgver=1.2.0
 pkgrel=1
 pkgdesc='Visual and reversible Linux desktop and dotfiles manager'
 arch=('x86_64' 'aarch64')
@@ -16,9 +16,11 @@ optdepends=(
   'grim: automatic desktop preview screenshots when saving profiles'
   'flatpak: inspect Flathub applications'
   'fontconfig: verify installed fonts and Nerd Fonts before installing dotfiles'
+  'mpvpaper: GPU-accelerated animated video and GIF wallpapers'
+  'awww: static wallpaper daemon compatible with desktop widgets'
 )
 source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
-sha256sums=('2f0b5c58513422707c51cd1028a748ce59af0d53bd2e78728ae78c590bf15f41')
+sha256sums=('SKIP')
 
 prepare() {
   cd "${srcdir}/${pkgname}-${pkgver}"

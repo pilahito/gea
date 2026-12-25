@@ -40,6 +40,26 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.2.0" date="2026-12-25">
+      <description>
+        <p>
+          Added Wallpaper Engine-style wallpaper manager (awww/swww static images, GPU-accelerated
+          mpvpaper video/GIF playback with game auto-pause, Steam Workshop scenes), direct
+          Customize sub-tabs (Colors, Visual tweaks, Wallpapers, Docks, Shortcuts, SDDM, Fun),
+          window decorations toggle (hyprbars), incremental r/unixporn scanner with persistent
+          history and palette extraction, curated offline Fonts category, non-modal live demo with
+          +30 s extension and Try Live controls, and complete EN/ES localization.
+        </p>
+        <p xml:lang="es">
+          Motor de fondos estilo Wallpaper Engine (imágenes con awww/swww, vídeos y GIFs GPU con
+          mpvpaper y auto-pausa en juegos, escenas de Steam Workshop), sub-pestañas directas en
+          Personalizar (Colores, Ajustes visuales, Fondos, Docks, Atajos, SDDM, Diversión),
+          control de decoración hyprbars, escáner incremental de r/unixporn con historial y
+          extracción de paleta, categoría offline de Fuentes, Demo en vivo no modal con +30 s y
+          Probar en vivo, y traducción EN/ES completa.
+        </p>
+      </description>
+    </release>
     <release version="1.1.0" date="2026-12-24">
       <description>
         <p>

@@ -1,6 +1,6 @@
 pkgbase = gea
 	pkgdesc = Visual and reversible Linux desktop and dotfiles manager
-	pkgver = 1.1.0
+	pkgver = 1.2.0
 	pkgrel = 1
 	url = https://github.com/pilahito/gea
 	arch = x86_64
@@ -17,7 +17,9 @@ pkgbase = gea
 	optdepends = grim: automatic desktop preview screenshots when saving profiles
 	optdepends = flatpak: inspect Flathub applications
 	optdepends = fontconfig: verify installed fonts and Nerd Fonts before installing dotfiles
-	source = gea-1.1.0.tar.gz::https://github.com/pilahito/gea/archive/refs/tags/v1.1.0.tar.gz
-	sha256sums = 2f0b5c58513422707c51cd1028a748ce59af0d53bd2e78728ae78c590bf15f41
+	optdepends = mpvpaper: GPU-accelerated animated video and GIF wallpapers
+	optdepends = awww: static wallpaper daemon compatible with desktop widgets
+	source = gea-1.2.0.tar.gz::https://github.com/pilahito/gea/archive/refs/tags/v1.2.0.tar.gz
+	sha256sums = SKIP
 
 pkgname = gea
