@@ -580,25 +580,32 @@ fn pagina_sistema() -> (GBox, Stack) {
 
 fn construir(app: &Application) -> ApplicationWindow {
     let (_proveedor, apariencia, aplicar_imagen_paleta) = ui_apariencia::crear();
-    let (personalizar_ui, personalizar_sub) = ui_personalizar::crear(apariencia);
     let stack = Stack::new();
     stack.set_hexpand(true);
     stack.set_hhomogeneous(false);
     stack.set_vhomogeneous(false);
     stack.set_transition_type(gtk4::StackTransitionType::Crossfade);
     stack.set_transition_duration(160);
-    let (sistema_ui, sistema_sub) = pagina_sistema();
 
+    let psub_ref: std::rc::Rc<std::cell::RefCell<Option<Stack>>> =
+        std::rc::Rc::new(std::cell::RefCell::new(None));
     let on_extraer_paleta: Rc<dyn Fn(std::path::PathBuf)> = Rc::new({
         let stack = stack.clone();
-        let psub = personalizar_sub.clone();
-        let aplicar = aplicar_imagen_paleta.clone();
+        let psub_ref = psub_ref.clone();
+        let aplicar = aplicar_imagen_paleta;
         move |ruta_img| {
             aplicar(ruta_img);
             stack.set_visible_child_name("personalizar");
-            psub.set_visible_child_name("colores");
+            if let Some(psub) = psub_ref.borrow().as_ref() {
+                psub.set_visible_child_name("colores");
+            }
         }
     });
+
+    let (personalizar_ui, personalizar_sub) =
+        ui_personalizar::crear_con_paleta(apariencia, Some(on_extraer_paleta.clone()));
+    *psub_ref.borrow_mut() = Some(personalizar_sub);
+    let (sistema_ui, sistema_sub) = pagina_sistema();
 
     stack.add_titled(
         &ui_tienda::explorar_ui_con_paleta(on_extraer_paleta),

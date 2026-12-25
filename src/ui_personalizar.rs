@@ -552,9 +552,12 @@ fn envolver_scroll(contenido: GBox) -> ScrolledWindow {
         .build()
 }
 
-/// Construye la pestaña «Personalizar» con barra superior directa de 6 sub-pestañas pill
-/// (adaptable con scroll horizontal ligero para que no desborde en pantallas 1080p).
-pub fn crear(apariencia: GBox) -> (GBox, Stack) {
+/// Construye la pestaña «Personalizar» con barra superior directa de sub-pestañas pill,
+/// permitiendo conectar el botón «Extraer paleta» de Fondos con Colores.
+pub fn crear_con_paleta(
+    apariencia: GBox,
+    on_extraer_paleta: Option<crate::ui_fondos::CallbackPaleta>,
+) -> (GBox, Stack) {
     let raiz = GBox::new(Orientation::Vertical, 10);
     raiz.set_margin_top(12);
     let sub = Stack::new();
@@ -563,7 +566,8 @@ pub fn crear(apariencia: GBox) -> (GBox, Stack) {
     sub.set_transition_type(gtk4::StackTransitionType::Crossfade);
 
     let scroll_ajustes = envolver_scroll(panel_ajustes_visuales());
-    let scroll_fondos = envolver_scroll(crate::ui_fondos::panel_fondos());
+    let scroll_fondos =
+        envolver_scroll(crate::ui_fondos::panel_fondos_con_paleta(on_extraer_paleta));
     let scroll_docks = envolver_scroll(crate::ui_personalizar_extra::panel_docks());
     let scroll_atajos = envolver_scroll(crate::ui_personalizar_extra::panel_atajos());
     let scroll_sddm = envolver_scroll(crate::ui_avanzado::panel_sddm());

@@ -87,6 +87,30 @@ pub struct ConfigFondos {
     pub motor_activo: Option<String>,
     #[serde(default)]
     pub fondo_anterior: Option<PathBuf>,
+    #[serde(default = "transicion_defecto")]
+    pub transicion: String,
+    #[serde(default = "duracion_defecto")]
+    pub transicion_duracion_ms: u32,
+    #[serde(default = "ajuste_defecto")]
+    pub ajuste_video: String,
+    #[serde(default)]
+    pub brillo: i32,
+    #[serde(default)]
+    pub contraste: i32,
+    #[serde(default)]
+    pub saturacion: i32,
+    #[serde(default)]
+    pub favoritos: Vec<String>,
+    #[serde(default)]
+    pub presentacion_activa: bool,
+    #[serde(default = "intervalo_defecto")]
+    pub presentacion_intervalo_min: u32,
+    #[serde(default)]
+    pub presentacion_aleatorio: bool,
+    #[serde(default)]
+    pub presentacion_solo_favoritos: bool,
+    #[serde(default = "si")]
+    pub presentacion_solo_imagenes: bool,
 }
 
 fn monitor_todos() -> String {
@@ -97,6 +121,37 @@ fn si() -> bool {
 }
 fn fps_defecto() -> u32 {
     30
+}
+fn transicion_defecto() -> String {
+    "fade".to_string()
+}
+fn duracion_defecto() -> u32 {
+    500
+}
+fn ajuste_defecto() -> String {
+    "llenar".to_string()
+}
+fn intervalo_defecto() -> u32 {
+    15
+}
+
+pub const TRANSICIONES_VALIDAS: &[&str] = &["fade", "wipe", "grow", "center", "random", "none"];
+pub const MAX_FONDO_ONLINE_BYTES: usize = 30 * 1024 * 1024;
+const USER_AGENT_GEA: &str = concat!(
+    "Gea/",
+    env!("CARGO_PKG_VERSION"),
+    " (Linux; +https://github.com/pilahito/gea)"
+);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FondoOnline {
+    pub id: String,
+    pub url_imagen: String,
+    pub url_miniatura: String,
+    pub resolucion: String,
+    pub tipo_mime: String,
+    pub tamano_bytes: u64,
+    pub categoria: String,
 }
 
 impl Default for ConfigFondos {
@@ -111,6 +166,18 @@ impl Default for ConfigFondos {
             fondo_activo: None,
             motor_activo: None,
             fondo_anterior: None,
+            transicion: transicion_defecto(),
+            transicion_duracion_ms: duracion_defecto(),
+            ajuste_video: ajuste_defecto(),
+            brillo: 0,
+            contraste: 0,
+            saturacion: 0,
+            favoritos: Vec::new(),
+            presentacion_activa: false,
+            presentacion_intervalo_min: intervalo_defecto(),
+            presentacion_aleatorio: false,
+            presentacion_solo_favoritos: false,
+            presentacion_solo_imagenes: true,
         }
     }
 }
@@ -316,13 +383,341 @@ fn agregar_archivo_fondo(ruta: &Path, vistas: &mut BTreeSet<PathBuf>, out: &mut 
     });
 }
 
-/// Construye argumentos limpios para `mpvpaper` (GPU `hwdec=auto-safe` + `--auto-pause`).
+/// Comprueba si `mandara` está disponible en `PATH`.
+pub fn mandara_disponible() -> bool {
+    existe_en_path("mandara")
+}
+
+/// Abre Mandara Studio directamente en la sección Wallpaper sin bloquear Gea.
+pub fn abrir_mandara_studio_wallpaper() -> Result<(), String> {
+    if !mandara_disponible() {
+        return Err("Mandara no está instalado en PATH.".into());
+    }
+    Command::new("setsid")
+        .args(["-f", "mandara", "studio", "wallpaper"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| format!("No se pudo abrir Mandara Studio: {e}"))?;
+    Ok(())
+}
+
+/// Alterna un fondo en favoritos y devuelve `true` si quedó marcado.
+pub fn alternar_favorito(cfg: &mut ConfigFondos, id: &str) -> bool {
+    if let Some(pos) = cfg.favoritos.iter().position(|f| f == id) {
+        cfg.favoritos.remove(pos);
+        false
+    } else {
+        cfg.favoritos.push(id.to_string());
+        true
+    }
+}
+
+/// Indica si un fondo está marcado como favorito.
+pub fn es_favorito(cfg: &ConfigFondos, id: &str) -> bool {
+    cfg.favoritos.iter().any(|f| f == id)
+}
+
+/// Elige el siguiente fondo para la presentación automática respetando filtros.
+/// Pure y testeable mediante `semilla`.
+pub fn elegir_siguiente_fondo<'a>(
+    items: &'a [ItemFondo],
+    cfg: &ConfigFondos,
+    semilla: u64,
+) -> Option<&'a ItemFondo> {
+    let candidatos: Vec<&ItemFondo> = items
+        .iter()
+        .filter(|it| {
+            if cfg.presentacion_solo_imagenes && it.tipo != TipoFondo::Imagen {
+                return false;
+            }
+            if cfg.presentacion_solo_favoritos && !es_favorito(cfg, &it.id) {
+                return false;
+            }
+            true
+        })
+        .collect();
+    if candidatos.is_empty() {
+        return None;
+    }
+    if candidatos.len() == 1 {
+        return Some(candidatos[0]);
+    }
+    let idx_actual = cfg
+        .fondo_activo
+        .as_ref()
+        .and_then(|act| candidatos.iter().position(|it| &it.ruta == act));
+    if cfg.presentacion_aleatorio {
+        let mut idx = (semilla as usize) % candidatos.len();
+        if Some(idx) == idx_actual {
+            idx = (idx + 1) % candidatos.len();
+        }
+        Some(candidatos[idx])
+    } else {
+        let next = idx_actual.map_or(0, |i| (i + 1) % candidatos.len());
+        Some(candidatos[next])
+    }
+}
+
+/// Codifica texto para query string HTTP sin dependencias externas.
+fn codificar_query(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' => out.push(b as char),
+            b' ' => out.push('+'),
+            _ => out.push_str(&format!("%{b:02X}")),
+        }
+    }
+    out
+}
+
+/// URL pública SFW (`purity=100`) de búsqueda en Wallhaven.
+pub fn url_busqueda_wallhaven(consulta: &str, pagina: u32) -> String {
+    let q = consulta.trim();
+    let p = pagina.max(1);
+    if q.is_empty() {
+        format!("https://wallhaven.cc/api/v1/search?purity=100&sorting=toplist&page={p}")
+    } else {
+        let enc = codificar_query(q);
+        format!("https://wallhaven.cc/api/v1/search?q={enc}&purity=100&sorting=relevance&page={p}")
+    }
+}
+
+/// Parsea el JSON de la API v1 de Wallhaven descartando URLs inseguras o formatos no soportados.
+pub fn parsear_respuesta_wallhaven(json: &str) -> Result<Vec<FondoOnline>, String> {
+    let v: Value =
+        serde_json::from_str(json).map_err(|e| format!("Respuesta online no válida: {e}"))?;
+    let Some(arr) = v.get("data").and_then(Value::as_array) else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for item in arr {
+        let Some(id) = item.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if !id_online_seguro(id) {
+            continue;
+        }
+        let Some(url_imagen) = item.get("path").and_then(Value::as_str) else {
+            continue;
+        };
+        if !url_imagen.starts_with("https://") {
+            continue;
+        }
+        let tipo_mime = item
+            .get("file_type")
+            .and_then(Value::as_str)
+            .unwrap_or("image/jpeg")
+            .to_string();
+        if extension_desde_mime_o_url(&tipo_mime, url_imagen).is_none() {
+            continue;
+        }
+        let url_miniatura = item
+            .get("thumbs")
+            .and_then(|t| t.get("large").or_else(|| t.get("original")))
+            .and_then(Value::as_str)
+            .filter(|u| u.starts_with("https://"))
+            .unwrap_or(url_imagen)
+            .to_string();
+        let resolucion = item
+            .get("resolution")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string();
+        let tamano_bytes = item.get("file_size").and_then(Value::as_u64).unwrap_or(0);
+        let categoria = item
+            .get("category")
+            .and_then(Value::as_str)
+            .unwrap_or("general")
+            .to_string();
+        out.push(FondoOnline {
+            id: id.to_string(),
+            url_imagen: url_imagen.to_string(),
+            url_miniatura,
+            resolucion,
+            tipo_mime,
+            tamano_bytes,
+            categoria,
+        });
+    }
+    Ok(out)
+}
+
+fn id_online_seguro(id: &str) -> bool {
+    !id.is_empty()
+        && id.len() <= 32
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+fn extension_desde_mime_o_url(mime: &str, url: &str) -> Option<&'static str> {
+    match mime.to_ascii_lowercase().as_str() {
+        "image/png" => return Some("png"),
+        "image/jpeg" | "image/jpg" => return Some("jpg"),
+        "image/webp" => return Some("webp"),
+        _ => {}
+    }
+    let limpia = url
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(url)
+        .to_ascii_lowercase();
+    if limpia.ends_with(".png") {
+        Some("png")
+    } else if limpia.ends_with(".jpg") || limpia.ends_with(".jpeg") {
+        Some("jpg")
+    } else if limpia.ends_with(".webp") {
+        Some("webp")
+    } else {
+        None
+    }
+}
+
+/// Busca fondos en Wallhaven (SFW) usando `curl` con timeout y manejo limpio de `429`.
+pub fn buscar_wallhaven(consulta: &str, pagina: u32) -> Result<Vec<FondoOnline>, String> {
+    let url = url_busqueda_wallhaven(consulta, pagina);
+    let out = Command::new("curl")
+        .args([
+            "-sS",
+            "-L",
+            "-m",
+            "15",
+            "-H",
+            &format!("User-Agent: {USER_AGENT_GEA}"),
+            "-w",
+            "\n%{http_code}",
+            &url,
+        ])
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar curl: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "Error de red: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    let cuerpo = String::from_utf8_lossy(&out.stdout);
+    let (json, code_s) = cuerpo.rsplit_once('\n').unwrap_or((cuerpo.as_ref(), "0"));
+    match code_s.trim() {
+        "200" => parsear_respuesta_wallhaven(json),
+        "429" => Err("Límite temporal de Wallhaven (HTTP 429). Espera unos segundos.".into()),
+        other => Err(format!("Wallhaven devolvió HTTP {other}.")),
+    }
+}
+
+/// Carpeta de destino para fondos descargados desde la pestaña Online.
+pub fn carpeta_descargas_online() -> PathBuf {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return rutas::dir_datos().join("fondos-online");
+    };
+    let es = home.join("Imágenes");
+    if es.is_dir() {
+        es.join("Fondos").join("Gea-Online")
+    } else {
+        home.join("Pictures").join("Wallpapers").join("Gea-Online")
+    }
+}
+
+/// Valida y guarda de forma atómica un fondo online descargado en `destino_dir`.
+pub fn guardar_fondo_online_bytes(
+    fondo: &FondoOnline,
+    bytes: &[u8],
+    destino_dir: &Path,
+) -> Result<ItemFondo, String> {
+    if !fondo.url_imagen.starts_with("https://") {
+        return Err("Solo se permiten URLs HTTPS.".into());
+    }
+    if !id_online_seguro(&fondo.id) {
+        return Err("Identificador de fondo no válido.".into());
+    }
+    let ext = extension_desde_mime_o_url(&fondo.tipo_mime, &fondo.url_imagen)
+        .ok_or_else(|| "Formato de imagen no soportado.".to_string())?;
+    if bytes.is_empty() || bytes.len() > MAX_FONDO_ONLINE_BYTES {
+        return Err("Tamaño de imagen fuera de los límites permitidos.".into());
+    }
+    if fs::symlink_metadata(destino_dir).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("La carpeta de destino no puede ser un enlace simbólico.".into());
+    }
+    fs::create_dir_all(destino_dir)
+        .map_err(|e| format!("No se pudo crear {}: {e}", destino_dir.display()))?;
+    let nombre_archivo = format!("wallhaven-{}.{ext}", fondo.id);
+    let destino = destino_dir.join(&nombre_archivo);
+    if fs::symlink_metadata(&destino).is_ok_and(|m| m.file_type().is_symlink()) {
+        return Err("El archivo de destino no puede ser un enlace simbólico.".into());
+    }
+    let tmp = destino_dir.join(format!(".{nombre_archivo}.tmp"));
+    fs::write(&tmp, bytes).map_err(|e| format!("No se pudo guardar temporal: {e}"))?;
+    fs::rename(&tmp, &destino).map_err(|e| {
+        let _ = fs::remove_file(&tmp);
+        format!("No se pudo finalizar guardado: {e}")
+    })?;
+    let canon = fs::canonicalize(&destino).unwrap_or(destino);
+    Ok(ItemFondo {
+        id: canon.to_string_lossy().into_owned(),
+        nombre: format!("Wallhaven {}", fondo.id),
+        ruta: canon,
+        tipo: TipoFondo::Imagen,
+        carpeta: "Gea-Online".into(),
+    })
+}
+
+/// Descarga un fondo desde Wallhaven (HTTPS, máx. 30 MB) y lo guarda en `destino_dir`.
+pub fn descargar_fondo_online(
+    fondo: &FondoOnline,
+    destino_dir: &Path,
+) -> Result<ItemFondo, String> {
+    if !fondo.url_imagen.starts_with("https://") {
+        return Err("Solo se permiten URLs HTTPS.".into());
+    }
+    if !id_online_seguro(&fondo.id) {
+        return Err("Identificador de fondo no válido.".into());
+    }
+    let out = Command::new("curl")
+        .args([
+            "-fsSL",
+            "-m",
+            "30",
+            "--max-filesize",
+            &MAX_FONDO_ONLINE_BYTES.to_string(),
+            "-H",
+            &format!("User-Agent: {USER_AGENT_GEA}"),
+            &fondo.url_imagen,
+        ])
+        .output()
+        .map_err(|e| format!("No se pudo ejecutar curl: {e}"))?;
+    if !out.status.success() {
+        return Err(format!(
+            "Descarga fallida: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    guardar_fondo_online_bytes(fondo, &out.stdout, destino_dir)
+}
+
+/// Construye argumentos limpios para `mpvpaper` (GPU `hwdec=auto-safe`, ajuste, color y `--auto-pause`).
 pub fn argumentos_mpvpaper(ruta: &Path, cfg: &ConfigFondos) -> Vec<String> {
     let mut args = vec!["--layer".into(), "background".into()];
     if cfg.auto_pausa_juegos {
         args.push("--auto-pause".into());
     }
-    let mut mpv_opts = vec!["hwdec=auto-safe".to_string(), "panscan=1.0".to_string()];
+    let fit = match cfg.ajuste_video.as_str() {
+        "ajustar" => "keepaspect=yes panscan=0.0",
+        "estirar" => "keepaspect=no",
+        _ => "panscan=1.0",
+    };
+    let mut mpv_opts = vec!["hwdec=auto-safe".to_string(), fit.to_string()];
+    if cfg.brillo != 0 {
+        mpv_opts.push(format!("brightness={}", cfg.brillo.clamp(-50, 50)));
+    }
+    if cfg.contraste != 0 {
+        mpv_opts.push(format!("contrast={}", cfg.contraste.clamp(-50, 50)));
+    }
+    if cfg.saturacion != 0 {
+        mpv_opts.push(format!("saturation={}", cfg.saturacion.clamp(-50, 50)));
+    }
     if cfg.silenciar {
         mpv_opts.push("no-audio".to_string());
     }
@@ -412,12 +807,21 @@ pub fn aplicar_fondo(item: &ItemFondo, cfg: &mut ConfigFondos) -> Result<String,
             } else {
                 return Err("No se encontró awww ni swww para aplicar imágenes.".into());
             };
+            let transicion = if TRANSICIONES_VALIDAS.contains(&cfg.transicion.as_str()) {
+                cfg.transicion.as_str()
+            } else {
+                "fade"
+            };
+            let dur_s = format!(
+                "{:.2}",
+                (cfg.transicion_duracion_ms.clamp(100, 3000) as f32) / 1000.0
+            );
             let mut args = vec![
                 "img",
                 "--transition-type",
-                "fade",
+                transicion,
                 "--transition-duration",
-                "0.5",
+                &dur_s,
             ];
             let mon = cfg.monitor.trim();
             if !mon.is_empty() && mon != "*" {
@@ -609,6 +1013,128 @@ mod pruebas {
             let _ = std::os::unix::fs::symlink(&ruta, &link);
             assert!(guardar_en(&link, &cfg).is_err());
         }
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn config_retrocompatible_con_json_antiguo() {
+        let antiguo = r#"{"monitor":"DP-1","fps_limite":24}"#;
+        let cfg: ConfigFondos = serde_json::from_str(antiguo).unwrap();
+        assert_eq!(cfg.monitor, "DP-1");
+        assert_eq!(cfg.fps_limite, 24);
+        assert_eq!(cfg.transicion, "fade");
+        assert_eq!(cfg.presentacion_intervalo_min, 15);
+        assert!(cfg.presentacion_solo_imagenes);
+    }
+
+    #[test]
+    fn argumentos_mpvpaper_aplican_ajuste_y_efectos() {
+        let cfg = ConfigFondos {
+            ajuste_video: "ajustar".into(),
+            brillo: 10,
+            contraste: -5,
+            saturacion: 20,
+            ..Default::default()
+        };
+        let args = argumentos_mpvpaper(Path::new("/tmp/x.mp4"), &cfg);
+        let opts = args.join(" ");
+        assert!(opts.contains("keepaspect=yes"));
+        assert!(opts.contains("brightness=10"));
+        assert!(opts.contains("contrast=-5"));
+        assert!(opts.contains("saturation=20"));
+    }
+
+    #[test]
+    fn favoritos_y_presentacion_filtran_y_rotan() {
+        let a = ItemFondo {
+            id: "/a.png".into(),
+            nombre: "a".into(),
+            ruta: PathBuf::from("/a.png"),
+            tipo: TipoFondo::Imagen,
+            carpeta: "f".into(),
+        };
+        let b = ItemFondo {
+            id: "/b.png".into(),
+            nombre: "b".into(),
+            ruta: PathBuf::from("/b.png"),
+            tipo: TipoFondo::Imagen,
+            carpeta: "f".into(),
+        };
+        let v = ItemFondo {
+            id: "/v.mp4".into(),
+            nombre: "v".into(),
+            ruta: PathBuf::from("/v.mp4"),
+            tipo: TipoFondo::Video,
+            carpeta: "f".into(),
+        };
+        let items = vec![a.clone(), b.clone(), v.clone()];
+        let mut cfg = ConfigFondos::default();
+        assert!(alternar_favorito(&mut cfg, &a.id));
+        assert!(es_favorito(&cfg, &a.id));
+        cfg.presentacion_solo_imagenes = true;
+        cfg.fondo_activo = Some(a.ruta.clone());
+        assert_eq!(elegir_siguiente_fondo(&items, &cfg, 0), Some(&b));
+        cfg.fondo_activo = Some(b.ruta.clone());
+        assert_eq!(elegir_siguiente_fondo(&items, &cfg, 0), Some(&a));
+        cfg.presentacion_solo_favoritos = true;
+        assert_eq!(elegir_siguiente_fondo(&items, &cfg, 9), Some(&a));
+        cfg.presentacion_solo_favoritos = false;
+        cfg.presentacion_aleatorio = true;
+        assert_ne!(elegir_siguiente_fondo(&items, &cfg, 1), Some(&b));
+    }
+
+    #[test]
+    fn parsea_wallhaven_y_rechaza_urls_inseguras() {
+        assert!(url_busqueda_wallhaven("cyberpunk neon", 2).contains("q=cyberpunk+neon&purity=100"));
+        let json = r#"{
+            "data": [
+                {
+                    "id": "abc123",
+                    "path": "https://w.wallhaven.cc/full/ab/wallhaven-abc123.png",
+                    "thumbs": {"large": "https://th.wallhaven.cc/lg/ab/abc123.jpg"},
+                    "resolution": "3840x2160",
+                    "file_type": "image/png",
+                    "file_size": 12345,
+                    "category": "general"
+                },
+                {
+                    "id": "inseguro",
+                    "path": "http://w.wallhaven.cc/full/in/wallhaven-inseguro.png",
+                    "file_type": "image/png"
+                },
+                {
+                    "id": "../malo",
+                    "path": "https://w.wallhaven.cc/full/ma/wallhaven-malo.png",
+                    "file_type": "image/png"
+                }
+            ]
+        }"#;
+        let lista = parsear_respuesta_wallhaven(json).unwrap();
+        assert_eq!(lista.len(), 1);
+        assert_eq!(lista[0].id, "abc123");
+        assert_eq!(lista[0].resolucion, "3840x2160");
+    }
+
+    #[test]
+    fn guarda_fondo_online_y_rechaza_traversal() {
+        let base = dir_tmp("online");
+        let malo = FondoOnline {
+            id: "../escape".into(),
+            url_imagen: "https://w.wallhaven.cc/full/a/a.png".into(),
+            url_miniatura: String::new(),
+            resolucion: String::new(),
+            tipo_mime: "image/png".into(),
+            tamano_bytes: 4,
+            categoria: "general".into(),
+        };
+        assert!(guardar_fondo_online_bytes(&malo, b"png!", &base).is_err());
+        let bueno = FondoOnline {
+            id: "ok99".into(),
+            ..malo
+        };
+        let it = guardar_fondo_online_bytes(&bueno, b"pngdata", &base).unwrap();
+        assert!(it.ruta.is_file());
+        assert_eq!(it.tipo, TipoFondo::Imagen);
         let _ = fs::remove_dir_all(&base);
     }
 }
