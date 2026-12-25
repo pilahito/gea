@@ -9,6 +9,7 @@ pub mod color;
 pub mod compat;
 pub mod descubrir;
 pub mod etiquetas;
+pub mod fondos;
 pub mod fuentes;
 pub mod idioma;
 pub mod importar;

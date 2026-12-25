@@ -4,6 +4,7 @@
 mod ui_apariencia;
 mod ui_avanzado;
 mod ui_componentes;
+mod ui_fondos;
 mod ui_ia;
 mod ui_personalizar;
 mod ui_personalizar_extra;

@@ -82,6 +82,11 @@ pub fn ruta_unixporn_historial() -> PathBuf {
     dir_datos().join("unixporn_history.json")
 }
 
+/// Ruta de configuración del motor de fondos (`$XDG_CONFIG_HOME/gea/fondos.json`).
+pub fn ruta_fondos() -> PathBuf {
+    dir_config().join("fondos.json")
+}
+
 /// Ruta actual de `apariencia.json` en configuración.
 pub fn ruta_apariencia() -> PathBuf {
     dir_config().join("apariencia.json")

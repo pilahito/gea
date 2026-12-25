@@ -563,6 +563,7 @@ pub fn crear(apariencia: GBox) -> (GBox, Stack) {
     sub.set_transition_type(gtk4::StackTransitionType::Crossfade);
 
     let scroll_ajustes = envolver_scroll(panel_ajustes_visuales());
+    let scroll_fondos = envolver_scroll(crate::ui_fondos::panel_fondos());
     let scroll_docks = envolver_scroll(crate::ui_personalizar_extra::panel_docks());
     let scroll_atajos = envolver_scroll(crate::ui_personalizar_extra::panel_atajos());
     let scroll_sddm = envolver_scroll(crate::ui_avanzado::panel_sddm());
@@ -571,6 +572,7 @@ pub fn crear(apariencia: GBox) -> (GBox, Stack) {
     let pestanas: Vec<(&str, &str)> = vec![
         ("colores", gea::idioma::tr("pers.tab_colores")),
         ("compositor", gea::idioma::tr("pers.tab_visuales")),
+        ("fondos", gea::idioma::tr("pers.tab_fondos")),
         ("docks", gea::idioma::tr("pers.tab_docks")),
         ("atajos", gea::idioma::tr("pers.tab_atajos")),
         ("sddm", gea::idioma::tr("pers.tab_sddm")),
@@ -579,6 +581,7 @@ pub fn crear(apariencia: GBox) -> (GBox, Stack) {
 
     sub.add_named(&apariencia, Some("colores"));
     sub.add_named(&scroll_ajustes, Some("compositor"));
+    sub.add_named(&scroll_fondos, Some("fondos"));
     sub.add_named(&scroll_docks, Some("docks"));
     sub.add_named(&scroll_atajos, Some("atajos"));
     sub.add_named(&scroll_sddm, Some("sddm"));
