@@ -89,6 +89,21 @@
       "quitar": null,
       "pide_contrasena": true,
       "notas": "Requiere KDE Plasma 6.7+. Soporte en Arch/CachyOS y derivadas Debian/Ubuntu; Niri en fase alfa experimental; sin soporte en Fedora."
+    },
+    {
+      "id": "mandara",
+      "nombre": "Mandara",
+      "autor": "theHamdiz",
+      "repo": "theHamdiz/mandara",
+      "tipo": "shell",
+      "motor": "Mandara",
+      "compositores": ["Umbriel", "Hyprland", "Niri", "Sway", "MangoWM"],
+      "etiquetas": ["mandara", "gpui", "umbriel", "dock", "barra", "launcher"],
+      "instalar": "paru -S mandara-bin   (Arch/CachyOS, desde AUR)",
+      "probar": "mandara studio",
+      "quitar": "mandara uninstall",
+      "pide_contrasena": true,
+      "notas": "Shell GPU en Rust/GPUI con soporte para Umbriel, Hyprland, Niri, Sway y MangoWM."
     }
   ]
 }

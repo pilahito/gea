@@ -89,6 +89,12 @@ pub const MOTORES: &[Motor] = &[
         programas: &["rofi"],
     },
     Motor {
+        nombre: "Mandara",
+        carpeta: "mandara",
+        marcadores: &[Nom("config.toml"), Nom("settings.json"), Nom("theme.toml")],
+        programas: &["mandara"],
+    },
+    Motor {
         nombre: "Mako",
         carpeta: "mako",
         marcadores: &[Nom("config")],

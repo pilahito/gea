@@ -33,6 +33,13 @@ pub const BINARIOS_CONOCIDOS: &[&str] = &[
     "nwg-dock-hyprland",
     "swaybg",
     "polybar",
+    "mandara",
+    "monstar",
+    "dfiles",
+    "helix",
+    "starship",
+    "awww",
+    "mpvpaper",
 ];
 
 const MAX_ARCHIVOS: usize = 600;

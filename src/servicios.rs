@@ -36,10 +36,17 @@ pub const BARRAS_SHELL: &[&str] = &[
     "ignis",
     "polybar",
     "plasmashell",
+    "mandara",
 ];
 pub const DOCKS: &[&str] = &["nwg-dock-hyprland", "gea-dock", "cairo-dock", "plank"];
 pub const NOTIFICACIONES: &[&str] = &["dunst", "mako", "swaync"];
-pub const FONDOS: &[&str] = &["swww-daemon", "hyprpaper", "swaybg", "mpvpaper"];
+pub const FONDOS: &[&str] = &[
+    "swww-daemon",
+    "awww-daemon",
+    "hyprpaper",
+    "swaybg",
+    "mpvpaper",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProcesoUsuario {
