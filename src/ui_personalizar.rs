@@ -295,14 +295,67 @@ fn panel_ajustes_visuales() -> GBox {
     let acciones = GBox::new(Orientation::Horizontal, 8);
     let aplicar = Button::with_label(gea::idioma::tr("cust.guardar_aplicar"));
     aplicar.add_css_class("suggested-action");
+    let probar_vivo = Button::with_label(gea::idioma::tr("demo.probar_vivo"));
     let restablecer = Button::with_label(gea::idioma::tr("cust.restablecer"));
     acciones.append(&aplicar);
+    acciones.append(&probar_vivo);
     acciones.append(&restablecer);
     p.append(&acciones);
 
     let estado = etiqueta(gea::idioma::tr("cust.estado_ini"));
     estado.add_css_class("dim-label");
     p.append(&estado);
+
+    {
+        let est_demo = estado.clone();
+        let gi = gaps_in.clone();
+        let go = gaps_out.clone();
+        let bd = borde.clone();
+        let rd = redondeo.clone();
+        let oa = op_act.clone();
+        let oi = op_inact.clone();
+        let bl = blur.clone();
+        let an = anim.clone();
+        let btn_guardar_real = aplicar.clone();
+        probar_vivo.connect_clicked(move |b| {
+            let cmds = [
+                format!("keyword general:gaps_in {}", gi.value().round() as u16),
+                format!("keyword general:gaps_out {}", go.value().round() as u16),
+                format!("keyword general:border_size {}", bd.value().round() as u16),
+                format!("keyword decoration:rounding {}", rd.value().round() as u16),
+                format!("keyword decoration:active_opacity {:.2}", oa.value()),
+                format!("keyword decoration:inactive_opacity {:.2}", oi.value()),
+                format!(
+                    "keyword decoration:blur:enabled {}",
+                    if bl.is_active() { "true" } else { "false" }
+                ),
+                format!(
+                    "keyword animations:enabled {}",
+                    if an.is_active() { "true" } else { "false" }
+                ),
+            ];
+            let refs: Vec<&str> = cmds.iter().map(String::as_str).collect();
+            match gea::preview::iniciar_demo_en_memoria(
+                gea::idioma::tr("pers.tab_visuales"),
+                &refs,
+                Some(30),
+            ) {
+                Ok(demo) => {
+                    let padre_w = b.root().and_then(|r| r.downcast::<gtk4::Window>().ok());
+                    let guardar_cb = btn_guardar_real.clone();
+                    crate::ui_tienda::mostrar_control_demo_con_accion(
+                        padre_w,
+                        demo,
+                        None,
+                        Some(Box::new(move || {
+                            guardar_cb.emit_clicked();
+                        })),
+                    );
+                }
+                Err(e) => est_demo.set_label(&e),
+            }
+        });
+    }
 
     let est = estado.clone();
     aplicar.connect_clicked(move |_| {

@@ -257,6 +257,35 @@ fn escribir_pendiente_con_servicios_en(
     Ok(p)
 }
 
+/// Extiende el plazo de `pending.json` para que el guardián espere `extra_segundos` adicionales.
+pub fn extender_pendiente(copia_id: &str, extra_segundos: u64) -> Result<Pendiente, String> {
+    extender_pendiente_en(&ruta_pending(), copia_id, ahora_unix(), extra_segundos)
+}
+
+pub fn extender_pendiente_en(
+    ruta: &Path,
+    copia_id: &str,
+    ahora: u64,
+    extra_segundos: u64,
+) -> Result<Pendiente, String> {
+    if !copia_id_seguro(copia_id) {
+        return Err(format!("copia_id no seguro: {copia_id}"));
+    }
+    if es_symlink(ruta) {
+        return Err("pending.json no puede ser un enlace simbólico".into());
+    }
+    let Some(mut pend) = leer_pendiente(ruta)? else {
+        return Err("no hay ninguna transacción pendiente que extender".into());
+    };
+    if pend.copia_id != copia_id {
+        return Err("la transacción pendiente no coincide con esta demo".into());
+    }
+    let base = pend.expira_unix.max(ahora);
+    pend.expira_unix = base.saturating_add(extra_segundos.clamp(5, 300));
+    biblioteca::guardar_json(ruta, &pend)?;
+    Ok(pend)
+}
+
 /// Confirma el cambio activo eliminando `pending.json` para cancelar el auto-rollback.
 pub fn confirmar_cambio() -> Result<(), String> {
     confirmar_cambio_en(&ruta_pending())
@@ -553,6 +582,20 @@ mod pruebas {
             evaluar_watchdog_en(&pending, &base.join("copias"), "../fuera", 10, false).is_err()
         );
         assert!(revertir_ahora_en(&pending, &base.join("copias"), &cfg, false).is_err());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn extender_pendiente_aumenta_plazo_y_valida_copia_id() {
+        let base = tmp("extender");
+        let pending = base.join("pending.json");
+        let cfg = base.join("config");
+        fs::create_dir_all(&cfg).unwrap();
+        let p = escribir_pendiente_en(&pending, "demo-1", "Hyprland", &cfg, 1000, 30).unwrap();
+        assert_eq!(p.expira_unix, 1030);
+        let ext = extender_pendiente_en(&pending, "demo-1", 1010, 30).unwrap();
+        assert_eq!(ext.expira_unix, 1060);
+        assert!(extender_pendiente_en(&pending, "otra", 1010, 30).is_err());
         fs::remove_dir_all(base).unwrap();
     }
 }

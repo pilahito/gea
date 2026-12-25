@@ -385,6 +385,27 @@ pub fn revertir_demo() -> Result<(), String> {
     }
 }
 
+/// Extiende la demo activa `extra_seg` segundos adicionales (y sincroniza `pending.json` si
+/// el modo es `PerfilEnDisco`).
+pub fn extender_demo(extra_seg: u64) -> Result<EstadoDemo, String> {
+    let ruta = ruta_demo_activa();
+    let Some(mut demo) = leer_demo_en(&ruta) else {
+        return Err("no hay ninguna demo activa".into());
+    };
+    let extra = extra_seg.clamp(5, 300);
+    let ahora = ahora_unix();
+    let base = demo.expira_unix.max(ahora);
+    if let ModoDemo::PerfilEnDisco { copia_id, .. } = &demo.modo {
+        let pend = rollback::extender_pendiente(copia_id, extra)?;
+        demo.expira_unix = pend.expira_unix;
+    } else {
+        demo.expira_unix = base.saturating_add(extra);
+    }
+    demo.duracion_seg = demo.expira_unix.saturating_sub(ahora).max(1);
+    guardar_demo_en(&ruta, &demo)?;
+    Ok(demo)
+}
+
 /// Segundos restantes de una demo respecto al instante `ahora`.
 pub fn segundos_restantes(demo: &EstadoDemo, ahora: u64) -> u64 {
     demo.expira_unix.saturating_sub(ahora)

@@ -608,24 +608,36 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
     d.present();
 }
 
-/// Diálogo de control para la «Vista previa» en vivo (demo temporal con auto-rollback).
+/// Diálogo flotante no modal para la «Vista previa» en vivo (demo temporal con auto-rollback).
+/// Permite usar el escritorio libremente y añadir tiempo (`+30 s`) antes de decidir.
 pub fn mostrar_control_demo_en_vivo(
     padre: Option<gtk4::Window>,
     demo: gea::preview::EstadoDemo,
     aviso_inicial: Option<String>,
 ) {
+    mostrar_control_demo_con_accion(padre, demo, aviso_inicial, None);
+}
+
+pub fn mostrar_control_demo_con_accion(
+    padre: Option<gtk4::Window>,
+    demo: gea::preview::EstadoDemo,
+    aviso_inicial: Option<String>,
+    on_confirm: Option<Box<dyn Fn()>>,
+) {
+    use gea::idioma::tr;
     let d = gtk4::Dialog::builder()
-        .title(format!("Demo en vivo · {}", demo.nombre))
-        .modal(true)
+        .title(format!("{} · {}", tr("demo.titulo"), demo.nombre))
+        .modal(false)
         .deletable(false)
-        .default_width(500)
+        .default_width(520)
         .build();
     if let Some(w) = padre.as_ref() {
         d.set_transient_for(Some(w));
     }
-    let salir = d.add_button("Salir / Saltar demo", gtk4::ResponseType::Reject);
+    let extender = d.add_button(tr("demo.extender"), gtk4::ResponseType::Other(1));
+    let salir = d.add_button(tr("demo.salir"), gtk4::ResponseType::Reject);
     salir.add_css_class("destructive-action");
-    let confirmar = d.add_button("Aplicar definitivamente", gtk4::ResponseType::Accept);
+    let confirmar = d.add_button(tr("demo.confirmar"), gtk4::ResponseType::Accept);
     confirmar.add_css_class("suggested-action");
 
     let c = GBox::new(Orientation::Vertical, 12);
@@ -635,32 +647,38 @@ pub fn mostrar_control_demo_en_vivo(
     c.set_margin_end(20);
 
     let restantes = Rc::new(Cell::new(demo.duracion_seg));
+    let total_max = Rc::new(Cell::new(demo.duracion_seg.max(1) as f64));
     let contador = texto(&format!(
-        "Vista previa activa en {}. Quedan {} s antes de volver automáticamente a tu configuración anterior.",
+        "{} {}. {} {} {}",
+        tr("demo.activa_en"),
         demo.compositor,
-        restantes.get()
+        tr("demo.quedan"),
+        restantes.get(),
+        tr("demo.antes_volver"),
     ));
     let barra = gtk4::ProgressBar::new();
     barra.set_fraction(1.0);
+    let aviso_ext = secundario("");
+    aviso_ext.set_visible(false);
     c.append(&contador);
     c.append(&barra);
+    c.append(&aviso_ext);
     if let Some(aviso) = aviso_inicial {
         let l = texto(&format!("Aviso IPC/guardián: {aviso}"));
         l.add_css_class("gea-banner-warn");
         c.append(&l);
     }
-    c.append(&secundario(
-        "El guardián de seguridad restaurará tu entorno automáticamente si se cierra Gea o la sesión falla (o con: gea panic).",
-    ));
+    c.append(&secundario(tr("demo.nota_guardian")));
     d.content_area().append(&c);
 
-    let total_f = demo.duracion_seg.max(1) as f64;
     let resuelto = Rc::new(Cell::new(false));
     let r_t = resuelto.clone();
     let rest_t = restantes.clone();
+    let total_t = total_max.clone();
     let cont_t = contador.clone();
     let barra_t = barra.clone();
     let d_t = d.clone();
+    let ext_t = extender.clone();
     let sal_t = salir.clone();
     let conf_t = confirmar.clone();
     let comp_nom = demo.compositor.clone();
@@ -670,9 +688,10 @@ pub fn mostrar_control_demo_en_vivo(
         }
         let n = rest_t.get().saturating_sub(1);
         rest_t.set(n);
-        barra_t.set_fraction((n as f64) / total_f);
+        barra_t.set_fraction(((n as f64) / total_t.get()).clamp(0.0, 1.0));
         if n == 0 {
             r_t.set(true);
+            ext_t.set_sensitive(false);
             sal_t.set_sensitive(false);
             conf_t.set_sensitive(false);
             cont_t.set_label(gea::preview::AVISO_TIEMPO_AGOTADO);
@@ -681,7 +700,7 @@ pub fn mostrar_control_demo_en_vivo(
             fondo(gea::preview::revertir_demo, move |res| match res {
                 Ok(()) => {
                     c_done.set_label(gea::preview::AVISO_TIEMPO_AGOTADO);
-                    d_done.add_button("Cerrar", gtk4::ResponseType::Close);
+                    d_done.add_button(tr("demo.cerrar"), gtk4::ResponseType::Close);
                     d_done.set_deletable(true);
                     d_done.connect_response(|d, r| {
                         if r == gtk4::ResponseType::Close {
@@ -695,7 +714,7 @@ pub fn mostrar_control_demo_en_vivo(
                         gea::preview::AVISO_TIEMPO_AGOTADO
                     ));
                     d_done.set_deletable(true);
-                    d_done.add_button("Cerrar", gtk4::ResponseType::Close);
+                    d_done.add_button(tr("demo.cerrar"), gtk4::ResponseType::Close);
                     d_done.connect_response(|d, r| {
                         if r == gtk4::ResponseType::Close {
                             d.close();
@@ -706,20 +725,56 @@ pub fn mostrar_control_demo_en_vivo(
             return glib::ControlFlow::Break;
         }
         cont_t.set_label(&format!(
-            "Vista previa activa en {comp_nom}. Quedan {n} s antes de volver automáticamente a tu configuración anterior."
+            "{} {comp_nom}. {} {n} {}",
+            tr("demo.activa_en"),
+            tr("demo.quedan"),
+            tr("demo.antes_volver"),
         ));
         glib::ControlFlow::Continue
     });
 
+    let on_confirm = RefCell::new(on_confirm);
     d.connect_response(move |d, resp| {
         if resp == gtk4::ResponseType::Close {
             d.close();
+            return;
+        }
+        if resp == gtk4::ResponseType::Other(1) {
+            if resuelto.get() {
+                return;
+            }
+            match gea::preview::extender_demo(30) {
+                Ok(upd) => {
+                    restantes.set(upd.duracion_seg);
+                    if (upd.duracion_seg as f64) > total_max.get() {
+                        total_max.set(upd.duracion_seg as f64);
+                    }
+                    barra.set_fraction(
+                        ((upd.duracion_seg as f64) / total_max.get()).clamp(0.0, 1.0),
+                    );
+                    aviso_ext.set_label(tr("demo.extendida"));
+                    aviso_ext.set_visible(true);
+                    contador.set_label(&format!(
+                        "{} {}. {} {} {}",
+                        tr("demo.activa_en"),
+                        upd.compositor,
+                        tr("demo.quedan"),
+                        upd.duracion_seg,
+                        tr("demo.antes_volver"),
+                    ));
+                }
+                Err(e) => {
+                    aviso_ext.set_label(&e);
+                    aviso_ext.set_visible(true);
+                }
+            }
             return;
         }
         if resuelto.get() {
             return;
         }
         resuelto.set(true);
+        extender.set_sensitive(false);
         salir.set_sensitive(false);
         confirmar.set_sensitive(false);
         if resp == gtk4::ResponseType::Accept {
@@ -728,9 +783,12 @@ pub fn mostrar_control_demo_en_vivo(
                 d.set_deletable(true);
                 return;
             }
+            if let Some(cb) = on_confirm.borrow_mut().take() {
+                cb();
+            }
             d.close();
         } else {
-            contador.set_label("Saliendo de la demo y restaurando tu entorno…");
+            contador.set_label(tr("demo.saliendo"));
             let d_done = d.clone();
             let c_done = contador.clone();
             fondo(gea::preview::revertir_demo, move |res| match res {
