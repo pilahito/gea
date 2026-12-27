@@ -52,4 +52,5 @@ pub mod rutas;
 pub mod servicios;
 pub mod sha256;
 pub mod sistema;
+pub mod traductor;
 pub mod unixporn;

@@ -13,7 +13,7 @@ use crate::{
     proveedores::FUENTES,
     rollback,
     rotar::{decidir, Decision},
-    ventanas,
+    traductor, ventanas,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -36,6 +36,7 @@ pub enum AccionCli {
     Components(Vec<String>),
     Scan(Vec<String>),
     Flatpak(Vec<String>),
+    Translate(Vec<String>),
 }
 
 /// Parsea `args` (sin `argv[0]`) en una acción CLI o devuelve un error legible.
@@ -124,6 +125,7 @@ pub fn parsear_args(args: &[String]) -> Result<AccionCli, String> {
         "components" | "componentes" => Ok(AccionCli::Components(resto)),
         "scan" | "barrer" => Ok(AccionCli::Scan(resto)),
         "flatpak" | "revisar-flatpak" => Ok(AccionCli::Flatpak(resto)),
+        "translate" | "traducir" => Ok(AccionCli::Translate(resto)),
         otro => Err(if es {
             format!("Subcomando desconocido: '{otro}'. Usa `gea --help`.")
         } else {
@@ -155,7 +157,8 @@ SUBCOMANDOS:\n\
   window <0xDIR> <lado>           Mueve una ventana a otro monitor (alias: mover)\n\
   components <dir|--session>      Diagnostica componentes sin IA (alias: componentes)\n\
   scan [cat] [--buscar txt]       Actualiza o busca en el catálogo (alias: barrer)\n\
-  flatpak <url>                   Revisa permisos de una app Flathub (alias: revisar-flatpak)"
+  flatpak <url>                   Revisa permisos de una app Flathub (alias: revisar-flatpak)\n\
+  translate <dir> [--aplicar]     Detecta/traduce textos de UI en dotfiles/QML/PLM (alias: traducir)"
     } else {
         "Gea — Visual and reversible Linux desktop manager\n\n\
 USAGE:\n\
@@ -178,7 +181,8 @@ SUBCOMMANDS:\n\
   window <0xADDR> <side>          Move a window to an adjacent monitor\n\
   components <dir|--session>      Analyze components offline (no AI)\n\
   scan [cat] [--search txt]       Refresh or search the public catalog\n\
-  flatpak <url>                   Inspect a Flathub app without installing"
+  flatpak <url>                   Inspect a Flathub app without installing\n\
+  translate <dir> [--apply]       Scan/translate UI strings in dotfiles/QML/PLM"
     }
 }
 
@@ -223,6 +227,7 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
         AccionCli::Components(a) => cmd_components(&a, es),
         AccionCli::Scan(a) => cmd_scan(&a, es),
         AccionCli::Flatpak(a) => cmd_flatpak(&a, es),
+        AccionCli::Translate(a) => cmd_translate(&a, es),
     }
 }
 
@@ -752,6 +757,82 @@ fn cmd_flatpak(args: &[String], es: bool) -> Result<(), String> {
     Ok(())
 }
 
+fn cmd_translate(args: &[String], es: bool) -> Result<(), String> {
+    let dir = args.first().filter(|a| !a.starts_with("--")).ok_or(if es {
+        "uso: gea translate <dir> [--aplicar] [--lang es|en]"
+    } else {
+        "usage: gea translate <dir> [--apply] [--lang es|en]"
+    })?;
+    let aplicar = args.iter().any(|a| a == "--aplicar" || a == "--apply");
+    let destino = args
+        .iter()
+        .position(|a| a == "--lang" || a == "--idioma")
+        .and_then(|i| args.get(i + 1))
+        .map(|s| {
+            if s.eq_ignore_ascii_case("en") {
+                traductor::IdiomaDestino::En
+            } else {
+                traductor::IdiomaDestino::Es
+            }
+        })
+        .unwrap_or(if es {
+            traductor::IdiomaDestino::Es
+        } else {
+            traductor::IdiomaDestino::En
+        });
+    let ruta = Path::new(dir);
+    let inf = traductor::escanear_directorio(ruta, destino);
+    if es {
+        println!(
+            "Archivos: {} · Textos detectados: {} ({} con glosario offline, {} pendientes de IA local)",
+            inf.archivos_escaneados,
+            inf.hallazgos.len(),
+            inf.traducibles,
+            inf.pendientes_ia
+        );
+    } else {
+        println!(
+            "Files: {} · Strings found: {} ({} offline glossary, {} pending local AI)",
+            inf.archivos_escaneados,
+            inf.hallazgos.len(),
+            inf.traducibles,
+            inf.pendientes_ia
+        );
+    }
+    for h in inf.hallazgos.iter().take(20) {
+        if let Some(s) = &h.sugerencia {
+            println!(
+                "  {}:{}  \"{}\" -> \"{}\"",
+                h.archivo.display(),
+                h.linea,
+                h.original,
+                s
+            );
+        }
+    }
+    if aplicar {
+        let n = traductor::aplicar_glosario_en_dir(ruta, destino)?;
+        println!(
+            "{}",
+            if es {
+                format!("Aplicados {n} reemplazos con respaldo .bak-trad.")
+            } else {
+                format!("Applied {n} replacements with .bak-trad backups.")
+            }
+        );
+    } else {
+        println!(
+            "{}",
+            if es {
+                "SIMULACIÓN: no se modificó nada. Añade --aplicar para traducir con respaldo."
+            } else {
+                "DRY RUN: nothing modified. Add --apply to translate with backups."
+            }
+        );
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod pruebas {
     use super::*;
@@ -806,6 +887,14 @@ mod pruebas {
             Ok(AccionCli::Window(_))
         ));
         assert!(matches!(parsear_args(&v(&["pause"])), Ok(AccionCli::Pause)));
+        assert!(matches!(
+            parsear_args(&v(&["translate", "/tmp"])),
+            Ok(AccionCli::Translate(_))
+        ));
+        assert!(matches!(
+            parsear_args(&v(&["traducir", "/tmp", "--aplicar"])),
+            Ok(AccionCli::Translate(_))
+        ));
     }
 
     #[test]
