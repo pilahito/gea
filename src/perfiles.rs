@@ -426,6 +426,7 @@ pub fn aplicar_perfil_con_opciones_en(
                 entradas: vec![crate::instalar::EntradaManifiesto {
                     tipo: "reemplazado".into(),
                     nombre: carpeta_comp.to_string_lossy().into_owned(),
+                    destino_dir: None,
                     hashes_copia,
                     hashes_instalados: std::collections::BTreeMap::new(),
                 }],

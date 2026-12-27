@@ -205,6 +205,51 @@ button.gea-accent-vortex {{ background-image: linear-gradient(135deg, #A855F7, #
 button.gea-accent-matrix {{ background-image: linear-gradient(135deg, #00FF66, #00D1FF); }}
 button.gea-accent-rosepine {{ background-image: linear-gradient(135deg, #EB6F92, #C4A7E7); }}
 button.gea-accent-neon {{ background-image: linear-gradient(135deg, #FF2A5F, #FFB020); }}
+
+dialog,
+window.gea-modal {{
+  background-color: @bg_glass;
+  color: @text_main;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 14px;
+}}
+
+dialog headerbar,
+window.gea-modal headerbar,
+headerbar.gea-modal-header {{
+  background-color: rgba(12, 17, 30, 0.90);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: none;
+  padding: 6px 10px;
+  min-height: 40px;
+}}
+
+windowcontrols {{
+  margin: 0;
+  padding: 0;
+}}
+
+windowcontrols > button {{
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  margin: 0 2px;
+  border-radius: 999px;
+  background-color: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  color: @text_main;
+}}
+
+windowcontrols > button:hover {{
+  background-color: alpha(@accent_primary, 0.28);
+  border-color: alpha(@accent_primary, 0.65);
+}}
+
+windowcontrols > button.close:hover {{
+  background-color: #F85149;
+  border-color: #F85149;
+  color: #080C16;
+}}
 "#,
         p = tema.accent_primary,
         s = tema.accent_secondary,
@@ -247,6 +292,8 @@ mod pruebas {
         assert!(css.contains("@define-color accent_secondary #2DD4BF;"));
         assert!(css.contains("window.gea-vortex"));
         assert!(css.contains("window.gea-demo-pill"));
+        assert!(css.contains("window.gea-modal"));
+        assert!(css.contains("windowcontrols > button"));
         for prohibido in ["backdrop-filter", "display: flex", "gap:", "::before"] {
             assert!(
                 !css.contains(prohibido),

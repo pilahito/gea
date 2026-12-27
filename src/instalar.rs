@@ -28,6 +28,10 @@ pub struct Manifiesto {
 pub struct EntradaManifiesto {
     pub tipo: String,
     pub nombre: String,
+    /// Directorio padre alternativo (p. ej. `~/.local/bin` para scripts de `bin/`).
+    /// Si es `None`, usa `Manifiesto.destino` (normalmente `~/.config`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destino_dir: Option<String>,
     #[serde(default)]
     pub hashes_copia: BTreeMap<String, String>,
     #[serde(default)]
@@ -74,6 +78,70 @@ const IGNORAR: &[&str] = &[
 /// Gestores de pantalla de inicio: sus carpetas están en /etc o /usr y necesitan administrador.
 const SISTEMA: &[&str] = &["greetd", "sddm", "lightdm", "gdm"];
 
+/// Carpetas sensibles que pueden arrancar servicios o apps al iniciar sesión: se desmarcan por defecto.
+pub const SENSIBLES: &[&str] = &["systemd", "autostart"];
+
+/// Subcarpeta interna en la copia de seguridad para archivos restaurables en `~/.local/bin`.
+const SUBDIR_COPIA_BIN: &str = "__bin";
+
+/// Devuelve `true` si el nombre corresponde a una carpeta sensible (`systemd`, `autostart`).
+pub fn es_carpeta_sensible(nombre: &str) -> bool {
+    let n = nombre.to_ascii_lowercase();
+    SENSIBLES.iter().any(|s| n == *s)
+}
+
+/// Calcula `~/.local/bin` asociado a un `destino_config` dado, sin rutas hardcodeadas.
+pub fn dir_local_bin_para(destino_config: &Path) -> PathBuf {
+    if destino_config.file_name().is_some_and(|n| n == ".config") {
+        if let Some(home) = destino_config.parent() {
+            return home.join(".local").join("bin");
+        }
+    }
+    if let (Some(home), Some(cfg_env)) = (
+        std::env::var_os("HOME").map(PathBuf::from),
+        std::env::var_os("XDG_CONFIG_HOME"),
+    ) {
+        if destino_config == Path::new(&cfg_env) {
+            return home.join(".local").join("bin");
+        }
+    }
+    destino_config
+        .parent()
+        .map(|p| p.join(".local").join("bin"))
+        .unwrap_or_else(|| PathBuf::from(".local").join("bin"))
+}
+
+/// Devuelve `true` si la ruta termina exactamente en `.local/bin`.
+pub fn es_destino_local_bin(dir: &Path) -> bool {
+    dir.file_name().is_some_and(|n| n == "bin")
+        && dir
+            .parent()
+            .and_then(|p| p.file_name())
+            .is_some_and(|n| n == ".local")
+}
+
+/// Decide si un componente debe aparecer marcado por defecto en el diálogo «Componentes».
+/// Desmarca carpetas sensibles (`systemd`, `autostart`) y elementos cuya dependencia no esté instalada.
+pub fn seleccionado_por_defecto(nombre: &str, faltantes: &[&str]) -> bool {
+    if es_carpeta_sensible(nombre) {
+        return false;
+    }
+    let nom = nombre.to_ascii_lowercase();
+    let es_kwin = nom == "kwin" || nom.starts_with("kwin");
+    if es_kwin
+        && faltantes.iter().any(|d| {
+            let dl = d.to_ascii_lowercase();
+            dl.contains("kde") || dl.contains("plasma") || dl.contains("kwin")
+        })
+    {
+        return false;
+    }
+    !faltantes.iter().any(|dep| {
+        let d = dep.to_ascii_lowercase();
+        nom == d || nom.contains(&d) || d.contains(&nom)
+    })
+}
+
 /// Busca directorios .config explícitos sin seguir enlaces simbólicos.
 /// Una raíz ambigua requiere elegir un perfil; nunca se decide por orden arbitrario.
 fn raiz_config_generica(repo: &Path) -> Result<PathBuf, String> {
@@ -98,8 +166,93 @@ fn raiz_config_generica(repo: &Path) -> Result<PathBuf, String> {
     }
     match candidatas.len() {
         1 => Ok(candidatas.remove(0)),
-        0 => Err("formato desconocido: falta una raíz .config o un motor reconocido".into()),
+        0 => {
+            let config_raiz = repo.join("config");
+            if dir_real(&config_raiz) {
+                Ok(config_raiz)
+            } else {
+                Err("formato desconocido: falta una raíz .config o un motor reconocido".into())
+            }
+        }
         _ => Err("hay varias raíces .config: analiza una carpeta de perfil por separado".into()),
+    }
+}
+
+/// Añade los hijos reales de `repo/bin` como pasos individuales hacia `~/.local/bin/<item>`.
+fn expandir_dir_bin(dir_bin: &Path, local_bin: &Path, pasos: &mut Vec<Paso>) {
+    let Ok(rd) = fs::read_dir(dir_bin) else {
+        return;
+    };
+    let mut items: Vec<_> = rd.filter_map(Result::ok).collect();
+    items.sort_by_key(|e| e.file_name());
+    for e in items {
+        let nombre = e.file_name();
+        let n = nombre.to_string_lossy();
+        if n == ".git" || !nombre_seguro(&n) {
+            continue;
+        }
+        let Ok(ft) = e.file_type() else {
+            continue;
+        };
+        if !(ft.is_file() || ft.is_dir()) {
+            continue;
+        }
+        let destino = local_bin.join(&nombre);
+        if pasos.iter().any(|p| p.destino == destino) {
+            continue;
+        }
+        pasos.push(Paso {
+            origen: e.path(),
+            reemplaza: existe(&destino),
+            destino,
+        });
+    }
+}
+
+/// Añade las subcarpetas/archivos reales de `repo/config` hacia `~/.config/<subcarpeta>`.
+fn expandir_dir_config(
+    dir_cfg: &Path,
+    destino_config: &Path,
+    pasos: &mut Vec<Paso>,
+    de_sistema: &mut Vec<String>,
+) {
+    let Ok(rd) = fs::read_dir(dir_cfg) else {
+        return;
+    };
+    let mut items: Vec<_> = rd
+        .filter_map(Result::ok)
+        .filter(|e| {
+            e.file_type().is_ok_and(|t| {
+                t.is_dir()
+                    || (t.is_file()
+                        && e.file_name()
+                            .to_str()
+                            .is_some_and(plataforma::archivo_config))
+            })
+        })
+        .collect();
+    items.sort_by_key(|e| e.file_name());
+    for e in items {
+        let nombre = e.file_name();
+        let n = nombre.to_string_lossy();
+        if IGNORAR.contains(&n.as_ref()) {
+            continue;
+        }
+        if SISTEMA.contains(&n.as_ref()) {
+            if !de_sistema.iter().any(|s| s == n.as_ref()) {
+                de_sistema.push(n.to_string());
+            }
+            continue;
+        }
+        let destino = destino_config.join(&nombre);
+        if pasos.iter().any(|p| p.destino == destino) {
+            continue;
+        }
+        pasos.push(Paso {
+            origen: e.path(),
+            reemplaza: existe(&destino),
+            destino,
+        });
     }
 }
 
@@ -126,10 +279,10 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
     let mut pasos = Vec::new();
     let mut dudosas = Vec::new();
     let mut de_sistema = Vec::new();
+    let local_bin = dir_local_bin_para(destino_config);
     let con_config = raiz_config
         .file_name()
-        .map(|n| n == ".config")
-        .unwrap_or(false);
+        .is_some_and(|n| n == ".config" || (n == "config" && raiz_config.parent() == Some(repo)));
     let mut entradas: Vec<_> = fs::read_dir(&raiz_config)
         .map_err(|e| format!("no se pudo leer {}: {e}", raiz_config.display()))?
         .filter_map(Result::ok)
@@ -152,6 +305,24 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
         }
         if SISTEMA.contains(&n.as_ref()) {
             de_sistema.push(n.to_string());
+            continue;
+        }
+        // `config/` en la raíz del repo nunca se copia a `~/.config/config`: se expanden sus subcarpetas.
+        if !con_config
+            && raiz_config == repo
+            && n == "config"
+            && e.file_type().is_ok_and(|t| t.is_dir())
+        {
+            expandir_dir_config(&e.path(), destino_config, &mut pasos, &mut de_sistema);
+            continue;
+        }
+        // `bin/` en la raíz del repo nunca se copia a `~/.config/bin`: se mapea a `~/.local/bin/`.
+        if !con_config
+            && raiz_config == repo
+            && n == "bin"
+            && e.file_type().is_ok_and(|t| t.is_dir())
+        {
+            expandir_dir_bin(&e.path(), &local_bin, &mut pasos);
             continue;
         }
         if principal.is_none()
@@ -183,17 +354,48 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
         } else {
             destino_config.join(&nombre)
         };
+        if pasos.iter().any(|p| p.destino == destino) {
+            continue;
+        }
         pasos.push(Paso {
             origen: e.path(),
-            reemplaza: destino.exists(),
+            reemplaza: existe(&destino),
             destino,
         });
+    }
+
+    // Si `raiz_config` era `.config` o `config/`, comprobar también `repo/bin/` en la raíz.
+    if con_config {
+        let dir_bin_raiz = repo.join("bin");
+        if dir_real(&dir_bin_raiz) {
+            expandir_dir_bin(&dir_bin_raiz, &local_bin, &mut pasos);
+        }
     }
 
     let mut sesiones_faltan = Vec::new();
     for d in &plataformas {
         if !plataforma::sesion_instalada(d.nombre) && !sesiones_faltan.contains(&d.nombre) {
             sesiones_faltan.push(d.nombre);
+        }
+    }
+    for p in &pasos {
+        let nom = p
+            .destino
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or("")
+            .to_ascii_lowercase();
+        if nom == "niri"
+            && !plataforma::sesion_instalada("Niri")
+            && !sesiones_faltan.contains(&"Niri")
+        {
+            sesiones_faltan.push("Niri");
+        }
+        if (nom == "kwin" || nom.starts_with("kwin"))
+            && !plataforma::sesion_instalada("KDE Plasma")
+            && !sesiones_faltan.contains(&"KDE Plasma")
+        {
+            sesiones_faltan.push("KDE Plasma");
         }
     }
     let mut motores_faltan = Vec::new();
@@ -235,19 +437,36 @@ fn copiar_dir(origen: &Path, destino: &Path) -> std::io::Result<()> {
 
 /// Añade a la instalación las carpetas dudosas que el usuario haya elegido por nombre.
 pub fn incluir(plan: &mut Plan, nombres: &[String], destino_config: &Path) {
+    let local_bin = dir_local_bin_para(destino_config);
     for n in nombres {
         if let Some(pos) = plan.dudosas.iter().position(|d| d == n) {
             plan.dudosas.remove(pos);
             let origen = plan.raiz_config.join(n);
+            if n == "config" && dir_real(&origen) {
+                expandir_dir_config(
+                    &origen,
+                    destino_config,
+                    &mut plan.pasos,
+                    &mut plan.de_sistema,
+                );
+                continue;
+            }
+            if n == "bin" && dir_real(&origen) {
+                expandir_dir_bin(&origen, &local_bin, &mut plan.pasos);
+                continue;
+            }
             if tipo_real(&origen).is_none()
                 || (tipo_real(&origen) == Some(false) && !plataforma::archivo_config(n))
             {
                 continue;
             }
             let destino = destino_config.join(n);
+            if plan.pasos.iter().any(|p| p.destino == destino) {
+                continue;
+            }
             plan.pasos.push(Paso {
                 origen,
-                reemplaza: destino.exists(),
+                reemplaza: existe(&destino),
                 destino,
             });
         }
@@ -491,28 +710,42 @@ fn copiar_elemento(origen: &Path, destino: &Path) -> std::io::Result<()> {
 
 /// Prepara todos los archivos antes de mover una configuración activa. Si falla el cambio,
 /// retrocede los movimientos completados. La copia debe ser una carpeta nueva.
+/// Soporta pasos hacia `config` (normalmente `~/.config`) y pasos de `bin/` hacia `~/.local/bin`.
 pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     if plan.pasos.is_empty() {
         return Err("No has seleccionado carpetas".into());
     }
-    let config = plan.pasos[0].destino.parent().ok_or("destino sin padre")?;
+    let config = plan
+        .pasos
+        .iter()
+        .filter_map(|p| p.destino.parent())
+        .find(|dir| !es_destino_local_bin(dir))
+        .or_else(|| plan.pasos[0].destino.parent())
+        .ok_or("destino sin padre")?;
     if !config.exists() {
         fs::create_dir_all(config)
             .map_err(|e| format!("No se pudo crear {}: {e}", config.display()))?;
     }
-    let mut nombres = std::collections::HashSet::new();
+    let mut claves = std::collections::HashSet::new();
+    let mut padres_distintos = Vec::new();
     let mut entradas_manifiesto = Vec::new();
     for p in &plan.pasos {
+        let padre = p.destino.parent().ok_or("destino sin padre")?;
+        let es_alt = padre != config;
+        if es_alt && !es_destino_local_bin(padre) {
+            return Err(format!("Plan inválido: {}", p.destino.display()));
+        }
         let n = p
             .destino
             .file_name()
             .and_then(|n| n.to_str())
             .ok_or("nombre inválido")?;
-        if p.destino.parent() != Some(config)
-            || !nombre_seguro(n)
-            || !nombres.insert(n)
-            || tipo_real(&p.origen).is_none()
-            || (tipo_real(&p.origen) == Some(false) && !plataforma::archivo_config(n))
+        let archivo_ok = tipo_real(&p.origen) == Some(false)
+            && (plataforma::archivo_config(n) || es_destino_local_bin(padre));
+        let dir_ok = tipo_real(&p.origen) == Some(true);
+        if !nombre_seguro(n)
+            || !claves.insert((padre.to_path_buf(), n.to_string()))
+            || !(dir_ok || archivo_ok)
         {
             return Err(format!("Plan inválido: {}", p.destino.display()));
         }
@@ -524,6 +757,13 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
                 p.destino.display()
             ));
         }
+        if !padres_distintos.iter().any(|d: &PathBuf| d == padre) {
+            if existe(padre) && !dir_real(padre) {
+                return Err("Destino raíz no es un directorio real".into());
+            }
+            fs::create_dir_all(padre).map_err(|e| e.to_string())?;
+            padres_distintos.push(padre.to_path_buf());
+        }
         let tipo = match (p.reemplaza, tipo_real(&p.origen)) {
             (true, Some(false)) => "reemplazado-archivo",
             (false, Some(false)) => "nuevo-archivo",
@@ -533,6 +773,11 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         entradas_manifiesto.push(EntradaManifiesto {
             tipo: tipo.to_string(),
             nombre: n.to_string(),
+            destino_dir: if es_alt {
+                Some(padre.to_string_lossy().into_owned())
+            } else {
+                None
+            },
             hashes_copia: BTreeMap::new(),
             hashes_instalados: BTreeMap::new(),
         });
@@ -550,40 +795,63 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    let temporal = config.join(format!(".gea-transaccion-{}-{sello}", std::process::id()));
-    fs::create_dir(&temporal).map_err(|e| e.to_string())?;
+    let nombre_temp = format!(".gea-transaccion-{}-{sello}", std::process::id());
+    let mut temporales: BTreeMap<PathBuf, PathBuf> = BTreeMap::new();
+    for padre in &padres_distintos {
+        let t = padre.join(&nombre_temp);
+        if let Err(e) = fs::create_dir(&t) {
+            for creado in temporales.values() {
+                let _ = fs::remove_dir_all(creado);
+            }
+            return Err(e.to_string());
+        }
+        temporales.insert(padre.clone(), t);
+    }
+    let limpiar_temporales = |temps: &BTreeMap<PathBuf, PathBuf>| {
+        for t in temps.values() {
+            let _ = fs::remove_dir_all(t);
+        }
+    };
     // La preparación no toca los destinos reales.
     for (p, em) in plan.pasos.iter().zip(entradas_manifiesto.iter_mut()) {
+        let Some(padre) = p.destino.parent() else {
+            limpiar_temporales(&temporales);
+            return Err(format!("Destino sin padre: {}", p.destino.display()));
+        };
         let Some(n) = p.destino.file_name() else {
-            let _ = fs::remove_dir_all(&temporal);
+            limpiar_temporales(&temporales);
             return Err(format!(
                 "Ruta de destino sin nombre: {}",
                 p.destino.display()
             ));
         };
+        let Some(temporal) = temporales.get(padre) else {
+            limpiar_temporales(&temporales);
+            return Err("No hay carpeta temporal para el destino".into());
+        };
         let es_archivo = tipo_real(&p.origen) == Some(false);
         let ruta_temp = temporal.join(n);
         if let Err(e) = copiar_elemento(&p.origen, &ruta_temp) {
-            let _ = fs::remove_dir_all(&temporal);
+            limpiar_temporales(&temporales);
             return Err(format!("No se pudo preparar {}: {e}", p.origen.display()));
         }
         match calcular_hashes_entrada(&ruta_temp, &em.nombre, es_archivo) {
             Ok(h) => em.hashes_instalados = h,
             Err(e) => {
-                let _ = fs::remove_dir_all(&temporal);
+                limpiar_temporales(&temporales);
                 return Err(format!("No se pudo verificar {}: {e}", p.origen.display()));
             }
         }
     }
     if let Err(e) = fs::create_dir(copia) {
-        let _ = fs::remove_dir_all(&temporal);
+        limpiar_temporales(&temporales);
         return Err(e.to_string());
     }
     if let Err(e) = fs::write(
         copia.join("destino.txt"),
         config.to_string_lossy().as_bytes(),
     ) {
-        let _ = fs::remove_dir_all(&temporal);
+        limpiar_temporales(&temporales);
         return Err(e.to_string());
     }
     let mut manifiesto = Manifiesto {
@@ -595,17 +863,28 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     if let Err(e) =
         escribir_manifiesto_json(&copia.join(ARCHIVO_MANIFIESTO_JSON_PENDIENTE), &manifiesto)
     {
-        let _ = fs::remove_dir_all(&temporal);
+        limpiar_temporales(&temporales);
         return Err(e);
     }
+    let ruta_respaldo_entrada = |em: &EntradaManifiesto| -> PathBuf {
+        if em.destino_dir.is_some() {
+            copia.join(SUBDIR_COPIA_BIN).join(&em.nombre)
+        } else {
+            copia.join(&em.nombre)
+        }
+    };
     let mut completados = Vec::new();
     let mut movido_actual = None;
     let resultado = (|| -> Result<(), String> {
         for (i, p) in plan.pasos.iter().enumerate() {
+            let padre = p.destino.parent().ok_or("destino sin padre")?;
             let n = p
                 .destino
                 .file_name()
                 .ok_or_else(|| format!("Ruta de destino sin nombre: {}", p.destino.display()))?;
+            let temporal = temporales
+                .get(padre)
+                .ok_or("No hay carpeta temporal para el destino")?;
             let es_archivo = tipo_real(&p.origen) == Some(false);
             if tipo_real(&temporal.join(n)) != tipo_real(&p.origen)
                 || p.reemplaza != existe(&p.destino)
@@ -617,7 +896,12 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
                 ));
             }
             if p.reemplaza {
-                let ruta_respaldo = copia.join(n);
+                let ruta_respaldo = ruta_respaldo_entrada(&manifiesto.entradas[i]);
+                if let Some(p_resp) = ruta_respaldo.parent() {
+                    fs::create_dir_all(p_resp).map_err(|e| {
+                        format!("No se pudo preparar respaldo {}: {e}", p_resp.display())
+                    })?;
+                }
                 fs::rename(&p.destino, &ruta_respaldo)
                     .map_err(|e| format!("No se pudo respaldar {}: {e}", p.destino.display()))?;
                 movido_actual = Some(i);
@@ -638,39 +922,40 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         let mut fallos = Vec::new();
         if let Some(i) = movido_actual {
             let p = &plan.pasos[i];
-            if let Some(n) = p.destino.file_name() {
-                if let Err(x) = fs::rename(copia.join(n), &p.destino) {
-                    fallos.push(x.to_string());
-                }
+            let resp = ruta_respaldo_entrada(&manifiesto.entradas[i]);
+            if let Err(x) = fs::rename(resp, &p.destino) {
+                fallos.push(x.to_string());
             }
         }
         for i in completados.into_iter().rev() {
             let p = &plan.pasos[i];
-            let Some(n) = p.destino.file_name() else {
+            let (Some(padre), Some(n)) = (p.destino.parent(), p.destino.file_name()) else {
                 continue;
             };
-            if let Err(x) = fs::rename(&p.destino, temporal.join(n)) {
-                fallos.push(x.to_string());
-                continue;
+            if let Some(temporal) = temporales.get(padre) {
+                if let Err(x) = fs::rename(&p.destino, temporal.join(n)) {
+                    fallos.push(x.to_string());
+                    continue;
+                }
             }
             if p.reemplaza {
-                if let Err(x) = fs::rename(copia.join(n), &p.destino) {
+                let resp = ruta_respaldo_entrada(&manifiesto.entradas[i]);
+                if let Err(x) = fs::rename(resp, &p.destino) {
                     fallos.push(x.to_string());
                 }
             }
         }
         if fallos.is_empty() {
-            let _ = fs::remove_dir_all(&temporal);
+            limpiar_temporales(&temporales);
             return Err(format!("{e}. Se revirtieron los cambios."));
         }
         return Err(format!(
-            "{e}. Reversión incompleta: {}. Conserva {} y {}",
+            "{e}. Reversión incompleta: {}. Conserva {}",
             fallos.join("; "),
-            copia.display(),
-            temporal.display()
+            copia.display()
         ));
     }
-    let _ = fs::remove_dir_all(&temporal);
+    limpiar_temporales(&temporales);
     Ok(copia.to_path_buf())
 }
 
@@ -691,7 +976,16 @@ pub fn actualizar_hashes_instalados(copia: &Path, config: &Path) -> Result<(), S
         if !nombre_seguro(&e.nombre) {
             return Err("nombre de entrada no válido en manifiesto".into());
         }
-        let destino = config.join(&e.nombre);
+        let destino = match &e.destino_dir {
+            Some(d) => {
+                let dp = Path::new(d);
+                if !dp.is_absolute() || !es_destino_local_bin(dp) {
+                    return Err("destino alternativo no válido en manifiesto".into());
+                }
+                dp.join(&e.nombre)
+            }
+            None => config.join(&e.nombre),
+        };
         e.hashes_instalados = calcular_hashes_entrada(&destino, &e.nombre, es_archivo)?;
     }
     let pendiente = copia.join(ARCHIVO_MANIFIESTO_JSON_PENDIENTE);
@@ -738,7 +1032,8 @@ pub fn aplicar_con_hardware(
 pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
     let ruta_json = copia.join(ARCHIVO_MANIFIESTO_JSON);
     let es_json = fs::symlink_metadata(&ruta_json).is_ok_and(|m| m.is_file());
-    let (archivo_origen, archivo_restaurado, filas): (&str, &str, Vec<(String, String)>) =
+    type FilaRestauracion = (String, String, Option<PathBuf>);
+    let (archivo_origen, archivo_restaurado, filas): (&str, &str, Vec<FilaRestauracion>) =
         if es_json {
             let texto = fs::read_to_string(&ruta_json)
                 .map_err(|e| format!("No hay manifiesto completo: {e}"))?;
@@ -751,14 +1046,28 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
                 return Err("Manifiesto vacío".into());
             }
             let mut filas = Vec::new();
-            let mut nombres = std::collections::HashSet::new();
+            let mut claves = std::collections::HashSet::new();
             for e in m.entradas {
                 let Some((archivo, reemplazado)) = validar_tipo(&e.tipo) else {
                     return Err("manifiesto no válido".into());
                 };
-                if (archivo && !plataforma::archivo_config(&e.nombre))
+                let alt_dir = match &e.destino_dir {
+                    Some(d) => {
+                        let dp = PathBuf::from(d);
+                        if !dp.is_absolute() || !es_destino_local_bin(&dp) {
+                            return Err("manifiesto no válido".into());
+                        }
+                        if existe(&dp) && !dir_real(&dp) {
+                            return Err("destino alternativo no es directorio real".into());
+                        }
+                        Some(dp)
+                    }
+                    None => None,
+                };
+                let archivo_permitido = plataforma::archivo_config(&e.nombre) || alt_dir.is_some();
+                if (archivo && !archivo_permitido)
                     || !nombre_seguro(&e.nombre)
-                    || !nombres.insert(e.nombre.clone())
+                    || !claves.insert((alt_dir.clone(), e.nombre.clone()))
                 {
                     return Err("manifiesto no válido".into());
                 }
@@ -767,12 +1076,16 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
                         return Err(format!("Hash o ruta manipulada en manifiesto: {rel}"));
                     }
                 }
-                let destino = config.join(&e.nombre);
+                let destino = alt_dir.as_deref().unwrap_or(config).join(&e.nombre);
                 if existe(&destino) && tipo_real(&destino) != Some(!archivo) {
                     return Err(format!("Copia o destino no válido: {}", e.nombre));
                 }
                 if reemplazado {
-                    let respaldo = copia.join(&e.nombre);
+                    let respaldo = if alt_dir.is_some() {
+                        copia.join(SUBDIR_COPIA_BIN).join(&e.nombre)
+                    } else {
+                        copia.join(&e.nombre)
+                    };
                     if tipo_real(&respaldo) != Some(!archivo) {
                         return Err(format!("Copia o destino no válido: {}", e.nombre));
                     }
@@ -781,7 +1094,7 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
                         return Err(format!("Integridad SHA-256 fallida en copia: {}", e.nombre));
                     }
                 }
-                filas.push((e.tipo, e.nombre));
+                filas.push((e.tipo, e.nombre, alt_dir));
             }
             (
                 ARCHIVO_MANIFIESTO_JSON,
@@ -814,7 +1127,7 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
                 {
                     return Err(format!("Copia o destino no válido: {nombre}"));
                 }
-                filas.push((tipo.to_string(), nombre.to_string()));
+                filas.push((tipo.to_string(), nombre.to_string(), None));
             }
             if filas.is_empty() {
                 return Err("Manifiesto vacío".into());
@@ -824,20 +1137,33 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
 
     let retirados = copia.join(".gea-retirados");
     fs::create_dir(&retirados).map_err(|e| format!("No se puede reservar restauración: {e}"))?;
-    let mut cambios: Vec<(String, String, bool, bool)> = Vec::new();
+    let mut cambios: Vec<(String, String, Option<PathBuf>, bool, bool)> = Vec::new();
     let resultado = (|| -> Result<(), String> {
-        for (tipo, nombre) in filas {
-            let destino = config.join(&nombre);
+        for (tipo, nombre, alt_dir) in filas {
+            let destino = alt_dir.as_deref().unwrap_or(config).join(&nombre);
+            let ruta_retiro = if alt_dir.is_some() {
+                retirados.join(SUBDIR_COPIA_BIN).join(&nombre)
+            } else {
+                retirados.join(&nombre)
+            };
+            let ruta_resp = if alt_dir.is_some() {
+                copia.join(SUBDIR_COPIA_BIN).join(&nombre)
+            } else {
+                copia.join(&nombre)
+            };
             let activo = existe(&destino);
             if activo {
-                fs::rename(&destino, retirados.join(&nombre)).map_err(|e| e.to_string())?;
+                if let Some(p_ret) = ruta_retiro.parent() {
+                    fs::create_dir_all(p_ret).map_err(|e| e.to_string())?;
+                }
+                fs::rename(&destino, &ruta_retiro).map_err(|e| e.to_string())?;
             }
             let reemplazado = matches!(tipo.as_str(), "reemplazado" | "reemplazado-archivo");
-            cambios.push((tipo, nombre.clone(), activo, false));
+            cambios.push((tipo, nombre.clone(), alt_dir, activo, false));
             if reemplazado {
-                fs::rename(copia.join(&nombre), &destino).map_err(|e| e.to_string())?;
+                fs::rename(&ruta_resp, &destino).map_err(|e| e.to_string())?;
                 if let Some(ultimo) = cambios.last_mut() {
-                    ultimo.3 = true;
+                    ultimo.4 = true;
                 }
             }
         }
@@ -847,16 +1173,26 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
     })();
     if let Err(e) = resultado {
         let mut fallos = Vec::new();
-        for (_, n, activo, restaurado) in cambios.into_iter().rev() {
-            let d = config.join(&n);
+        for (_, n, alt_dir, activo, restaurado) in cambios.into_iter().rev() {
+            let d = alt_dir.as_deref().unwrap_or(config).join(&n);
+            let ruta_retiro = if alt_dir.is_some() {
+                retirados.join(SUBDIR_COPIA_BIN).join(&n)
+            } else {
+                retirados.join(&n)
+            };
+            let ruta_resp = if alt_dir.is_some() {
+                copia.join(SUBDIR_COPIA_BIN).join(&n)
+            } else {
+                copia.join(&n)
+            };
             if restaurado {
-                if let Err(x) = fs::rename(&d, copia.join(&n)) {
+                if let Err(x) = fs::rename(&d, &ruta_resp) {
                     fallos.push(x.to_string());
                     continue;
                 }
             }
             if activo {
-                if let Err(x) = fs::rename(retirados.join(&n), &d) {
+                if let Err(x) = fs::rename(&ruta_retiro, &d) {
                     fallos.push(x.to_string());
                 }
             }
@@ -1447,5 +1783,120 @@ mod pruebas {
         deshacer(&copia, &destino_cfg.join("quickshell")).unwrap();
         assert!(!destino_cfg.join("quickshell/autor-alpora").exists());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn config_en_raiz_mapea_subcarpetas_sin_anidar_config() {
+        let base = tmp("config-sin-anidar");
+        let repo = base.join("repo");
+        let destino_cfg = base.join(".config");
+        fs::create_dir_all(repo.join("config/hypr")).unwrap();
+        fs::write(repo.join("config/hypr/hyprland.conf"), "general {}\n").unwrap();
+        fs::create_dir_all(repo.join("config/waybar")).unwrap();
+        fs::write(repo.join("config/waybar/config"), "{}\n").unwrap();
+        fs::create_dir_all(repo.join("config/systemd/user")).unwrap();
+        fs::write(repo.join("config/systemd/user/demo.service"), "[Unit]\n").unwrap();
+        fs::create_dir_all(repo.join("config/autostart")).unwrap();
+        fs::write(
+            repo.join("config/autostart/app.desktop"),
+            "[Desktop Entry]\n",
+        )
+        .unwrap();
+
+        let plan = planificar(&repo, &destino_cfg).unwrap();
+        let destinos: Vec<_> = plan.pasos.iter().map(|p| p.destino.clone()).collect();
+        assert!(destinos.contains(&destino_cfg.join("hypr")));
+        assert!(destinos.contains(&destino_cfg.join("waybar")));
+        assert!(destinos.contains(&destino_cfg.join("systemd")));
+        assert!(destinos.contains(&destino_cfg.join("autostart")));
+        assert!(!destinos.contains(&destino_cfg.join("config")));
+        assert!(plan.dudosas.is_empty());
+
+        // También cuando el compositor está en la raíz junto a `config/`.
+        let base2 = tmp("config-junto-a-hypr");
+        let repo2 = base2.join("repo");
+        let cfg2 = base2.join(".config");
+        fs::create_dir_all(repo2.join("hypr")).unwrap();
+        fs::write(repo2.join("hypr/hyprland.conf"), "general {}\n").unwrap();
+        fs::create_dir_all(repo2.join("config/kitty")).unwrap();
+        fs::write(repo2.join("config/kitty/kitty.conf"), "font_size 11\n").unwrap();
+        let plan2 = planificar(&repo2, &cfg2).unwrap();
+        let destinos2: Vec<_> = plan2.pasos.iter().map(|p| p.destino.clone()).collect();
+        assert!(destinos2.contains(&cfg2.join("hypr")));
+        assert!(destinos2.contains(&cfg2.join("kitty")));
+        assert!(!destinos2.contains(&cfg2.join("config")));
+
+        let _ = fs::remove_dir_all(&base);
+        let _ = fs::remove_dir_all(&base2);
+    }
+
+    #[test]
+    fn bin_en_raiz_mapea_a_local_bin_y_revierte_con_sha256() {
+        let base = tmp("bin-local");
+        let repo = base.join("repo");
+        let destino_cfg = base.join(".config");
+        let local_bin = base.join(".local/bin");
+        let copia = base.join("copia-bin");
+
+        fs::create_dir_all(repo.join(".config/sway")).unwrap();
+        fs::write(repo.join(".config/sway/config"), "sway-nuevo").unwrap();
+        fs::create_dir_all(repo.join("bin")).unwrap();
+        fs::write(repo.join("bin/mi-script"), "#!/bin/sh\necho nuevo\n").unwrap();
+        fs::write(repo.join("bin/otro"), "#!/bin/sh\necho otro\n").unwrap();
+
+        fs::create_dir_all(&destino_cfg).unwrap();
+        fs::create_dir_all(&local_bin).unwrap();
+        fs::write(local_bin.join("mi-script"), "#!/bin/sh\necho viejo\n").unwrap();
+        fs::write(local_bin.join("intocable"), "conservar").unwrap();
+
+        let plan = planificar(&repo, &destino_cfg).unwrap();
+        let destinos: Vec<_> = plan.pasos.iter().map(|p| p.destino.clone()).collect();
+        assert!(destinos.contains(&destino_cfg.join("sway")));
+        assert!(destinos.contains(&local_bin.join("mi-script")));
+        assert!(destinos.contains(&local_bin.join("otro")));
+        assert!(!destinos.contains(&destino_cfg.join("bin")));
+        assert!(!destinos.contains(&local_bin));
+
+        aplicar(&plan, &copia).unwrap();
+        assert_eq!(
+            fs::read_to_string(local_bin.join("mi-script")).unwrap(),
+            "#!/bin/sh\necho nuevo\n"
+        );
+        assert!(local_bin.join("otro").is_file());
+        assert_eq!(
+            fs::read_to_string(local_bin.join("intocable")).unwrap(),
+            "conservar"
+        );
+
+        deshacer(&copia, &destino_cfg).unwrap();
+        assert_eq!(
+            fs::read_to_string(local_bin.join("mi-script")).unwrap(),
+            "#!/bin/sh\necho viejo\n"
+        );
+        assert!(!local_bin.join("otro").exists());
+        assert!(!destino_cfg.join("sway").exists());
+        assert_eq!(
+            fs::read_to_string(local_bin.join("intocable")).unwrap(),
+            "conservar"
+        );
+
+        let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn seleccion_inicial_desmarca_sensibles_y_dependencias_faltantes() {
+        assert!(es_carpeta_sensible("systemd"));
+        assert!(es_carpeta_sensible("AUTOSTART"));
+        assert!(!es_carpeta_sensible("waybar"));
+
+        let faltantes = ["Niri", "KDE Plasma"];
+        assert!(!seleccionado_por_defecto("systemd", &[]));
+        assert!(!seleccionado_por_defecto("autostart", &[]));
+        assert!(!seleccionado_por_defecto("niri", &faltantes));
+        assert!(!seleccionado_por_defecto("kwin", &faltantes));
+        assert!(!seleccionado_por_defecto("kwinrc", &faltantes));
+        assert!(seleccionado_por_defecto("hypr", &faltantes));
+        assert!(seleccionado_por_defecto("waybar", &faltantes));
+        assert!(seleccionado_por_defecto("niri", &[]));
     }
 }
