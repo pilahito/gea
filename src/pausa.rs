@@ -27,7 +27,12 @@ pub fn debe_pausar(clientes: &Value, extras: &[String]) -> bool {
         if !visible {
             return false;
         }
-        let pantalla_completa = w["fullscreen"].as_i64().unwrap_or(0) != 0;
+        let ws_nombre = w["workspace"]["name"].as_str().unwrap_or("");
+        if ws_nombre.starts_with("special:gea-") {
+            return false;
+        }
+        // En Hyprland: 1 = maximizada, 2 = pantalla completa real.
+        let pantalla_completa = w["fullscreen"].as_i64().unwrap_or(0) >= 2;
         let contenido_juego = w["contentType"].as_str() == Some("game");
         let clase = w["class"].as_str().unwrap_or("");
         pantalla_completa || contenido_juego || es_clase_de_juego(clase, extras)
@@ -71,6 +76,14 @@ mod pruebas {
         let b =
             json!([{"class":"steam_app_730","fullscreen":0,"contentType":"game","visible":false}]);
         assert!(!debe_pausar(&b, &[]));
+    }
+
+    #[test]
+    fn maximizado_y_minimizadas_gea_no_pausan() {
+        let max_win = json!([{"class":"brave-origin","fullscreen":1,"contentType":"none","visible":true,"workspace":{"name":"2"}}]);
+        assert!(!debe_pausar(&max_win, &[]));
+        let min_win = json!([{"class":"brave-origin","fullscreen":2,"contentType":"none","visible":true,"workspace":{"name":"special:gea-5606738a4710"}}]);
+        assert!(!debe_pausar(&min_win, &[]));
     }
 
     #[test]

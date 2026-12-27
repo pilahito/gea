@@ -24,6 +24,8 @@ const NO_JUEGO: &[&str] = &[
     "svchost.exe",
     "steam.exe",
     "start.exe",
+    ".sdplugin",
+    "opendeck/plugins",
 ];
 
 pub fn es_linea_de_juego(cmdline: &str) -> bool {
@@ -206,5 +208,12 @@ mod pruebas {
             paso_rendimiento(e4, false, true),
             (EstadoRendimiento::Reposo, AccionRendimiento::Restaurar)
         );
+    }
+
+    #[test]
+    fn plugin_opendeck_no_cuenta_como_juego() {
+        assert!(!es_linea_de_juego(
+            "Z:\\home\\user\\.config\\opendeck\\plugins\\com.foo.sdPlugin\\Autoclicker.exe"
+        ));
     }
 }
