@@ -4,6 +4,7 @@
 mod ui_apariencia;
 mod ui_avanzado;
 mod ui_componentes;
+mod ui_estilo;
 mod ui_fondos;
 mod ui_ia;
 mod ui_personalizar;
@@ -584,6 +585,8 @@ fn pagina_sistema() -> (GBox, Stack) {
 
 fn construir(app: &Application) -> ApplicationWindow {
     let (_proveedor, apariencia, aplicar_imagen_paleta) = ui_apariencia::crear();
+    let vortex_prov = ui_estilo::crear_proveedor_vortex();
+    let camaleon_activo = std::rc::Rc::new(std::cell::Cell::new(false));
     let stack = Stack::new();
     stack.set_hexpand(true);
     stack.set_hhomogeneous(false);
@@ -660,6 +663,7 @@ fn construir(app: &Application) -> ApplicationWindow {
     }
     let barra = GBox::new(Orientation::Vertical, 0);
     barra.add_css_class("gea-navigation");
+    barra.add_css_class("gea-sidebar");
     barra.set_width_request(196);
     let marca = etiqueta("GEA");
     marca.add_css_class("gea-brand");
@@ -707,6 +711,27 @@ fn construir(app: &Application) -> ApplicationWindow {
     titulo.add_css_class("title-2");
     titulo.set_hexpand(true);
     cabecera.append(&titulo);
+    let btn_camaleon = Button::with_label(gea::idioma::tr("vortex.camaleon"));
+    btn_camaleon.add_css_class("gea-pill");
+    btn_camaleon.set_tooltip_text(Some(gea::idioma::tr("vortex.camaleon_on")));
+    {
+        let prov = vortex_prov.clone();
+        let flag = camaleon_activo.clone();
+        btn_camaleon.connect_clicked(move |b| {
+            let nuevo = !flag.get();
+            flag.set(nuevo);
+            if nuevo {
+                ui_estilo::aplicar_css_vortex(&prov, &ui_estilo::TemaVortex::camaleon_actual());
+                b.set_label(gea::idioma::tr("vortex.clasico"));
+                b.add_css_class("gea-cta");
+            } else {
+                ui_estilo::aplicar_css_vortex(&prov, &ui_estilo::TemaVortex::vortex_defecto());
+                b.set_label(gea::idioma::tr("vortex.camaleon"));
+                b.remove_css_class("gea-cta");
+            }
+        });
+    }
+    cabecera.append(&btn_camaleon);
     let aviso = etiqueta("");
     aviso.add_css_class("dim-label");
     aviso.set_visible(false);
@@ -737,6 +762,7 @@ fn construir(app: &Application) -> ApplicationWindow {
         .default_height(740)
         .child(&contenedor)
         .build();
+    ventana.add_css_class("gea-vortex");
     // Eventos de tamaño reales de GDK, sin sondeo ni dependencias de Hyprland.
     // En ventanas angostas ocultamos el menú; ☰ permite abrirlo manualmente.
     let nav = nav_scroll.downgrade();

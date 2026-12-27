@@ -298,6 +298,10 @@ pub const TEXTOS_UI: &[(&str, &str, &str)] = &[
     ("trad.aplicar_glosario", "Aplicar glosario (con respaldo)", "Apply glossary (with backup)"),
     ("trad.usar_ia", "Traducir resto con IA local", "Translate remaining with local AI"),
     ("trad.sin_textos", "No se encontraron textos pendientes de traducción.", "No untranslated UI strings found."),
+    ("vortex.camaleon", "Modo Camaleón", "Chameleon mode"),
+    ("vortex.clasico", "Vortex clásico", "Classic Vortex"),
+    ("vortex.camaleon_on", "Modo Camaleón activado (paleta del fondo actual).", "Chameleon mode enabled (current wallpaper palette)."),
+    ("vortex.camaleon_off", "Tema Vortex Glass restaurado.", "Vortex Glass theme restored."),
     // Catálogo
     ("cat.titulo", "Explorar", "Explore"),
     ("cat.subtitulo", "Catálogo curado y búsqueda pública en GitHub, GitLab, Codeberg, AUR, Flathub y más.", "Curated catalog and public search across GitHub, GitLab, Codeberg, AUR, Flathub and more."),

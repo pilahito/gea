@@ -218,6 +218,10 @@ fn poblar_grilla(
     for item in lista.into_iter().take(72) {
         let card = GBox::new(Orientation::Vertical, 6);
         card.add_css_class("gea-card");
+        card.add_css_class("gea-wall-card");
+        if activo_path.as_ref() == Some(&item.ruta) {
+            card.add_css_class("active");
+        }
         card.set_hexpand(true);
         card.append(&crear_miniatura(&item));
 
@@ -232,6 +236,7 @@ fn poblar_grilla(
         if activo_path.as_ref() == Some(&item.ruta) {
             let badge = Label::new(Some(tr("wall.activo")));
             badge.add_css_class("gea-badge-ok");
+            badge.add_css_class("gea-badge");
             fila_tit.append(&badge);
         }
         card.append(&fila_tit);
@@ -251,6 +256,7 @@ fn poblar_grilla(
             tr("wall.aplicar")
         });
         btn_aplicar.add_css_class("suggested-action");
+        btn_aplicar.add_css_class("gea-cta");
         btn_aplicar.set_hexpand(true);
         {
             let it_c = item.clone();
@@ -488,6 +494,7 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
     let tab_ef = GBox::new(Orientation::Vertical, 12);
     let card_ef = GBox::new(Orientation::Vertical, 10);
     card_ef.add_css_class("gea-card");
+    card_ef.add_css_class("gea-panel");
     card_ef.append(&titulo_seccion(tr("wall.efectos_titulo")));
 
     let salidas = fondos::listar_monitores();
@@ -550,12 +557,15 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
     let scale_brillo = Scale::with_range(Orientation::Horizontal, -50.0, 50.0, 5.0);
     scale_brillo.set_value(ctx.cfg.borrow().brillo as f64);
     scale_brillo.set_draw_value(true);
+    scale_brillo.add_css_class("gea-slider");
     let scale_contraste = Scale::with_range(Orientation::Horizontal, -50.0, 50.0, 5.0);
     scale_contraste.set_value(ctx.cfg.borrow().contraste as f64);
     scale_contraste.set_draw_value(true);
+    scale_contraste.add_css_class("gea-slider");
     let scale_sat = Scale::with_range(Orientation::Horizontal, -50.0, 50.0, 5.0);
     scale_sat.set_value(ctx.cfg.borrow().saturacion as f64);
     scale_sat.set_draw_value(true);
+    scale_sat.add_css_class("gea-slider");
 
     let cb_mute = CheckButton::with_label(tr("wall.silenciar"));
     cb_mute.set_active(ctx.cfg.borrow().silenciar);

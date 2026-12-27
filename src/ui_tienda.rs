@@ -1995,7 +1995,7 @@ pub fn biblioteca_ui() -> GBox {
                                             fondo(
                                                 move || {
                                                     gea::traductor::traducir_pendientes_con_ia(
-                                                        &dir_bg, dest, 120,
+                                                        &dir_bg, dest, None,
                                                     )
                                                 },
                                                 move |r| {

@@ -765,6 +765,11 @@ fn cmd_translate(args: &[String], es: bool) -> Result<(), String> {
     })?;
     let aplicar = args.iter().any(|a| a == "--aplicar" || a == "--apply");
     let usar_ia = args.iter().any(|a| a == "--ia" || a == "--ai");
+    let max_frases = args
+        .iter()
+        .position(|a| a == "--max")
+        .and_then(|i| args.get(i + 1))
+        .and_then(|s| s.parse::<usize>().ok());
     let destino = args
         .iter()
         .position(|a| a == "--lang" || a == "--idioma")
@@ -823,7 +828,7 @@ fn cmd_translate(args: &[String], es: bool) -> Result<(), String> {
         );
     }
     if usar_ia {
-        let n_ia = traductor::traducir_pendientes_con_ia(ruta, destino, 120)?;
+        let n_ia = traductor::traducir_pendientes_con_ia(ruta, destino, max_frases)?;
         println!(
             "{}",
             if es {

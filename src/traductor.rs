@@ -462,10 +462,11 @@ pub fn aplicar_mapa_en_dir(raiz: &Path, mapa: &BTreeMap<String, String>) -> Resu
 
 /// Traduce cadenas pendientes usando el servidor de IA local (`llama-server` u `Ollama`)
 /// en lotes de hasta 12 frases y las aplica atómicamente con respaldo `.bak-trad`.
+/// Si `max_frases` es `None`, procesa **todas** las cadenas pendientes sin tope.
 pub fn traducir_pendientes_con_ia(
     raiz: &Path,
     destino: IdiomaDestino,
-    max_frases: usize,
+    max_frases: Option<usize>,
 ) -> Result<usize, String> {
     let inf = escanear_directorio(raiz, destino);
     let mut unicas = Vec::new();
@@ -476,8 +477,10 @@ pub fn traducir_pendientes_con_ia(
             && !h.original.contains('\n')
         {
             unicas.push(h.original);
-            if unicas.len() >= max_frases {
-                break;
+            if let Some(limite) = max_frases {
+                if unicas.len() >= limite {
+                    break;
+                }
             }
         }
     }
