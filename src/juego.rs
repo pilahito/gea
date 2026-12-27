@@ -24,6 +24,10 @@ const NO_JUEGO: &[&str] = &[
     "svchost.exe",
     "steam.exe",
     "start.exe",
+    "lsass.exe",
+    "microsoftedgeupdate.exe",
+    "conhost.exe",
+    "tabtip.exe",
     ".sdplugin",
     "opendeck/plugins",
 ];
@@ -214,6 +218,14 @@ mod pruebas {
     fn plugin_opendeck_no_cuenta_como_juego() {
         assert!(!es_linea_de_juego(
             "Z:\\home\\user\\.config\\opendeck\\plugins\\com.foo.sdPlugin\\Autoclicker.exe"
+        ));
+    }
+
+    #[test]
+    fn servicios_fondo_wine_y_edgeupdate_no_cuentan_como_juego() {
+        assert!(!es_linea_de_juego("C:\\windows\\system32\\lsass.exe"));
+        assert!(!es_linea_de_juego(
+            "C:\\Program Files (x86)\\Microsoft\\EdgeUpdate\\MicrosoftEdgeUpdate.exe /c"
         ));
     }
 }
