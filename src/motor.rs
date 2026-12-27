@@ -153,6 +153,16 @@ pub fn detectar_motores(raiz: &Path) -> Vec<Detectado> {
                 continue; // no se busca otro motor dentro del mismo
             }
         }
+        // Repos Quickshell que guardan su punto de entrada en `shell/shell.qml` (ej. alpora).
+        if nombre_dir == "shell"
+            && std::fs::symlink_metadata(dir.join("shell.qml")).is_ok_and(|m| m.is_file())
+        {
+            halladas.push(Detectado {
+                nombre: "Quickshell",
+                carpeta: dir.clone(),
+            });
+            continue;
+        }
         if prof >= 5 {
             continue;
         }
@@ -244,5 +254,17 @@ mod pruebas {
     #[test]
     fn motor_desconocido_no_figura_como_instalado() {
         assert!(!motor_instalado("NoExisteEsteMotor"));
+    }
+
+    #[test]
+    fn detecta_quickshell_en_carpeta_shell_como_alpora() {
+        let base = tmp("alpora-shell");
+        fs::create_dir_all(base.join("shell")).unwrap();
+        fs::write(base.join("shell/shell.qml"), "import Quickshell\n").unwrap();
+        let det = detectar_motores(&base);
+        assert_eq!(det.len(), 1);
+        assert_eq!(det[0].nombre, "Quickshell");
+        assert_eq!(det[0].carpeta, base.join("shell"));
+        fs::remove_dir_all(base).unwrap();
     }
 }

@@ -161,7 +161,28 @@ pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
             dudosas.push(n.to_string());
             continue;
         }
-        let destino = destino_config.join(&nombre);
+        let es_shell_qml_alterno = !con_config
+            && nombre == "shell"
+            && principal
+                .as_ref()
+                .is_some_and(|p| p.file_name().is_some_and(|f| f == "shell"))
+            && motores.iter().any(|m| {
+                m.nombre == "Quickshell" && principal.as_ref().is_some_and(|p| p == &m.carpeta)
+            });
+        let destino = if es_shell_qml_alterno {
+            let slug = repo
+                .file_name()
+                .and_then(|s| s.to_str())
+                .filter(|s| {
+                    !s.is_empty()
+                        && s.bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+                })
+                .unwrap_or("quickshell-app");
+            destino_config.join("quickshell").join(slug)
+        } else {
+            destino_config.join(&nombre)
+        };
         pasos.push(Paso {
             origen: e.path(),
             reemplaza: destino.exists(),
@@ -475,6 +496,10 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         return Err("No has seleccionado carpetas".into());
     }
     let config = plan.pasos[0].destino.parent().ok_or("destino sin padre")?;
+    if !config.exists() {
+        fs::create_dir_all(config)
+            .map_err(|e| format!("No se pudo crear {}: {e}", config.display()))?;
+    }
     let mut nombres = std::collections::HashSet::new();
     let mut entradas_manifiesto = Vec::new();
     for p in &plan.pasos {
@@ -1395,5 +1420,32 @@ mod pruebas {
             .as_deref()
             .unwrap()
             .contains("Selecciona al menos"));
+    }
+
+    #[test]
+    fn planifica_y_aplica_shell_qml_en_config_quickshell() {
+        let base =
+            std::env::temp_dir().join(format!("gea-shell-qml-alterno-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let repo = base.join("autor-alpora");
+        let destino_cfg = base.join("config");
+        let copia = base.join("copia-1");
+        fs::create_dir_all(repo.join("shell")).unwrap();
+        fs::create_dir_all(&destino_cfg).unwrap();
+        fs::write(repo.join("shell/shell.qml"), "import Quickshell\n").unwrap();
+
+        let plan = planificar(&repo, &destino_cfg).unwrap();
+        assert_eq!(plan.pasos.len(), 1);
+        assert_eq!(
+            plan.pasos[0].destino,
+            destino_cfg.join("quickshell").join("autor-alpora")
+        );
+        aplicar(&plan, &copia).unwrap();
+        assert!(destino_cfg
+            .join("quickshell/autor-alpora/shell.qml")
+            .is_file());
+        deshacer(&copia, &destino_cfg.join("quickshell")).unwrap();
+        assert!(!destino_cfg.join("quickshell/autor-alpora").exists());
+        let _ = fs::remove_dir_all(&base);
     }
 }
