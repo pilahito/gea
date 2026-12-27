@@ -158,7 +158,7 @@ SUBCOMANDOS:\n\
   components <dir|--session>      Diagnostica componentes sin IA (alias: componentes)\n\
   scan [cat] [--buscar txt]       Actualiza o busca en el catálogo (alias: barrer)\n\
   flatpak <url>                   Revisa permisos de una app Flathub (alias: revisar-flatpak)\n\
-  translate <dir> [--aplicar]     Detecta/traduce textos de UI en dotfiles/QML/PLM (alias: traducir)"
+  translate <dir> [--aplicar]     Detecta/traduce textos de UI (--ia usa modelo local) (alias: traducir)"
     } else {
         "Gea — Visual and reversible Linux desktop manager\n\n\
 USAGE:\n\
@@ -764,6 +764,7 @@ fn cmd_translate(args: &[String], es: bool) -> Result<(), String> {
         "usage: gea translate <dir> [--apply] [--lang es|en]"
     })?;
     let aplicar = args.iter().any(|a| a == "--aplicar" || a == "--apply");
+    let usar_ia = args.iter().any(|a| a == "--ia" || a == "--ai");
     let destino = args
         .iter()
         .position(|a| a == "--lang" || a == "--idioma")
@@ -815,12 +816,24 @@ fn cmd_translate(args: &[String], es: bool) -> Result<(), String> {
         println!(
             "{}",
             if es {
-                format!("Aplicados {n} reemplazos con respaldo .bak-trad.")
+                format!("Aplicados {n} reemplazos del glosario con respaldo .bak-trad.")
             } else {
-                format!("Applied {n} replacements with .bak-trad backups.")
+                format!("Applied {n} glossary replacements with .bak-trad backups.")
             }
         );
-    } else {
+    }
+    if usar_ia {
+        let n_ia = traductor::traducir_pendientes_con_ia(ruta, destino, 120)?;
+        println!(
+            "{}",
+            if es {
+                format!("Aplicados {n_ia} reemplazos con IA local (respaldo .bak-trad).")
+            } else {
+                format!("Applied {n_ia} local AI replacements (.bak-trad backups).")
+            }
+        );
+    }
+    if !aplicar && !usar_ia {
         println!(
             "{}",
             if es {

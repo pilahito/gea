@@ -1860,6 +1860,170 @@ pub fn biblioteca_ui() -> GBox {
                             );
                         });
                         fila.append(&diagnostico);
+                        let btn_trad = boton(gea::idioma::tr("lib.traducir"));
+                        let entrada_trad = e.clone();
+                        btn_trad.connect_clicked(move |b| {
+                            let b = b.clone();
+                            let entrada = entrada_trad.clone();
+                            let dest = if gea::idioma::es_espanol() {
+                                gea::traductor::IdiomaDestino::Es
+                            } else {
+                                gea::traductor::IdiomaDestino::En
+                            };
+                            b.set_sensitive(false);
+                            fondo(
+                                move || {
+                                    let p = galeria::repo(&entrada)?;
+                                    let inf = gea::traductor::escanear_directorio(&p, dest);
+                                    Ok::<_, String>((p, inf))
+                                },
+                                move |res| {
+                                    b.set_sensitive(true);
+                                    let (repo_dir, inf) = match res {
+                                        Ok(x) => x,
+                                        Err(e) => {
+                                            mensaje(&b, gea::idioma::tr("trad.titulo"), &e);
+                                            return;
+                                        }
+                                    };
+                                    let dlg = gtk4::Window::builder()
+                                        .title(gea::idioma::tr("trad.titulo"))
+                                        .default_width(540)
+                                        .default_height(380)
+                                        .modal(true)
+                                        .build();
+                                    if let Some(w) = b
+                                        .root()
+                                        .and_then(|r| r.downcast::<gtk4::Window>().ok())
+                                    {
+                                        dlg.set_transient_for(Some(&w));
+                                    }
+                                    let box_v = GBox::new(Orientation::Vertical, 10);
+                                    box_v.set_margin_top(16);
+                                    box_v.set_margin_bottom(16);
+                                    box_v.set_margin_start(18);
+                                    box_v.set_margin_end(18);
+
+                                    let resumen = Label::builder()
+                                        .label(format!(
+                                            "Archivos: {} · Textos detectados: {} · Glosario offline: {} · Pendientes de IA local: {}",
+                                            inf.archivos_escaneados,
+                                            inf.hallazgos.len(),
+                                            inf.traducibles,
+                                            inf.pendientes_ia
+                                        ))
+                                        .xalign(0.0)
+                                        .wrap(true)
+                                        .build();
+                                    box_v.append(&resumen);
+
+                                    let est = Label::builder().label("").xalign(0.0).wrap(true).build();
+                                    est.add_css_class("dim-label");
+
+                                    let mut vista = String::new();
+                                    if inf.hallazgos.is_empty() {
+                                        vista.push_str(gea::idioma::tr("trad.sin_textos"));
+                                    } else {
+                                        for h in inf.hallazgos.iter().take(12) {
+                                            if let Some(s) = &h.sugerencia {
+                                                vista.push_str(&format!(
+                                                    "• \"{}\" → \"{}\"\n",
+                                                    h.original, s
+                                                ));
+                                            } else {
+                                                vista.push_str(&format!(
+                                                    "• \"{}\" (IA local)\n",
+                                                    h.original
+                                                ));
+                                            }
+                                        }
+                                    }
+                                    let tv = gtk4::TextView::builder()
+                                        .editable(false)
+                                        .wrap_mode(gtk4::WrapMode::WordChar)
+                                        .build();
+                                    tv.buffer().set_text(&vista);
+                                    let sw = gtk4::ScrolledWindow::builder()
+                                        .child(&tv)
+                                        .vexpand(true)
+                                        .build();
+                                    box_v.append(&sw);
+                                    box_v.append(&est);
+
+                                    let fila_b = GBox::new(Orientation::Horizontal, 8);
+                                    let b_glo =
+                                        Button::with_label(gea::idioma::tr("trad.aplicar_glosario"));
+                                    b_glo.add_css_class("suggested-action");
+                                    b_glo.set_sensitive(inf.traducibles > 0);
+                                    {
+                                        let dir_c = repo_dir.clone();
+                                        let est_c = est.clone();
+                                        b_glo.connect_clicked(move |btn| {
+                                            btn.set_sensitive(false);
+                                            let dir_bg = dir_c.clone();
+                                            let btn2 = btn.clone();
+                                            let est2 = est_c.clone();
+                                            fondo(
+                                                move || {
+                                                    gea::traductor::aplicar_glosario_en_dir(
+                                                        &dir_bg, dest,
+                                                    )
+                                                },
+                                                move |r| {
+                                                    btn2.set_sensitive(true);
+                                                    match r {
+                                                        Ok(n) => est2.set_label(&format!(
+                                                            "Aplicados {n} reemplazos del glosario (respaldo .bak-trad)."
+                                                        )),
+                                                        Err(e) => est2.set_label(&e),
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    }
+                                    let b_ia = Button::with_label(gea::idioma::tr("trad.usar_ia"));
+                                    b_ia.set_sensitive(inf.pendientes_ia > 0);
+                                    {
+                                        let dir_c = repo_dir.clone();
+                                        let est_c = est.clone();
+                                        b_ia.connect_clicked(move |btn| {
+                                            btn.set_sensitive(false);
+                                            est_c.set_label(gea::idioma::tr("ia.consultando"));
+                                            let dir_bg = dir_c.clone();
+                                            let btn2 = btn.clone();
+                                            let est2 = est_c.clone();
+                                            fondo(
+                                                move || {
+                                                    gea::traductor::traducir_pendientes_con_ia(
+                                                        &dir_bg, dest, 120,
+                                                    )
+                                                },
+                                                move |r| {
+                                                    btn2.set_sensitive(true);
+                                                    match r {
+                                                        Ok(n) => est2.set_label(&format!(
+                                                            "Aplicados {n} reemplazos con IA local (respaldo .bak-trad)."
+                                                        )),
+                                                        Err(e) => est2.set_label(&e),
+                                                    }
+                                                },
+                                            );
+                                        });
+                                    }
+                                    let b_cerrar = Button::with_label(gea::idioma::tr("comun.cerrar"));
+                                    let dlg_c = dlg.clone();
+                                    b_cerrar.connect_clicked(move |_| dlg_c.close());
+                                    fila_b.append(&b_glo);
+                                    fila_b.append(&b_ia);
+                                    fila_b.append(&b_cerrar);
+                                    box_v.append(&fila_b);
+
+                                    dlg.set_child(Some(&box_v));
+                                    dlg.present();
+                                },
+                            );
+                        });
+                        fila.append(&btn_trad);
                         if commits_nuevos > 0 {
                             let btn_upd = boton(gea::idioma::tr("lib.actualizar"));
                             let entrada_upd = e.clone();

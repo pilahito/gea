@@ -335,62 +335,181 @@ pub fn escanear_directorio(raiz: &Path, destino: IdiomaDestino) -> InformeTraduc
     inf
 }
 
+/// Construye el prompt JSON estricto para traducir un lote de frases con IA local.
+pub fn construir_prompt_lote(frases: &[String], destino: IdiomaDestino) -> String {
+    let idioma = match destino {
+        IdiomaDestino::Es => "Spanish (Spain, natural UI phrasing)",
+        IdiomaDestino::En => "English (natural UI phrasing)",
+    };
+    let json_in = serde_json::to_string(frases).unwrap_or_else(|_| "[]".to_string());
+    format!(
+        "Translate each desktop UI string in this JSON array to {idioma}. \
+Return ONLY a JSON array of the same length with translated strings, no commentary, no markdown.\n{json_in}"
+    )
+}
+
+/// Extrae y valida el array JSON devuelto por `llama-server` u `Ollama`.
+pub fn parsear_respuesta_lote(respuesta: &str, esperados: usize) -> Result<Vec<String>, String> {
+    let sin_prefijo = respuesta
+        .trim()
+        .strip_prefix("[llama-server]")
+        .or_else(|| respuesta.trim().strip_prefix("[Ollama]"))
+        .unwrap_or(respuesta)
+        .trim();
+    let sin_fences = sin_prefijo
+        .strip_prefix("```json")
+        .or_else(|| sin_prefijo.strip_prefix("```"))
+        .unwrap_or(sin_prefijo)
+        .trim()
+        .strip_suffix("```")
+        .unwrap_or(sin_prefijo)
+        .trim();
+    let inicio = sin_fences
+        .find('[')
+        .ok_or_else(|| "La IA local no devolvió un array JSON válido.".to_string())?;
+    let fin = sin_fences
+        .rfind(']')
+        .ok_or_else(|| "La respuesta JSON de la IA local está incompleta.".to_string())?;
+    if fin < inicio {
+        return Err("Formato JSON de la IA local inválido.".into());
+    }
+    let slice = &sin_fences[inicio..=fin];
+    let arr: Vec<String> = serde_json::from_str(slice)
+        .map_err(|e| format!("No se pudo parsear JSON de la IA local: {e}"))?;
+    if arr.len() != esperados {
+        return Err(format!(
+            "La IA local devolvió {} cadenas en lugar de {esperados}.",
+            arr.len()
+        ));
+    }
+    Ok(arr)
+}
+
+/// Aplica de forma atómica un mapa `original -> traduccion` en todos los archivos soportados,
+/// guardando respaldo `.bak-trad` y rechazando symlinks.
+pub fn aplicar_mapa_en_dir(raiz: &Path, mapa: &BTreeMap<String, String>) -> Result<usize, String> {
+    if mapa.is_empty() {
+        return Ok(0);
+    }
+    let mut reemplazos_totales = 0usize;
+    let mut cola: VecDeque<(PathBuf, u32)> = VecDeque::from([(raiz.to_path_buf(), 0)]);
+    while let Some((dir, prof)) = cola.pop_front() {
+        let Ok(meta) = fs::symlink_metadata(&dir) else {
+            continue;
+        };
+        if meta.file_type().is_symlink() || !meta.is_dir() {
+            continue;
+        }
+        let Ok(rd) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for e in rd.flatten() {
+            let p = e.path();
+            let Ok(m) = fs::symlink_metadata(&p) else {
+                continue;
+            };
+            if m.file_type().is_symlink() {
+                continue;
+            }
+            if m.is_dir() {
+                let nombre = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if prof < 5 && !matches!(nombre, ".git" | "__pycache__" | "node_modules" | "target")
+                {
+                    cola.push_back((p, prof + 1));
+                }
+            } else if m.is_file() && m.len() <= 512 * 1024 && extension_soportada(&p) {
+                let Ok(orig) = fs::read_to_string(&p) else {
+                    continue;
+                };
+                let mut nuevo = orig.clone();
+                let mut cambios = 0usize;
+                for (a, b) in mapa {
+                    let b_limpio = b.trim();
+                    if b_limpio.is_empty() || b_limpio == a.as_str() {
+                        continue;
+                    }
+                    let buscar = format!("\"{a}\"");
+                    let poner = format!("\"{b_limpio}\"");
+                    if nuevo.contains(&buscar) {
+                        nuevo = nuevo.replace(&buscar, &poner);
+                        cambios += 1;
+                    }
+                }
+                if cambios == 0 || nuevo == orig {
+                    continue;
+                }
+                let bak = p.with_extension(format!(
+                    "{}.bak-trad",
+                    p.extension().and_then(|e| e.to_str()).unwrap_or("txt")
+                ));
+                if !bak.exists() {
+                    fs::write(&bak, &orig)
+                        .map_err(|e| format!("No se pudo crear respaldo {}: {e}", bak.display()))?;
+                }
+                let tmp = p.with_extension("gea-trad.tmp");
+                fs::write(&tmp, &nuevo)
+                    .map_err(|e| format!("No se pudo escribir temporal {}: {e}", tmp.display()))?;
+                fs::rename(&tmp, &p).map_err(|e| {
+                    let _ = fs::remove_file(&tmp);
+                    format!("No se pudo actualizar {}: {e}", p.display())
+                })?;
+                reemplazos_totales += cambios;
+            }
+        }
+    }
+    Ok(reemplazos_totales)
+}
+
+/// Traduce cadenas pendientes usando el servidor de IA local (`llama-server` u `Ollama`)
+/// en lotes de hasta 12 frases y las aplica atómicamente con respaldo `.bak-trad`.
+pub fn traducir_pendientes_con_ia(
+    raiz: &Path,
+    destino: IdiomaDestino,
+    max_frases: usize,
+) -> Result<usize, String> {
+    let inf = escanear_directorio(raiz, destino);
+    let mut unicas = Vec::new();
+    for h in inf.hallazgos {
+        if h.sugerencia.is_none()
+            && !unicas.iter().any(|u: &String| u == &h.original)
+            && !h.original.contains('"')
+            && !h.original.contains('\n')
+        {
+            unicas.push(h.original);
+            if unicas.len() >= max_frases {
+                break;
+            }
+        }
+    }
+    if unicas.is_empty() {
+        return Ok(0);
+    }
+    let mut mapa: BTreeMap<String, String> = BTreeMap::new();
+    for lote in unicas.chunks(12) {
+        let prompt = construir_prompt_lote(lote, destino);
+        let resp = crate::ia_local::probar_asistente_local(&prompt)?;
+        let traducidas = parsear_respuesta_lote(&resp, lote.len())?;
+        for (orig, trad) in lote.iter().zip(traducidas) {
+            let t = trad.trim();
+            if !t.is_empty() && t != orig && !t.contains('"') && !t.contains('\n') {
+                mapa.insert(orig.clone(), t.to_string());
+            }
+        }
+    }
+    aplicar_mapa_en_dir(raiz, &mapa)
+}
+
 /// Aplica de forma atómica únicamente las traducciones confirmadas del glosario,
 /// guardando copia `.bak-trad` previa y rechazando symlinks.
 pub fn aplicar_glosario_en_dir(raiz: &Path, destino: IdiomaDestino) -> Result<usize, String> {
     let inf = escanear_directorio(raiz, destino);
-    let mut por_archivo: BTreeMap<PathBuf, Vec<(String, String)>> = BTreeMap::new();
+    let mut mapa: BTreeMap<String, String> = BTreeMap::new();
     for h in inf.hallazgos {
         if let Some(sug) = h.sugerencia {
-            por_archivo
-                .entry(h.archivo)
-                .or_default()
-                .push((h.original, sug));
+            mapa.entry(h.original).or_insert(sug);
         }
     }
-    let mut reemplazos_totales = 0usize;
-    for (archivo, pares) in por_archivo {
-        let meta = fs::symlink_metadata(&archivo)
-            .map_err(|e| format!("No se pudo leer {}: {e}", archivo.display()))?;
-        if meta.file_type().is_symlink() || !meta.is_file() {
-            continue;
-        }
-        let orig = fs::read_to_string(&archivo)
-            .map_err(|e| format!("No se pudo leer {}: {e}", archivo.display()))?;
-        let mut nuevo = orig.clone();
-        let mut cambios_archivo = 0usize;
-        for (a, b) in pares {
-            let buscar = format!("\"{a}\"");
-            let poner = format!("\"{b}\"");
-            if nuevo.contains(&buscar) {
-                nuevo = nuevo.replace(&buscar, &poner);
-                cambios_archivo += 1;
-            }
-        }
-        if cambios_archivo == 0 || nuevo == orig {
-            continue;
-        }
-        let bak = archivo.with_extension(format!(
-            "{}.bak-trad",
-            archivo
-                .extension()
-                .and_then(|e| e.to_str())
-                .unwrap_or("txt")
-        ));
-        if !bak.exists() {
-            fs::write(&bak, &orig)
-                .map_err(|e| format!("No se pudo crear respaldo {}: {e}", bak.display()))?;
-        }
-        let tmp = archivo.with_extension("gea-trad.tmp");
-        fs::write(&tmp, &nuevo)
-            .map_err(|e| format!("No se pudo escribir temporal {}: {e}", tmp.display()))?;
-        fs::rename(&tmp, &archivo).map_err(|e| {
-            let _ = fs::remove_file(&tmp);
-            format!("No se pudo actualizar {}: {e}", archivo.display())
-        })?;
-        reemplazos_totales += cambios_archivo;
-    }
-    Ok(reemplazos_totales)
+    aplicar_mapa_en_dir(raiz, &mapa)
 }
 
 #[cfg(test)]
@@ -460,5 +579,21 @@ Item {
         assert!(salida.contains("\"Уникальная фраза без словаря\""));
         assert!(base.join("shell.qml.bak-trad").is_file());
         let _ = fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn parsea_respuesta_ia_limpia_y_con_markdown() {
+        let r1 = r#"[Ollama] ["Panel", "Configuración"]"#;
+        assert_eq!(
+            parsear_respuesta_lote(r1, 2).unwrap(),
+            vec!["Panel".to_string(), "Configuración".to_string()]
+        );
+        let r2 = "[llama-server] ```json\n[\"Hola\"]\n```";
+        assert_eq!(
+            parsear_respuesta_lote(r2, 1).unwrap(),
+            vec!["Hola".to_string()]
+        );
+        assert!(parsear_respuesta_lote(r1, 3).is_err());
+        assert!(parsear_respuesta_lote("no json", 1).is_err());
     }
 }

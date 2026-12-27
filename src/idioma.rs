@@ -292,7 +292,12 @@ pub const TEXTOS_UI: &[(&str, &str, &str)] = &[
     ("lib.crear_perfil", "Crear perfil", "Create profile"),
     ("lib.buscar_upd", "Buscar actualizaciones", "Check updates"),
     ("lib.actualizar", "Actualizar", "Refresh"),
+    ("lib.traducir", "Traducir", "Translate"),
     ("lib.copias", "Copias", "Backups"),
+    ("trad.titulo", "Traducir interfaz del tema", "Translate theme UI"),
+    ("trad.aplicar_glosario", "Aplicar glosario (con respaldo)", "Apply glossary (with backup)"),
+    ("trad.usar_ia", "Traducir resto con IA local", "Translate remaining with local AI"),
+    ("trad.sin_textos", "No se encontraron textos pendientes de traducción.", "No untranslated UI strings found."),
     // Catálogo
     ("cat.titulo", "Explorar", "Explore"),
     ("cat.subtitulo", "Catálogo curado y búsqueda pública en GitHub, GitLab, Codeberg, AUR, Flathub y más.", "Curated catalog and public search across GitHub, GitLab, Codeberg, AUR, Flathub and more."),
