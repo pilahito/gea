@@ -592,7 +592,7 @@ fn construir(app: &Application) -> ApplicationWindow {
     stack.set_hhomogeneous(false);
     stack.set_vhomogeneous(false);
     stack.set_transition_type(gtk4::StackTransitionType::Crossfade);
-    stack.set_transition_duration(160);
+    stack.set_transition_duration(200);
 
     let psub_ref: std::rc::Rc<std::cell::RefCell<Option<Stack>>> =
         std::rc::Rc::new(std::cell::RefCell::new(None));
@@ -600,8 +600,13 @@ fn construir(app: &Application) -> ApplicationWindow {
         let stack = stack.clone();
         let psub_ref = psub_ref.clone();
         let aplicar = aplicar_imagen_paleta;
+        let prov = vortex_prov.clone();
+        let cam = camaleon_activo.clone();
         move |ruta_img| {
             aplicar(ruta_img);
+            if cam.get() {
+                ui_estilo::aplicar_css_vortex(&prov, &ui_estilo::TemaVortex::camaleon_actual());
+            }
             stack.set_visible_child_name("personalizar");
             if let Some(psub) = psub_ref.borrow().as_ref() {
                 psub.set_visible_child_name("colores");
@@ -711,6 +716,25 @@ fn construir(app: &Application) -> ApplicationWindow {
     titulo.add_css_class("title-2");
     titulo.set_hexpand(true);
     cabecera.append(&titulo);
+    for (css_dot, p, s, tip) in [
+        ("gea-accent-vortex", "#A855F7", "#2DD4BF", "Vortex Glass"),
+        ("gea-accent-matrix", "#00FF66", "#00D1FF", "Matrix"),
+        ("gea-accent-rosepine", "#EB6F92", "#C4A7E7", "Rosé Pine"),
+        ("gea-accent-neon", "#FF2A5F", "#FFB020", "Neon Red"),
+    ] {
+        let dot = Button::new();
+        dot.add_css_class("gea-accent-dot");
+        dot.add_css_class(css_dot);
+        dot.set_valign(gtk4::Align::Center);
+        dot.set_tooltip_text(Some(tip));
+        let prov = vortex_prov.clone();
+        let flag = camaleon_activo.clone();
+        dot.connect_clicked(move |_| {
+            flag.set(false);
+            ui_estilo::aplicar_css_vortex(&prov, &ui_estilo::TemaVortex::con_acentos(p, s));
+        });
+        cabecera.append(&dot);
+    }
     let btn_camaleon = Button::with_label(gea::idioma::tr("vortex.camaleon"));
     btn_camaleon.add_css_class("gea-pill");
     btn_camaleon.set_tooltip_text(Some(gea::idioma::tr("vortex.camaleon_on")));

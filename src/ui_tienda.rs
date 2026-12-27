@@ -625,42 +625,55 @@ pub fn mostrar_control_demo_con_accion(
     on_confirm: Option<Box<dyn Fn()>>,
 ) {
     use gea::idioma::tr;
-    let d = gtk4::Dialog::builder()
+    let d = gtk4::Window::builder()
         .title(format!("{} · {}", tr("demo.titulo"), demo.nombre))
         .modal(false)
-        .deletable(false)
-        .default_width(520)
+        .decorated(false)
+        .resizable(false)
+        .default_width(560)
         .build();
+    d.add_css_class("gea-demo-pill");
     if let Some(w) = padre.as_ref() {
         d.set_transient_for(Some(w));
     }
-    let extender = d.add_button(tr("demo.extender"), gtk4::ResponseType::Other(1));
-    let salir = d.add_button(tr("demo.salir"), gtk4::ResponseType::Reject);
-    salir.add_css_class("destructive-action");
-    let confirmar = d.add_button(tr("demo.confirmar"), gtk4::ResponseType::Accept);
-    confirmar.add_css_class("suggested-action");
 
-    let c = GBox::new(Orientation::Vertical, 12);
-    c.set_margin_top(18);
-    c.set_margin_bottom(18);
-    c.set_margin_start(20);
-    c.set_margin_end(20);
+    let c = GBox::new(Orientation::Vertical, 8);
+    c.set_margin_top(12);
+    c.set_margin_bottom(12);
+    c.set_margin_start(18);
+    c.set_margin_end(18);
 
     let restantes = Rc::new(Cell::new(demo.duracion_seg));
     let total_max = Rc::new(Cell::new(demo.duracion_seg.max(1) as f64));
+    let fila_top = GBox::new(Orientation::Horizontal, 10);
     let contador = texto(&format!(
-        "{} {}. {} {} {}",
-        tr("demo.activa_en"),
+        "{} {} · {} {}s",
+        tr("demo.titulo"),
         demo.compositor,
         tr("demo.quedan"),
-        restantes.get(),
-        tr("demo.antes_volver"),
+        restantes.get()
     ));
+    contador.set_hexpand(true);
+    let extender = Button::with_label(tr("demo.extender"));
+    extender.add_css_class("gea-pill");
+    let salir = Button::with_label(tr("demo.salir"));
+    salir.add_css_class("destructive-action");
+    let confirmar = Button::with_label(tr("demo.confirmar"));
+    confirmar.add_css_class("gea-cta");
+    let btn_cerrar = Button::with_label(tr("comun.cerrar"));
+    btn_cerrar.set_visible(false);
+    fila_top.append(&contador);
+    fila_top.append(&extender);
+    fila_top.append(&salir);
+    fila_top.append(&confirmar);
+    fila_top.append(&btn_cerrar);
+
     let barra = gtk4::ProgressBar::new();
     barra.set_fraction(1.0);
+    barra.add_css_class("gea-demo-bar");
     let aviso_ext = secundario("");
     aviso_ext.set_visible(false);
-    c.append(&contador);
+    c.append(&fila_top);
     c.append(&barra);
     c.append(&aviso_ext);
     if let Some(aviso) = aviso_inicial {
@@ -668,8 +681,7 @@ pub fn mostrar_control_demo_con_accion(
         l.add_css_class("gea-banner-warn");
         c.append(&l);
     }
-    c.append(&secundario(tr("demo.nota_guardian")));
-    d.content_area().append(&c);
+    d.set_child(Some(&c));
 
     let resuelto = Rc::new(Cell::new(false));
     let r_t = resuelto.clone();
@@ -677,10 +689,10 @@ pub fn mostrar_control_demo_con_accion(
     let total_t = total_max.clone();
     let cont_t = contador.clone();
     let barra_t = barra.clone();
-    let d_t = d.clone();
     let ext_t = extender.clone();
     let sal_t = salir.clone();
     let conf_t = confirmar.clone();
+    let cer_t = btn_cerrar.clone();
     let comp_nom = demo.compositor.clone();
     glib::timeout_add_local(std::time::Duration::from_secs(1), move || {
         if r_t.get() {
@@ -695,51 +707,43 @@ pub fn mostrar_control_demo_con_accion(
             sal_t.set_sensitive(false);
             conf_t.set_sensitive(false);
             cont_t.set_label(gea::preview::AVISO_TIEMPO_AGOTADO);
-            let d_done = d_t.clone();
             let c_done = cont_t.clone();
+            let cer_done = cer_t.clone();
             fondo(gea::preview::revertir_demo, move |res| match res {
                 Ok(()) => {
                     c_done.set_label(gea::preview::AVISO_TIEMPO_AGOTADO);
-                    d_done.add_button(tr("demo.cerrar"), gtk4::ResponseType::Close);
-                    d_done.set_deletable(true);
-                    d_done.connect_response(|d, r| {
-                        if r == gtk4::ResponseType::Close {
-                            d.close();
-                        }
-                    });
+                    cer_done.set_visible(true);
                 }
                 Err(e) => {
                     c_done.set_label(&format!(
                         "{} Error al revertir: {e}",
                         gea::preview::AVISO_TIEMPO_AGOTADO
                     ));
-                    d_done.set_deletable(true);
-                    d_done.add_button(tr("demo.cerrar"), gtk4::ResponseType::Close);
-                    d_done.connect_response(|d, r| {
-                        if r == gtk4::ResponseType::Close {
-                            d.close();
-                        }
-                    });
+                    cer_done.set_visible(true);
                 }
             });
             return glib::ControlFlow::Break;
         }
         cont_t.set_label(&format!(
-            "{} {comp_nom}. {} {n} {}",
-            tr("demo.activa_en"),
-            tr("demo.quedan"),
-            tr("demo.antes_volver"),
+            "{} {comp_nom} · {} {n}s",
+            tr("demo.titulo"),
+            tr("demo.quedan")
         ));
         glib::ControlFlow::Continue
     });
 
-    let on_confirm = RefCell::new(on_confirm);
-    d.connect_response(move |d, resp| {
-        if resp == gtk4::ResponseType::Close {
-            d.close();
-            return;
-        }
-        if resp == gtk4::ResponseType::Other(1) {
+    {
+        let d_c = d.clone();
+        btn_cerrar.connect_clicked(move |_| d_c.close());
+    }
+    {
+        let resuelto = resuelto.clone();
+        let restantes = restantes.clone();
+        let total_max = total_max.clone();
+        let barra = barra.clone();
+        let aviso_ext = aviso_ext.clone();
+        let contador = contador.clone();
+        extender.connect_clicked(move |_| {
             if resuelto.get() {
                 return;
             }
@@ -755,12 +759,11 @@ pub fn mostrar_control_demo_con_accion(
                     aviso_ext.set_label(tr("demo.extendida"));
                     aviso_ext.set_visible(true);
                     contador.set_label(&format!(
-                        "{} {}. {} {} {}",
-                        tr("demo.activa_en"),
+                        "{} {} · {} {}s",
+                        tr("demo.titulo"),
                         upd.compositor,
                         tr("demo.quedan"),
-                        upd.duracion_seg,
-                        tr("demo.antes_volver"),
+                        upd.duracion_seg
                     ));
                 }
                 Err(e) => {
@@ -768,38 +771,66 @@ pub fn mostrar_control_demo_con_accion(
                     aviso_ext.set_visible(true);
                 }
             }
-            return;
-        }
-        if resuelto.get() {
-            return;
-        }
-        resuelto.set(true);
-        extender.set_sensitive(false);
-        salir.set_sensitive(false);
-        confirmar.set_sensitive(false);
-        if resp == gtk4::ResponseType::Accept {
-            if let Err(e) = gea::preview::confirmar_demo() {
-                contador.set_label(&format!("No se pudo consolidar: {e}"));
-                d.set_deletable(true);
+        });
+    }
+    let on_confirm = Rc::new(RefCell::new(on_confirm));
+    {
+        let resuelto = resuelto.clone();
+        let ext = extender.clone();
+        let sal = salir.clone();
+        let conf = confirmar.clone();
+        let cont = contador.clone();
+        let cer = btn_cerrar.clone();
+        let d_c = d.clone();
+        let on_c = on_confirm.clone();
+        confirmar.connect_clicked(move |_| {
+            if resuelto.get() {
                 return;
             }
-            if let Some(cb) = on_confirm.borrow_mut().take() {
+            resuelto.set(true);
+            ext.set_sensitive(false);
+            sal.set_sensitive(false);
+            conf.set_sensitive(false);
+            if let Err(e) = gea::preview::confirmar_demo() {
+                cont.set_label(&format!("No se pudo consolidar: {e}"));
+                cer.set_visible(true);
+                return;
+            }
+            if let Some(cb) = on_c.borrow_mut().take() {
                 cb();
             }
-            d.close();
-        } else {
-            contador.set_label(tr("demo.saliendo"));
-            let d_done = d.clone();
-            let c_done = contador.clone();
+            d_c.close();
+        });
+    }
+    {
+        let resuelto = resuelto.clone();
+        let ext = extender.clone();
+        let sal = salir.clone();
+        let conf = confirmar.clone();
+        let cont = contador.clone();
+        let cer = btn_cerrar.clone();
+        let d_c = d.clone();
+        salir.connect_clicked(move |_| {
+            if resuelto.get() {
+                return;
+            }
+            resuelto.set(true);
+            ext.set_sensitive(false);
+            sal.set_sensitive(false);
+            conf.set_sensitive(false);
+            cont.set_label(tr("demo.saliendo"));
+            let d_done = d_c.clone();
+            let c_done = cont.clone();
+            let cer_done = cer.clone();
             fondo(gea::preview::revertir_demo, move |res| match res {
                 Ok(()) => d_done.close(),
                 Err(e) => {
                     c_done.set_label(&format!("Error al restaurar: {e}"));
-                    d_done.set_deletable(true);
+                    cer_done.set_visible(true);
                 }
             });
-        }
-    });
+        });
+    }
     d.present();
 }
 

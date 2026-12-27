@@ -18,9 +18,14 @@ pub struct TemaVortex {
 impl TemaVortex {
     /// Paleta oficial «Vortex Glass» por defecto.
     pub fn vortex_defecto() -> Self {
+        Self::con_acentos("#A855F7", "#2DD4BF")
+    }
+
+    /// Variante Vortex Glass con par de acentos personalizado.
+    pub fn con_acentos(accent_primary: &str, accent_secondary: &str) -> Self {
         Self {
-            accent_primary: "#A855F7".into(),
-            accent_secondary: "#2DD4BF".into(),
+            accent_primary: accent_primary.into(),
+            accent_secondary: accent_secondary.into(),
             bg_glass: "rgba(10, 14, 24, 0.74)".into(),
             card_glass: "rgba(20, 27, 45, 0.62)".into(),
             text_main: "#F1F5F9".into(),
@@ -188,6 +193,18 @@ progressbar.gea-demo-bar progress {{
   border-radius: 999px;
   background-image: linear-gradient(90deg, @accent_primary, @accent_secondary);
 }}
+
+button.gea-accent-dot {{
+  min-width: 18px;
+  min-height: 18px;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}}
+button.gea-accent-vortex {{ background-image: linear-gradient(135deg, #A855F7, #2DD4BF); }}
+button.gea-accent-matrix {{ background-image: linear-gradient(135deg, #00FF66, #00D1FF); }}
+button.gea-accent-rosepine {{ background-image: linear-gradient(135deg, #EB6F92, #C4A7E7); }}
+button.gea-accent-neon {{ background-image: linear-gradient(135deg, #FF2A5F, #FFB020); }}
 "#,
         p = tema.accent_primary,
         s = tema.accent_secondary,

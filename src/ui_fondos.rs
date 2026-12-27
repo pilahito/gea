@@ -69,13 +69,65 @@ fn carpetas_completas(cfg: &ConfigFondos) -> Vec<PathBuf> {
     out
 }
 
-fn crear_miniatura(item: &ItemFondo) -> Picture {
+fn thumb_video_cache(item: &ItemFondo) -> Option<PathBuf> {
+    let dir = rutas::dir_previews();
+    let _ = fs::create_dir_all(&dir);
+    let clave = gea::sha256::sha256_bytes(item.ruta.to_string_lossy().as_bytes());
+    let dest = dir.join(format!("video-{}.jpg", &clave[..16.min(clave.len())]));
+    if fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()) {
+        return None;
+    }
+    if dest.is_file() {
+        return Some(dest);
+    }
+    let tmp = dir.join(format!(".video-{}.tmp.jpg", &clave[..16.min(clave.len())]));
+    let ok = std::process::Command::new("ffmpeg")
+        .args([
+            "-y",
+            "-loglevel",
+            "error",
+            "-ss",
+            "1",
+            "-i",
+            &item.ruta.to_string_lossy(),
+            "-vframes",
+            "1",
+            "-vf",
+            "scale=480:-1",
+            &tmp.to_string_lossy(),
+        ])
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if ok && tmp.is_file() {
+        if fs::rename(&tmp, &dest).is_ok() {
+            return Some(dest);
+        }
+        let _ = fs::remove_file(&tmp);
+    }
+    None
+}
+
+fn crear_miniatura(item: &ItemFondo) -> gtk4::AspectFrame {
     let pic = Picture::new();
     pic.set_size_request(-1, 118);
     pic.set_can_shrink(true);
     pic.add_css_class("gea-preview-box");
     if item.tipo == TipoFondo::Imagen {
         pic.set_filename(Some(&item.ruta));
+    } else if item.tipo == TipoFondo::Video {
+        let it_bg = item.clone();
+        let pic_c = pic.clone();
+        fondo_bg(
+            move || thumb_video_cache(&it_bg),
+            move |opt| {
+                if let Some(p) = opt {
+                    pic_c.set_filename(Some(&p));
+                }
+            },
+        );
     } else if item.tipo == TipoFondo::EscenaWallpaperEngine {
         for cand in ["preview.jpg", "preview.png", "preview.gif"] {
             let p = item.ruta.join(cand);
@@ -85,7 +137,9 @@ fn crear_miniatura(item: &ItemFondo) -> Picture {
             }
         }
     }
-    pic
+    let frame = gtk4::AspectFrame::new(0.5, 0.5, 16.0 / 9.0, false);
+    frame.set_child(Some(&pic));
+    frame
 }
 
 fn crear_grilla() -> (FlowBox, ScrolledWindow) {
