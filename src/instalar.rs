@@ -584,15 +584,10 @@ fn calcular_hashes_dir(
         let ruta = e.path();
         let meta = fs::symlink_metadata(&ruta)
             .map_err(|er| format!("no se pudo inspeccionar {}: {er}", ruta.display()))?;
-        if meta.file_type().is_symlink() {
-            return Err(format!(
-                "enlace simbólico no permitido en copia: {}",
-                ruta.display()
-            ));
-        }
+        let enlace = meta.file_type().is_symlink();
         if meta.is_dir() {
             calcular_hashes_dir(raiz, &ruta, salida)?;
-        } else if meta.is_file() {
+        } else if meta.is_file() || enlace {
             let rel = ruta
                 .strip_prefix(raiz)
                 .map_err(|er| er.to_string())?
@@ -601,8 +596,16 @@ fn calcular_hashes_dir(
             if !ruta_relativa_segura(&rel) {
                 return Err(format!("ruta relativa no válida: {rel}"));
             }
-            let digest = sha256::sha256_archivo(&ruta)
-                .map_err(|er| format!("no se pudo calcular SHA-256 de {}: {er}", ruta.display()))?;
+            // Los enlaces del propio usuario se anotan por su destino, sin seguirlos. Los de un
+            // repositorio nunca llegan aquí: `copiar_dir` los omite.
+            let digest = if enlace {
+                fs::read_link(&ruta).map(|d| {
+                    sha256::sha256_bytes(format!("enlace:{}", d.to_string_lossy()).as_bytes())
+                })
+            } else {
+                sha256::sha256_archivo(&ruta)
+            }
+            .map_err(|er| format!("no se pudo calcular SHA-256 de {}: {er}", ruta.display()))?;
             salida.insert(rel, digest);
         } else {
             return Err(format!(
@@ -1707,6 +1710,36 @@ mod pruebas {
             "viejo"
         );
         assert!(copia.join("manifiesto-restaurado.txt").is_file());
+        fs::remove_dir_all(base).unwrap();
+    }
+
+    #[test]
+    fn respeta_los_enlaces_del_usuario_y_detecta_si_cambian() {
+        let base = tmp("enlaces");
+        let (repo, cfg) = (base.join("repo"), base.join("cfg"));
+        fs::create_dir_all(repo.join(".config/hypr")).unwrap();
+        fs::write(repo.join(".config/hypr/hyprland.lua"), "-- tema\n").unwrap();
+        fs::create_dir_all(cfg.join("hypr")).unwrap();
+        fs::write(cfg.join("hypr/hyprland.lua"), "-- mio\n").unwrap();
+        let fuera = base.join("fuera.lua");
+        fs::write(&fuera, "-- shell\n").unwrap();
+        std::os::unix::fs::symlink(&fuera, cfg.join("hypr/shell.lua")).unwrap();
+
+        for manipular in [false, true] {
+            let copia = base.join(format!("copia-{manipular}"));
+            let plan = planificar(&repo, &cfg).unwrap();
+            aplicar(&plan, &copia).unwrap();
+            assert!(!existe(&cfg.join("hypr/shell.lua")));
+            if manipular {
+                let e = copia.join("hypr/shell.lua");
+                fs::remove_file(&e).unwrap();
+                std::os::unix::fs::symlink("/etc/passwd", &e).unwrap();
+                assert!(deshacer(&copia, &cfg).is_err());
+            } else {
+                deshacer(&copia, &cfg).unwrap();
+                assert_eq!(fs::read_link(cfg.join("hypr/shell.lua")).unwrap(), fuera);
+            }
+        }
         fs::remove_dir_all(base).unwrap();
     }
 

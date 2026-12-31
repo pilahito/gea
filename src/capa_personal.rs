@@ -36,6 +36,49 @@ const NOMBRES_PERSONALES: &[&str] = &[
     "overrides.lua",
 ];
 
+const INTERFAZ: &str = "interfaz-previa.json";
+const ESQUEMA: &str = "org.gnome.desktop.interface";
+/// Lo que los temas suelen cambiar con `gsettings` al arrancar: no está en ningún archivo suyo.
+const CLAVES_INTERFAZ: &[&str] = &[
+    "gtk-theme",
+    "icon-theme",
+    "cursor-theme",
+    "cursor-size",
+    "font-name",
+    "document-font-name",
+    "monospace-font-name",
+    "color-scheme",
+];
+
+fn gsettings(args: &[&str]) -> Option<String> {
+    let o = std::process::Command::new("gsettings")
+        .args(args)
+        .output()
+        .ok()?;
+    o.status
+        .success()
+        .then(|| String::from_utf8_lossy(&o.stdout).trim().to_string())
+}
+
+fn interfaz_actual() -> std::collections::BTreeMap<String, String> {
+    CLAVES_INTERFAZ
+        .iter()
+        .filter_map(|c| Some((c.to_string(), gsettings(&["get", ESQUEMA, c])?)))
+        .collect()
+}
+
+fn restaurar_interfaz(copia: &Path) {
+    let previa = fs::read(copia.join(INTERFAZ))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<std::collections::BTreeMap<String, String>>(&b).ok())
+        .unwrap_or_default();
+    for (c, v) in previa {
+        if CLAVES_INTERFAZ.contains(&c.as_str()) {
+            let _ = gsettings(&["set", ESQUEMA, &c, &v]);
+        }
+    }
+}
+
 /// Ajustes de la sesión en marcha, como líneas Lua.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Sesion {
@@ -226,6 +269,11 @@ pub fn escribir(
             &cadena(&format!("sh '{}' ", d.visible.join(ICONOS).display())),
         ));
         lua.push_str(&al_iniciar(&guion(DOCK_GUION)));
+        // Una pantalla que se enciende más tarde también recibe su dock.
+        lua.push_str(&format!(
+            "hl.on(\"monitor.added\", function() hl.exec_cmd({}) end)\n",
+            guion(DOCK_GUION)
+        ));
     }
     if dock || !actual.contains("SUPER_L") {
         escribir_lanzador(d, &dec.paleta, lanzador_del_tema(&actual).as_deref())?;
@@ -430,11 +478,15 @@ PATH="/usr/local/bin:/usr/bin:$PATH"
 const GUION_DOCK: &str = r#"#!/bin/sh
 # Dock de Gea. No lo edites: se vuelve a crear.
 PATH="/usr/local/bin:/usr/bin:$PATH:$HOME/.local/bin"
-sh '@V@/gea-iconos.sh'
+# De uno en uno: al arrancar pueden llegar varios avisos de pantalla seguidos.
+exec 9>"${XDG_RUNTIME_DIR:-/tmp}/gea-dock.lock"
+flock -w 15 9
+sleep 1
+sh '@V@/gea-iconos.sh' 9>&-
 pkill -x -u "$(id -u)" nwg-dock-hyprla && sleep 0.6
 for m in $(hyprctl monitors | awk '/^Monitor/ { print $2 }'); do
   setsid -f nwg-dock-hyprland -m -o "$m" -p bottom -a center -l top -i 40 -mb 10 \
-    -s ../hypr/gea-dock.css -ico '@V@/gea-dock.svg' -c 'sh @V@/gea-lanzador.sh' >/dev/null 2>&1
+    -s ../hypr/gea-dock.css -ico '@V@/gea-dock.svg' -c 'sh @V@/gea-lanzador.sh' >/dev/null 2>&1 9>&-
 done
 "#;
 
@@ -529,9 +581,20 @@ fn escribir_paneles(repo_visible: &Path, plan: &Plan, d: &Destino) -> Result<(),
             Some(destino.join(rel))
         })
         .unwrap_or_default();
+    let interfaz = interfaz_actual();
+    // Nombre de tema sin comillas ni nada que pueda salirse del guion.
+    let nombre = |c: &str| {
+        interfaz
+            .get(c)
+            .map(|v| v.trim_matches('\'').to_string())
+            .filter(|v| !v.contains(['\'', '"', '$', '`', '\\', '\n']))
+            .unwrap_or_default()
+    };
     ejecutable(
         &d.hypr.join(PANELES),
         &GUION_PANELES
+            .replace("@ICONOS@", &nombre("icon-theme"))
+            .replace("@CURSOR@", &nombre("cursor-theme"))
             .replace("@MOTORES@", &motores.join(" "))
             .replace("@REPO@", &repo_visible.to_string_lossy())
             .replace("@QS@", &qs.to_string_lossy())
@@ -564,6 +627,14 @@ C="$HOME/.config"
 usa() { case " @MOTORES@ " in *" $1 "*) command -v "$2" >/dev/null 2>&1 ;; *) false ;; esac; }
 corre() { pgrep -x -u "$(id -u)" "$1" >/dev/null 2>&1; }
 sleep 2
+# Si el tema pide iconos o un cursor que no están instalados, se quedan los tuyos.
+esta() { for d in "$HOME/.local/share/icons" "$HOME/.icons" /usr/share/icons /usr/local/share/icons; do [ -d "$d/$1" ] && return 0; done; return 1; }
+conserva() {
+  v=$(gsettings get org.gnome.desktop.interface "$1" 2>/dev/null | tr -d "'")
+  [ -n "$v" ] && [ -n "$2" ] && ! esta "$v" && gsettings set org.gnome.desktop.interface "$1" "$2"
+}
+conserva icon-theme '@ICONOS@'
+conserva cursor-theme '@CURSOR@'
 F=$(ls '@V@'/gea-fondo.* 2>/dev/null | head -n1)
 if [ -n "$F" ] && ! corre hyprpaper && ! corre mpvpaper; then
   for b in awww swww; do
@@ -647,6 +718,7 @@ fn instalar_con_capa(
         None => instalar::aplicar(plan, copia)?,
     };
     let _ = fondos_perfil::anotar_previos(&creada);
+    let _ = crate::biblioteca::guardar_json(&creada.join(INTERFAZ), &interfaz_actual());
     let Some(config) = config else {
         return Ok((creada, Vec::new()));
     };
@@ -699,6 +771,7 @@ fn instalar_con_capa(
 pub fn restaurar_shell(copia: &Path) {
     if let Some(config) = instalar::destino_copia(copia) {
         relevo::restaurar(&config, copia);
+        restaurar_interfaz(copia);
     }
 }
 
