@@ -971,13 +971,12 @@ fn lanzar_vista_previa(boton: &Button, e: &biblioteca::Entrada, estado: Label) {
                     control_vista_previa(entrada, vista);
                 }
                 Err(err) => {
-                    estado.set_label(&format!(
-                        "{}: {err}",
-                        gea::idioma::dos(
-                            "No se pudo abrir la vista previa",
-                            "Could not open the preview"
-                        )
-                    ));
+                    let t = gea::idioma::dos(
+                        "No se pudo abrir la vista previa",
+                        "Could not open the preview",
+                    );
+                    estado.set_label(&format!("{t}: {err}"));
+                    mensaje(&boton, t, &err);
                 }
             }
         },

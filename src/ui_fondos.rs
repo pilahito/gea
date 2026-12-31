@@ -69,6 +69,36 @@ fn carpetas_completas(cfg: &ConfigFondos) -> Vec<PathBuf> {
     out
 }
 
+/// Dos cuadrículas piden a la vez la misma miniatura: se crean de una en una.
+static TURNO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Miniatura ligera de una imagen: cargar los originales (4K) congelaría la ventana. Se hacen
+/// de una en una. Si no se puede crear, vale el original.
+fn thumb_imagen_cache(ruta: &std::path::Path) -> PathBuf {
+    let modificada = fs::metadata(ruta)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    let clave = gea::sha256::sha256_bytes(format!("{}|{modificada}", ruta.display()).as_bytes());
+    let dir = rutas::dir_previews();
+    let dest = dir.join(format!("fondo-{}.jpg", &clave[..16.min(clave.len())]));
+    let _turno = TURNO.lock();
+    if fs::symlink_metadata(&dest).is_ok_and(|m| m.is_file()) {
+        return dest;
+    }
+    let _ = fs::create_dir_all(&dir);
+    let tmp = dest.with_extension("tmp");
+    let hecha = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(ruta, 480, 270, true)
+        .and_then(|p| p.savev(&tmp, "jpeg", &[("quality", "85")]))
+        .is_ok();
+    if hecha && fs::rename(&tmp, &dest).is_ok() {
+        dest
+    } else {
+        ruta.to_path_buf()
+    }
+}
+
 fn thumb_video_cache(item: &ItemFondo) -> Option<PathBuf> {
     let dir = rutas::dir_previews();
     let _ = fs::create_dir_all(&dir);
@@ -77,6 +107,7 @@ fn thumb_video_cache(item: &ItemFondo) -> Option<PathBuf> {
     if fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()) {
         return None;
     }
+    let _turno = TURNO.lock();
     if dest.is_file() {
         return Some(dest);
     }
@@ -116,7 +147,16 @@ fn crear_miniatura(item: &ItemFondo) -> gtk4::AspectFrame {
     pic.set_can_shrink(true);
     pic.add_css_class("gea-preview-box");
     if item.tipo == TipoFondo::Imagen {
-        pic.set_filename(Some(&item.ruta));
+        let ruta = item.ruta.clone();
+        let debil = pic.downgrade();
+        fondo_bg(
+            move || thumb_imagen_cache(&ruta),
+            move |p| {
+                if let Some(pic) = debil.upgrade() {
+                    pic.set_filename(Some(&p));
+                }
+            },
+        );
     } else if item.tipo == TipoFondo::Video {
         let it_bg = item.clone();
         let pic_c = pic.clone();
@@ -214,6 +254,9 @@ struct CtxFondos {
     on_extraer_paleta: Option<CallbackPaleta>,
 }
 
+/// Tarjetas por cuadrícula; el resto se encuentra con el buscador.
+const MAX_TARJETAS: usize = 72;
+
 fn poblar_grilla(
     grilla: &FlowBox,
     filtro: FiltroGrilla,
@@ -269,7 +312,8 @@ fn poblar_grilla(
         return;
     }
 
-    for item in lista.into_iter().take(72) {
+    let total = lista.len();
+    for item in lista.into_iter().take(MAX_TARJETAS) {
         let card = GBox::new(Orientation::Vertical, 6);
         card.add_css_class("gea-card");
         card.add_css_class("gea-wall-card");
@@ -379,6 +423,18 @@ fn poblar_grilla(
         }
 
         grilla.insert(&card, -1);
+    }
+    if total > MAX_TARJETAS {
+        grilla.insert(
+            &secundario(&format!(
+                "{MAX_TARJETAS} / {total} · {}",
+                gea::idioma::dos(
+                    "usa el buscador para ver el resto",
+                    "search to see the rest"
+                )
+            )),
+            -1,
+        );
     }
 }
 
@@ -1450,5 +1506,10 @@ pub fn panel_fondos_con_paleta(on_extraer_paleta: Option<CallbackPaleta>) -> GBo
 
     repintar_dirs();
     escanear();
+    // Los repintados solo guardan referencias débiles a estos huecos: viven lo que el panel.
+    raiz.connect_destroy(move |_| {
+        repintar_slot.borrow_mut().take();
+        dirs_slot.borrow_mut().take();
+    });
     raiz
 }

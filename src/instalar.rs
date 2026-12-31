@@ -171,7 +171,11 @@ fn raiz_config_generica(repo: &Path) -> Result<PathBuf, String> {
             if dir_real(&config_raiz) {
                 Ok(config_raiz)
             } else {
-                Err("formato desconocido: falta una raíz .config o un motor reconocido".into())
+                Err(crate::idioma::dos(
+                    "este proyecto no trae un tema que se pueda abrir (falta la carpeta .config). Si es un instalador, busca el repositorio de sus dotfiles",
+                    "this project has no theme that can be opened (.config folder missing). If it is an installer, look for its dotfiles repository",
+                )
+                .into())
             }
         }
         _ => Err("hay varias raíces .config: analiza una carpeta de perfil por separado".into()),
