@@ -428,12 +428,42 @@ fn ventanas_anidadas() -> Vec<String> {
         .collect()
 }
 
+/// Tamaño de la vista: 16:9 y unas cuatro quintas partes de la pantalla (la indicada o, si no,
+/// la que se está usando).
+fn tamano_vista(monitores: &serde_json::Value, monitor: Option<&str>) -> (i64, i64) {
+    let elegido = monitores.as_array().and_then(|l| {
+        l.iter().find(|m| match monitor {
+            Some(n) => m["name"] == n,
+            None => m["focused"] == true,
+        })
+    });
+    let Some(m) = elegido else {
+        return (1600, 900);
+    };
+    let escala = m["scale"].as_f64().filter(|e| *e > 0.0).unwrap_or(1.0);
+    let lado = |c: &str| m[c].as_f64().unwrap_or(0.0) / escala;
+    let (mut ancho, mut alto) = (lado("width"), lado("height"));
+    if m["transform"].as_i64().unwrap_or(0) % 2 == 1 {
+        std::mem::swap(&mut ancho, &mut alto);
+    }
+    let x = (ancho * 0.83).min(alto * 0.83 * 16.0 / 9.0);
+    if x < 640.0 {
+        return (1600, 900);
+    }
+    (x as i64, (x * 9.0 / 16.0) as i64)
+}
+
 /// Espera a la ventana y, si el escritorio es Hyprland, la deja flotando a buen tamaño.
 fn colocar_ventana(vista: &Vista, previas: &[String], monitor: Option<&str>) {
     if preview::ruta_socket_hyprland().is_none() {
         std::thread::sleep(Duration::from_millis(1500));
         return;
     }
+    let monitores = preview::hyprland_enviar("j/monitors")
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let (ancho, alto) = tamano_vista(&monitores, monitor);
     for _ in 0..40 {
         std::thread::sleep(Duration::from_millis(200));
         if !vista.activa() {
@@ -457,7 +487,7 @@ fn colocar_ventana(vista: &Vista, previas: &[String], monitor: Option<&str>) {
             "hl.dsp.window.float({{ action = \"enable\", {w} }})"
         ));
         ordenes.push(format!(
-            "hl.dsp.window.resize({{ x = 1600, y = 900, {w} }})"
+            "hl.dsp.window.resize({{ x = {ancho}, y = {alto}, {w} }})"
         ));
         ordenes.push(format!("hl.dsp.window.center({{ {w} }})"));
         for o in ordenes {
@@ -470,6 +500,19 @@ fn colocar_ventana(vista: &Vista, previas: &[String], monitor: Option<&str>) {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn la_vista_se_ajusta_a_la_pantalla() {
+        let m = serde_json::json!([
+            {"name":"A","width":1920,"height":1080,"scale":1.0,"transform":0,"focused":true},
+            {"name":"B","width":2560,"height":1440,"scale":1.0,"transform":0,"focused":false},
+            {"name":"V","width":1920,"height":1080,"scale":1.0,"transform":1,"focused":false}
+        ]);
+        assert_eq!(tamano_vista(&m, None), (1593, 896));
+        assert_eq!(tamano_vista(&m, Some("B")), (2124, 1195));
+        assert_eq!(tamano_vista(&m, Some("V")), (896, 504));
+        assert_eq!(tamano_vista(&m, Some("Z")), (1600, 900));
+    }
 
     #[test]
     fn prepara_un_home_con_conf_traducido_y_shell() {

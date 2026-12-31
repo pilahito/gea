@@ -92,7 +92,10 @@ fn icono_de(ruta: &Path, idioma: &str) -> Option<(u8, Icono)> {
             1,
             base(
                 nombre.unwrap_or(archivo),
-                campo(&t, "Icon").unwrap_or_default(),
+                // Una imagen que ya no existe dejaría un hueco.
+                campo(&t, "Icon")
+                    .filter(|i| !i.starts_with('/') || Path::new(i).is_file())
+                    .unwrap_or_else(|| "application-x-executable".into()),
                 "application-x-executable",
                 fiable,
             ),
