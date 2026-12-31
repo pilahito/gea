@@ -473,6 +473,9 @@ mod pruebas {
 
     #[test]
     fn prepara_un_home_con_conf_traducido_y_shell() {
+        if !hyprlang::hyprland_usa_lua() {
+            return; // Sin Hyprland instalado no hay vista aislada (ver `impedimento`).
+        }
         let d = std::env::temp_dir().join(format!("gea-vista-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         let repo = d.join("repo");
@@ -492,9 +495,7 @@ mod pruebas {
         let base = d.join("base");
         preparar(&repo, &base).unwrap();
         let lua = fs::read_to_string(base.join("home/.config/hypr/hyprland.lua")).unwrap();
-        if hyprlang::hyprland_usa_lua() {
-            assert!(lua.contains("hl.exec_cmd(\"waybar\")"), "{lua}");
-        }
+        assert!(lua.contains("hl.exec_cmd(\"waybar\")"), "{lua}");
         assert!(lua.contains("arranque.sh"));
         assert!(base.join("home/.config/waybar/style.css").is_file());
         assert!(!repo.join(".config/hypr/hyprland.lua").exists());
