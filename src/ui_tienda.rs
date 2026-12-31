@@ -610,6 +610,8 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap_or_default()
                 .as_nanos();
+            let repo = origen.clone();
+            let aviso_externo = estado2.clone();
             let copia_id = format!("perfil-{sello}");
             let copia = base.join("copias").join(&copia_id);
             let plat = plan
@@ -640,7 +642,7 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
                 .map(|(n, _)| n.clone())
                 .collect();
             fondo(
-                move || -> Result<(PathBuf, Option<String>, u64), String> {
+                move || -> Result<(PathBuf, Option<String>, Vec<String>, u64), String> {
                     let sys = gea::sistema::cargar();
                     if sys.pausa_juegos && gea::juego::hay_juego() {
                         return Err(
@@ -653,13 +655,13 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
                         gea::servicios::detener_servicios(&servicios_a_detener)
                     };
                     let dir_hw = gea::hardware::dir_hardware();
-                    let copia_creada = if sys.proteger_hardware {
+                    let (copia_creada, avisos) = if sys.proteger_hardware {
                         if let Some(cfg) = &destino_cfg {
                             let _ = gea::hardware::capturar_hardware(cfg, &dir_hw, false);
                         }
-                        instalar::aplicar_con_hardware(&plan, &copia, &dir_hw)?.0
+                        gea::capa_personal::aplicar(&repo, &mut plan, &copia, Some(&dir_hw))?
                     } else {
-                        instalar::aplicar(&plan, &copia)?
+                        gea::capa_personal::aplicar(&repo, &mut plan, &copia, None)?
                     };
                     let aviso_rb = if let Some(cfg) = &destino_cfg {
                         gea::rollback::iniciar_transaccion_con_servicios(
@@ -673,13 +675,16 @@ fn plan_dialog(boton: &Button, e: &biblioteca::Entrada) {
                     } else {
                         None
                     };
-                    Ok((copia_creada, aviso_rb, sys.rollback_segundos))
+                    Ok((copia_creada, aviso_rb, avisos, sys.rollback_segundos))
                 },
                 move |r| {
                     d.set_deletable(true);
                     btn_can.set_visible(false);
                     match r {
-                        Ok((p, aviso_rb, segundos_rb)) => {
+                        Ok((p, aviso_rb, avisos, segundos_rb)) => {
+                            for a in &avisos {
+                                aviso_externo.set_label(a);
+                            }
                             if let Some(aviso) = aviso_rb {
                                 estado.set_label(&format!(
                                     "Aplicado. Copia: {}. No se pudo activar auto-rollback: {aviso}",
@@ -927,6 +932,126 @@ pub fn mostrar_control_demo_con_accion(
             });
         });
     }
+    d.present();
+}
+
+/// Abre el proyecto en una ventana aislada, sin tocar el escritorio. Si el equipo no puede
+/// (falta bubblewrap, otro compositor…), recurre a la demo temporal con vuelta atrás.
+fn lanzar_vista_previa(boton: &Button, e: &biblioteca::Entrada, estado: Label) {
+    if let Some(motivo) = gea::vista_aislada::impedimento() {
+        estado.set_label(&format!("Vista aislada no disponible: {motivo}."));
+        lanzar_demo_repo(boton, e, estado);
+        return;
+    }
+    let repo = match galeria::repo(e) {
+        Ok(p) => p,
+        Err(x) => {
+            mensaje(boton, "Vista previa no disponible", &x);
+            return;
+        }
+    };
+    estado.set_label(&format!(
+        "{} «{}»",
+        gea::idioma::dos(
+            "Abriendo en una ventana aparte:",
+            "Opening in a separate window:"
+        ),
+        e.nombre
+    ));
+    boton.set_sensitive(false);
+    let boton = boton.clone();
+    let entrada = e.clone();
+    fondo(
+        move || gea::vista_aislada::abrir(&repo, None),
+        move |res| {
+            boton.set_sensitive(true);
+            match res {
+                Ok(vista) => {
+                    estado.set_label(&format!("Vista previa de «{}» abierta.", entrada.nombre));
+                    control_vista_previa(entrada, vista);
+                }
+                Err(err) => {
+                    estado.set_label(&format!(
+                        "{}: {err}",
+                        gea::idioma::dos(
+                            "No se pudo abrir la vista previa",
+                            "Could not open the preview"
+                        )
+                    ));
+                }
+            }
+        },
+    );
+}
+
+/// Ventanita que acompaña a la vista previa: avisos, «Aplicar…» y «Cerrar».
+fn control_vista_previa(entrada: biblioteca::Entrada, vista: gea::vista_aislada::Vista) {
+    let d = gtk4::Window::builder()
+        .title(format!(
+            "{} · {}",
+            gea::idioma::tr("cat.vista_previa"),
+            entrada.nombre
+        ))
+        .default_width(420)
+        .resizable(false)
+        .build();
+    d.add_css_class("gea-modal");
+    let c = GBox::new(Orientation::Vertical, 10);
+    c.set_margin_top(16);
+    c.set_margin_bottom(16);
+    c.set_margin_start(18);
+    c.set_margin_end(18);
+    c.append(&texto(
+        gea::idioma::dos("Es una sesión de prueba: tu escritorio no ha cambiado. Úsala con libertad y ciérrala cuando quieras.", "This is a test session: your desktop has not changed. Play with it and close it whenever you like."),
+    ));
+    for a in &vista.avisos {
+        let l = texto(&format!("• {a}"));
+        l.add_css_class("dim-label");
+        c.append(&l);
+    }
+    let fila = GBox::new(Orientation::Horizontal, 8);
+    let aplicar = boton(gea::idioma::dos("Aplicar…", "Apply…"));
+    aplicar.add_css_class("suggested-action");
+    let cerrar = boton(gea::idioma::dos("Cerrar", "Close"));
+    fila.append(&aplicar);
+    fila.append(&cerrar);
+    c.append(&fila);
+    d.set_child(Some(&c));
+
+    let vista = Rc::new(vista);
+    {
+        let v = vista.clone();
+        aplicar.connect_clicked(move |b| {
+            v.cerrar();
+            plan_dialog(b, &entrada);
+        });
+    }
+    {
+        let d = d.clone();
+        cerrar.connect_clicked(move |_| d.close());
+    }
+    {
+        let v = vista.clone();
+        d.connect_close_request(move |_| {
+            v.cerrar();
+            gtk4::glib::Propagation::Proceed
+        });
+    }
+    // Si se cierra la ventana de la demo, este control pasa a ofrecer solo «Aplicar» o «Cerrar».
+    let titulo = d.downgrade();
+    gtk4::glib::timeout_add_seconds_local(1, move || {
+        let Some(w) = titulo.upgrade() else {
+            return gtk4::glib::ControlFlow::Break;
+        };
+        if vista.activa() {
+            return gtk4::glib::ControlFlow::Continue;
+        }
+        w.set_title(Some(gea::idioma::dos(
+            "Vista previa terminada",
+            "Preview closed",
+        )));
+        gtk4::glib::ControlFlow::Break
+    });
     d.present();
 }
 
@@ -1287,8 +1412,10 @@ fn guardar_actual_dialog(b: &Button, refrescar: Rc<dyn Fn()>, estado: Label) {
     let desc = Entry::builder()
         .placeholder_text("Descripción opcional")
         .build();
-    let captura =
-        CheckButton::with_label("Intentar captura automática con grim (si hay sesión gráfica)");
+    let captura = CheckButton::with_label(gea::idioma::dos(
+        "Guardar también el fondo de cada pantalla",
+        "Also save the wallpaper of each screen",
+    ));
     captura.set_active(true);
     c.append(&texto(
         "Guarda tu compositor, ajustes visuales de Gea y capas activas.",
@@ -1335,7 +1462,7 @@ fn guardar_actual_dialog(b: &Button, refrescar: Rc<dyn Fn()>, estado: Label) {
             move |res| {
                 match res {
                     Ok((p, true)) => est.set_label(&format!(
-                        "Escritorio guardado como «{}» (con miniatura).",
+                        "Escritorio guardado como «{}» (con sus fondos).",
                         p.nombre
                     )),
                     Ok((p, false)) => {
@@ -1416,6 +1543,7 @@ fn crear_perfil_dialog(b: &Button, refrescar: Rc<dyn Fn()>, estado: Label) {
             origen: gea::perfiles::OrigenPerfil::Creado,
             compositor,
             fondo: fondo_opt,
+            fondos_monitor: Default::default(),
             ajustes: gea::personalizacion::cargar_ajustes(
                 &gea::personalizacion::dir_personalizacion(),
             )
@@ -1740,7 +1868,7 @@ pub fn biblioteca_ui() -> GBox {
                                     let cfg = config()?;
                                     let dir_hw = gea::hardware::dir_hardware();
                                     let hw_opt = sys.proteger_hardware.then_some(dir_hw.as_path());
-                                    let (_, copia) = gea::perfiles::aplicar_perfil_con_opciones_en(
+                                    let (perfil, copia) = gea::perfiles::aplicar_perfil_con_opciones_en(
                                         &gea::perfiles::dir_perfiles(),
                                         &id,
                                         &cfg,
@@ -1749,6 +1877,7 @@ pub fn biblioteca_ui() -> GBox {
                                         hw_opt,
                                     )?;
                                     if let Some(cp) = &copia {
+                                        let _ = gea::fondos_perfil::anotar_previos(cp);
                                         if let Some(cid) = cp.file_name().and_then(|n| n.to_str()) {
                                             let _ = gea::rollback::iniciar_transaccion(
                                                 cid,
@@ -1758,6 +1887,20 @@ pub fn biblioteca_ui() -> GBox {
                                             );
                                         }
                                     }
+                                    let fondos = gea::perfiles::fondos_de(
+                                        &gea::perfiles::dir_perfiles(),
+                                        &perfil,
+                                    );
+                                    let avisos = if fondos.is_empty() {
+                                        Vec::new()
+                                    } else {
+                                        gea::fondos_perfil::aplicar(&fondos)
+                                    };
+                                    let nom = if avisos.is_empty() {
+                                        nom
+                                    } else {
+                                        format!("{nom} (fondo: {})", avisos.join("; "))
+                                    };
                                     Ok((nom, copia, sys.rollback_segundos))
                                 },
                                 move |res| {
@@ -1935,9 +2078,9 @@ pub fn biblioteca_ui() -> GBox {
                             let est_demo = est_prev.clone();
                             let accion_demo: Option<(&str, AccionVistaPrevia)> = if disponible {
                                 Some((
-                                    "Iniciar demo en vivo",
+                                    gea::idioma::dos("Ver cómo queda", "See it live"),
                                     Box::new(move |btn| {
-                                        lanzar_demo_repo(btn, &e_demo, est_demo.clone());
+                                        lanzar_vista_previa(btn, &e_demo, est_demo.clone());
                                     }),
                                 ))
                             } else {
@@ -1949,7 +2092,7 @@ pub fn biblioteca_ui() -> GBox {
                                     titulo: &e_prev.nombre,
                                     subtitulo: &e_prev.url,
                                     descripcion: if disponible {
-                                        "Repositorio descargado en tu equipo. Puedes lanzar una demo temporal en vivo (con auto-rollback) o pulsar «Revisar y aplicar» para elegir archivos."
+                                        "Repositorio descargado en tu equipo. Puedes verlo funcionando en una ventana aparte, sin cambiar tu escritorio, o pulsar «Revisar y aplicar» para elegir archivos."
                                     } else {
                                         "Entrada guardada en tu biblioteca."
                                     },

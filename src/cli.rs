@@ -21,15 +21,25 @@ use std::process::Command;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AccionCli {
-    Gui { smoke: bool, preview: bool },
+    Gui {
+        smoke: bool,
+        preview: bool,
+    },
     Ayuda,
     Version,
     Panic,
-    Watchdog { copia_id: String, segundos: u64 },
+    Watchdog {
+        copia_id: String,
+        segundos: u64,
+    },
     Install(Vec<String>),
     Import(Vec<String>),
     Rotate(Vec<String>),
     Pause,
+    /// Guarda el escritorio actual como perfil, con el fondo de cada monitor.
+    Save(String),
+    /// Abre un proyecto en una ventana aislada.
+    Demo(Vec<String>),
     Colors(Vec<String>),
     Shells(Vec<String>),
     Window(Vec<String>),
@@ -119,6 +129,15 @@ pub fn parsear_args(args: &[String]) -> Result<AccionCli, String> {
         "import" | "importar" => Ok(AccionCli::Import(resto)),
         "rotate" | "rotar" => Ok(AccionCli::Rotate(resto)),
         "pause" | "pausa" => Ok(AccionCli::Pause),
+        "demo" => Ok(AccionCli::Demo(resto)),
+        "save" | "guardar" => {
+            let nombre = args[1..].join(" ").trim().to_string();
+            if nombre.is_empty() || nombre.starts_with('-') {
+                Err("uso: gea save <nombre>".into())
+            } else {
+                Ok(AccionCli::Save(nombre))
+            }
+        }
         "colors" | "colores" => Ok(AccionCli::Colors(resto)),
         "shells" => Ok(AccionCli::Shells(resto)),
         "window" | "mover" => Ok(AccionCli::Window(resto)),
@@ -151,6 +170,8 @@ SUBCOMANDOS:\n\
   install <id> [opciones]         Simula/instala un repo (alias: instalar)\n\
   import <url>                    Añade y descarga un repo público (alias: importar)\n\
   rotate [--aplicar]              Simula o rota escritorio (alias: rotar)\n\
+  demo <id|carpeta> [--monitor M] Prueba un proyecto en una ventana aislada\n\
+  save <nombre>                   Guarda el escritorio actual y sus fondos (alias: guardar)\n\
   pause                           Comprueba si hay un juego abierto (alias: pausa)\n\
   colors <dir> [color]            Analiza colores dominantes de fondos (alias: colores)\n\
   shells [--todos | <id>]         Lista e inspecciona shells completos\n\
@@ -175,6 +196,8 @@ SUBCOMMANDS:\n\
   install <id> [options]          Simulate/install a repo (--apply, --hardware, --auto-rollback)\n\
   import <url>                    Add and clone a public repository\n\
   rotate [--apply]                Simulate or rotate desktop profile\n\
+  demo <id|folder> [--monitor M]  Try a project in an isolated window\n\
+  save <name>                     Save the current desktop and its wallpapers\n\
   pause                           Check whether a game is currently running\n\
   colors <dir> [color]            Analyze dominant colors in wallpapers\n\
   shells [--all | <id>]           List and inspect full shells\n\
@@ -203,6 +226,8 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
         AccionCli::Install(a) => cmd_install(&a, es),
         AccionCli::Import(a) => cmd_import(&a, es),
         AccionCli::Rotate(a) => cmd_rotate(&a, es),
+        AccionCli::Demo(a) => ejecutar_demo(&a),
+        AccionCli::Save(nombre) => ejecutar_guardar(&nombre),
         AccionCli::Pause => {
             let activo = juego::hay_juego();
             println!(
@@ -383,11 +408,15 @@ fn cmd_install(args: &[String], es: bool) -> Result<(), String> {
     if usar_hw {
         let _ = hardware::capturar_hardware(&config, &dir_hw, false);
     }
-    let c = if usar_hw {
-        instalar::aplicar_con_hardware(&plan, &copia, &dir_hw)?.0
-    } else {
-        instalar::aplicar(&plan, &copia)?
-    };
+    let (c, avisos) = crate::capa_personal::aplicar(
+        &repo,
+        &mut plan,
+        &copia,
+        usar_hw.then_some(dir_hw.as_path()),
+    )?;
+    for a in avisos {
+        println!("· {a}");
+    }
     println!(
         "{}: {}",
         if es {
@@ -847,6 +876,55 @@ fn cmd_translate(args: &[String], es: bool) -> Result<(), String> {
                 "DRY RUN: nothing modified. Add --apply to translate with backups."
             }
         );
+    }
+    Ok(())
+}
+
+fn ejecutar_demo(args: &[String]) -> Result<(), String> {
+    let id = args
+        .first()
+        .filter(|a| !a.starts_with('-'))
+        .ok_or("uso: gea demo <id|carpeta> [--monitor M]")?;
+    let monitor = args
+        .iter()
+        .position(|a| a == "--monitor")
+        .and_then(|i| args.get(i + 1));
+    let repo = if id.contains('/') {
+        std::path::PathBuf::from(id)
+    } else {
+        crate::rutas::dir_datos().join("repos").join(id)
+    };
+    if !repo.is_dir() {
+        return Err(format!("no existe {}", repo.display()));
+    }
+    let v = crate::vista_aislada::abrir(&repo, monitor.map(String::as_str))?;
+    for a in &v.avisos {
+        println!("· {a}");
+    }
+    while v.activa() {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    Ok(())
+}
+
+fn ejecutar_guardar(nombre: &str) -> Result<(), String> {
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .filter(|v| !v.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".config")))
+        .ok_or("HOME no está definido")?;
+    let (p, _) = crate::perfiles::guardar_actual_en(
+        &crate::perfiles::dir_perfiles(),
+        &config,
+        &crate::personalizacion::dir_personalizacion(),
+        nombre,
+        "",
+        (Vec::new(), Vec::new()),
+        true,
+    )?;
+    println!("{} ({})", p.nombre, p.id);
+    for (m, f) in &p.fondos_monitor {
+        println!("  {m}: {f}");
     }
     Ok(())
 }

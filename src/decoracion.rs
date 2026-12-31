@@ -46,9 +46,12 @@ const SIN_BARRA: &[&str] = &["io\\.pilahito\\.Gea"];
 // ---------- ajustes ----------
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Ajustes {
     pub botones: bool,
     pub dock: bool,
+    /// Conservar idioma, teclado, monitores y ajustes propios al aplicar un tema.
+    pub personales: bool,
 }
 
 impl Default for Ajustes {
@@ -56,6 +59,7 @@ impl Default for Ajustes {
         Ajustes {
             botones: true,
             dock: true,
+            personales: true,
         }
     }
 }
@@ -104,6 +108,18 @@ impl Paleta {
     }
 }
 
+impl Paleta {
+    /// Desde la paleta general de Gea (la que se extrae de una imagen).
+    pub fn desde_general(p: &crate::paleta::Paleta) -> Option<Paleta> {
+        Some(Paleta {
+            fondo: p.tint.hex(),
+            panel: p.panel.hex(),
+            acento: p.mint.hex(),
+            texto: p.ink.hex(),
+        })
+    }
+}
+
 /// Primer color `#rrggbb`, `rgb(rrggbb)` o `rgba(rrggbbaa)` de una línea, en minúsculas.
 fn color_de(linea: &str) -> Option<String> {
     let l = linea.to_ascii_lowercase();
@@ -130,7 +146,7 @@ fn color_de(linea: &str) -> Option<String> {
 /// `@define-color accent #…`, `--bg: …`, `let mint = …`).
 fn clave_de(linea: &str) -> Option<String> {
     let mut t = linea.trim().trim_start_matches(|c| "$@-*;/ \t".contains(c));
-    for pref in ["define-color ", "let "] {
+    for pref in ["define-color ", "let ", "readonly ", "property ", "color "] {
         if let Some(r) = t.strip_prefix(pref) {
             t = r.trim_start();
         }
@@ -388,11 +404,11 @@ pub fn lua_botones(p: &Paleta) -> String {
     s.push_str(&boton(
         "−",
         &rgb(&p.acento),
-        "hyprctl dispatch \"hl.dsp.window.move({ workspace = \\\"special:minimized\\\", follow = false })\"",
+        "hyprctl eval \"gea_minimizar()\"",
     ));
-    let clases = SIN_BARRA.join("|");
+    let clases = crate::hyprlang::cadena(&format!("^({})$", SIN_BARRA.join("|")));
     s.push_str(&format!(
-        "    -- Apps que ya traen su barra. OJO: la clave \"hyprbars:no_bar\" en Lua no está verificada.\n    hl.window_rule({{ name = \"gea-sin-barra\", match = {{ class = \"^({clases})$\" }}, [\"hyprbars:no_bar\"] = true }})\n"
+        "    -- Apps que ya traen su barra.\n    hl.window_rule({{ name = \"gea-sin-barra\", match = {{ class = {clases} }}, [\"hyprbars:no_bar\"] = true }})\n"
     ));
     s.push_str("end\n");
     s
@@ -433,13 +449,34 @@ pub fn conf_botones(p: &Paleta) -> String {
     s
 }
 
+/// Estilo de nwg-dock-hyprland con los colores del tema.
 pub fn css_dock(p: &Paleta) -> String {
     format!(
-        ".gea-dock {{ background: {}; border: 1px solid {}; border-radius: 14px; padding: 6px; }}\n\
-         .gea-dock button {{ background: {}; color: {}; border-radius: 10px; border: none; }}\n\
-         .gea-dock button:hover {{ background: {}; color: {}; }}\n",
-        p.panel, p.acento, p.fondo, p.texto, p.acento, p.fondo
+        "window {{ background: transparent; }}\n\
+         #box {{ background: alpha({}, 0.94); border: 1px solid alpha({}, 0.45); border-radius: 18px; padding: 8px 10px; }}\n\
+         #active {{ border-bottom: solid 3px; border-color: {}; }}\n\
+         button, image {{ background: none; border-style: none; box-shadow: none; color: {}; }}\n\
+         button {{ padding: 4px; margin-left: 4px; margin-right: 4px; font-size: 12px; }}\n\
+         button:hover {{ background-color: alpha({}, 0.25); border-radius: 12px; }}\n\
+         button:focus {{ box-shadow: none; }}\n",
+        p.fondo, p.acento, p.acento, p.texto, p.acento
     )
+}
+
+/// Icono de rejilla para el lanzador del dock.
+pub fn svg_lanzador(acento: &str) -> String {
+    let mut s = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"48\" height=\"48\"><g fill=\"{acento}\">"
+    );
+    for y in [8, 20, 32] {
+        for x in [8, 20, 32] {
+            s.push_str(&format!(
+                "<rect x=\"{x}\" y=\"{y}\" width=\"8\" height=\"8\" rx=\"2\"/>"
+            ));
+        }
+    }
+    s.push_str("</g></svg>\n");
+    s
 }
 
 // ---------- bloque en hyprland.lua (puro, con pruebas) ----------
@@ -569,6 +606,16 @@ pub fn quitar(datos: &Path, hypr: &Path) -> Result<(), String> {
                 fs::write(&ruta, limpio).map_err(|e| e.to_string())?;
             }
         }
+    }
+    for f in [
+        "gea-capa.lua",
+        "gea-personal.lua",
+        "gea-dock.sh",
+        "gea-paneles.sh",
+        "gea-lanzador.sh",
+        "gea-iconos.sh",
+    ] {
+        let _ = fs::remove_file(hypr.join(f));
     }
     let dir = datos.join("decoracion");
     if dir.is_dir() {
@@ -702,6 +749,7 @@ mod pruebas {
             &Ajustes {
                 botones: false,
                 dock: true,
+                personales: true,
             },
         )
         .unwrap();
@@ -709,7 +757,8 @@ mod pruebas {
             cargar_ajustes(&r),
             Ajustes {
                 botones: false,
-                dock: true
+                dock: true,
+                personales: true
             }
         );
         fs::write(&r, "no es json").unwrap();
@@ -740,6 +789,10 @@ mod pruebas {
                 && l.find("□").unwrap() < l.find("−").unwrap()
         );
         assert!(css_dock(&p).contains("#62bac6"));
+        assert!(
+            l.contains("^(io\\\\.pilahito"),
+            "la barra invertida va escapada en Lua"
+        );
     }
 
     #[test]

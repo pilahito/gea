@@ -256,11 +256,44 @@ fn expandir_dir_config(
     }
 }
 
+/// Un repositorio con `shell.qml` en la raíz es, entero, una configuración de Quickshell.
+fn plan_quickshell_en_raiz(repo: &Path, destino_config: &Path) -> Option<Plan> {
+    if tipo_real(&repo.join("shell.qml")) != Some(false) {
+        return None;
+    }
+    let nombre = repo
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| nombre_seguro(n))?;
+    let destino = destino_config.join("quickshell").join(nombre);
+    let falta = !motor::motor_instalado("Quickshell");
+    Some(Plan {
+        plataformas: Vec::new(),
+        raiz_config: repo.to_path_buf(),
+        pasos: vec![Paso {
+            origen: repo.to_path_buf(),
+            reemplaza: existe(&destino),
+            destino,
+        }],
+        sesiones_faltan: Vec::new(),
+        dudosas: Vec::new(),
+        de_sistema: Vec::new(),
+        motores: vec![motor::Detectado {
+            nombre: "Quickshell",
+            carpeta: repo.to_path_buf(),
+        }],
+        motores_faltan: falta.then_some("Quickshell").into_iter().collect(),
+    })
+}
+
 /// La raíz reconocida contiene un compositor o motor; la genérica solo lista
 /// candidatos que el usuario deberá incluir explícitamente, sin aplicar nada por defecto.
 pub fn planificar(repo: &Path, destino_config: &Path) -> Result<Plan, String> {
     if crate::componentes::es_chezmoi(repo) {
         return Err("Repositorio Chezmoi: requiere materializar y revisar las plantillas antes de copiar. Gea no ejecuta sus scripts automáticamente.".into());
+    }
+    if let Some(plan) = plan_quickshell_en_raiz(repo, destino_config) {
+        return Ok(plan);
     }
     let plataformas = plataforma::detectar_plataformas(repo);
     let motores = motor::detectar_motores(repo);
@@ -708,6 +741,17 @@ fn copiar_elemento(origen: &Path, destino: &Path) -> std::io::Result<()> {
     }
 }
 
+/// Ubicación en el repositorio de una ruta relativa a `~/.config` (o la instalada, si no viene).
+fn resolver_origen(plan: &Plan, config: &Path, rel: &Path) -> PathBuf {
+    plan.pasos
+        .iter()
+        .find_map(|p| {
+            let base = p.destino.strip_prefix(config).ok()?;
+            Some(p.origen.join(rel.strip_prefix(base).ok()?))
+        })
+        .unwrap_or_else(|| config.join(rel))
+}
+
 /// Prepara todos los archivos antes de mover una configuración activa. Si falla el cambio,
 /// retrocede los movimientos completados. La copia debe ser una carpeta nueva.
 /// Soporta pasos hacia `config` (normalmente `~/.config`) y pasos de `bin/` hacia `~/.local/bin`.
@@ -834,6 +878,17 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
         if let Err(e) = copiar_elemento(&p.origen, &ruta_temp) {
             limpiar_temporales(&temporales);
             return Err(format!("No se pudo preparar {}: {e}", p.origen.display()));
+        }
+        // Hyprland reciente solo lee Lua: un proyecto con `hyprland.conf` se traduce al vuelo.
+        // Se respeta a quien aún usa `.conf`: su perfil de hardware está en ese formato.
+        let sigue_con_conf =
+            existe(&p.destino.join("hyprland.conf")) && !existe(&p.destino.join("hyprland.lua"));
+        if n == "hypr" && !es_archivo && !sigue_con_conf && crate::hyprlang::hyprland_usa_lua() {
+            let resolver = |rel: &Path| resolver_origen(plan, config, rel);
+            if let Err(e) = crate::hyprlang::completar_carpeta(&ruta_temp, &resolver) {
+                limpiar_temporales(&temporales);
+                return Err(e);
+            }
         }
         match calcular_hashes_entrada(&ruta_temp, &em.nombre, es_archivo) {
             Ok(h) => em.hashes_instalados = h,

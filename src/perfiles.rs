@@ -1,14 +1,14 @@
 //! Perfiles de escritorio propios y guardados (`~/.local/share/gea/perfiles/<id>/perfil.json`).
-//! Permite crear, guardar el estado actual (con captura opcional vía `grim`), editar, duplicar,
+//! Permite crear, guardar el estado actual (con el fondo de cada monitor), editar, duplicar,
 //! eliminar y aplicar perfiles pasando por copia de seguridad SHA-256, hardware y auto-rollback.
 
 use crate::hardware::AdaptadorHardware;
 use crate::personalizacion::{self, AjustesVisuales};
-use crate::{biblioteca, hardware, rutas};
+use crate::{biblioteca, fondos_perfil, hardware, rutas};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 pub const ARCHIVO_PERFIL: &str = "perfil.json";
 pub const ARCHIVO_PREVIEW: &str = "preview.png";
@@ -42,6 +42,9 @@ pub struct Perfil {
     pub compositor: String,
     #[serde(default)]
     pub fondo: Option<String>,
+    /// Monitor → fondo guardado en la carpeta del perfil (`*` = todos).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fondos_monitor: BTreeMap<String, String>,
     #[serde(default)]
     pub ajustes: AjustesVisuales,
     #[serde(default)]
@@ -225,7 +228,7 @@ pub fn crear_perfil_en(dir_base: &Path, mut base_perfil: Perfil) -> Result<Perfi
 }
 
 /// Guarda un snapshot del escritorio actual (compositor detectado, ajustes visuales y capas),
-/// intentando capturar una miniatura con `grim` si hay sesión gráfica disponible.
+/// y opcionalmente el fondo de cada monitor. El `bool` devuelto indica si se guardó alguno.
 pub fn guardar_actual_en(
     dir_base: &Path,
     config: &Path,
@@ -233,7 +236,7 @@ pub fn guardar_actual_en(
     nombre: &str,
     descripcion: &str,
     capas: (Vec<String>, Vec<String>),
-    intentar_captura: bool,
+    guardar_fondos: bool,
 ) -> Result<(Perfil, bool), String> {
     let (widgets, complementos) = capas;
     if nombre.trim().is_empty() {
@@ -250,13 +253,14 @@ pub fn guardar_actual_en(
         .unwrap_or_else(|| "Wayland".to_string());
     let ajustes = personalizacion::cargar_ajustes(dir_pers).unwrap_or_default();
     let id = id_unico(dir_base, nombre);
-    let p = Perfil {
+    let mut p = Perfil {
         id: id.clone(),
         nombre: nombre.trim().to_string(),
         descripcion: descripcion.trim().to_string(),
         origen: OrigenPerfil::Guardado,
         compositor,
         fondo: None,
+        fondos_monitor: BTreeMap::new(),
         ajustes,
         widgets,
         complementos,
@@ -265,16 +269,41 @@ pub fn guardar_actual_en(
     };
     let carpeta = guardar_perfil_en(dir_base, &p)?;
 
-    let mut capturo = false;
-    if intentar_captura
-        && (std::env::var_os("WAYLAND_DISPLAY").is_some() || std::env::var_os("DISPLAY").is_some())
-    {
-        let preview = carpeta.join(ARCHIVO_PREVIEW);
-        if let Ok(st) = Command::new("grim").arg(&preview).status() {
-            capturo = st.success() && fs::symlink_metadata(&preview).is_ok_and(|m| m.is_file());
+    // Se guardan los fondos originales de cada monitor, no una captura de pantalla.
+    let mut con_fondo = false;
+    if guardar_fondos {
+        let actuales = fondos_perfil::actuales();
+        if !actuales.is_empty() {
+            p.fondos_monitor = fondos_perfil::guardar(&carpeta, &actuales)?;
+            p.fondo = p.fondos_monitor.values().next().cloned();
+            guardar_perfil_en(dir_base, &p)?;
+            fondos_perfil::crear_miniatura(
+                &carpeta,
+                &carpeta.join(ARCHIVO_PREVIEW),
+                &p.fondos_monitor,
+            );
+            con_fondo = true;
         }
     }
-    Ok((p, capturo))
+    Ok((p, con_fondo))
+}
+
+/// Fondos del perfil listos para aplicar: los guardados por monitor o, si no hay, `fondo`.
+pub fn fondos_de(dir_base: &Path, p: &Perfil) -> BTreeMap<String, PathBuf> {
+    let carpeta = dir_base.join(&p.id);
+    let mut r: BTreeMap<String, PathBuf> = p
+        .fondos_monitor
+        .iter()
+        .filter_map(|(m, g)| Some((m.clone(), fondos_perfil::resolver(&carpeta, g)?)))
+        .collect();
+    if r.is_empty() {
+        let unico = p
+            .fondo
+            .as_deref()
+            .and_then(|f| fondos_perfil::resolver(&carpeta, f));
+        r.extend(unico.map(|f| ("*".to_string(), f)));
+    }
+    r
 }
 
 pub fn editar_perfil_en(
@@ -315,6 +344,15 @@ pub fn duplicar_perfil_en(dir_base: &Path, id: &str) -> Result<Perfil, String> {
     let carpeta = guardar_perfil_en(dir_base, &copia)?;
     if let Some(prev) = ruta_preview(dir_base, id) {
         let _ = fs::copy(prev, carpeta.join(ARCHIVO_PREVIEW));
+    }
+    for g in copia
+        .fondos_monitor
+        .values()
+        .filter(|g| !g.starts_with('/'))
+    {
+        if let Some(f) = fondos_perfil::resolver(&dir_base.join(id), g) {
+            fs::copy(f, carpeta.join(g)).map_err(|e| format!("no se pudo copiar el fondo: {e}"))?;
+        }
     }
     Ok(copia)
 }
@@ -487,6 +525,7 @@ mod pruebas {
                 origen: OrigenPerfil::Creado,
                 compositor: "Hyprland".into(),
                 fondo: None,
+                fondos_monitor: BTreeMap::new(),
                 ajustes: ajustes.clone(),
                 widgets: vec!["waybar".into()],
                 complementos: vec!["bibata".into()],
@@ -558,6 +597,7 @@ mod pruebas {
                 origen: OrigenPerfil::Creado,
                 compositor: "Hyprland".into(),
                 fondo: None,
+                fondos_monitor: BTreeMap::new(),
                 ajustes: AjustesVisuales {
                     redondeo: Some(14),
                     ..Default::default()
@@ -599,6 +639,7 @@ mod pruebas {
                 origen: OrigenPerfil::Creado,
                 compositor: "Hyprland".into(),
                 fondo: None,
+                fondos_monitor: BTreeMap::new(),
                 ajustes: AjustesVisuales::default(),
                 widgets: vec![],
                 complementos: vec![],

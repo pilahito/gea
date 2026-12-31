@@ -325,6 +325,7 @@ pub fn evaluar_watchdog_en(
     let destino = PathBuf::from(&pend.destino);
     instalar::deshacer(&copia, &destino)?;
     if recargar {
+        crate::fondos_perfil::restaurar_previos(&copia);
         let _ = recargar_compositor(&pend.plataforma);
         if !pend.servicios_detenidos.is_empty() {
             let _ = crate::servicios::relanzar_servicios(&pend.servicios_detenidos);
@@ -398,6 +399,7 @@ pub fn revertir_ahora_en(
         instalar::deshacer(&copia, &destino)?;
         eliminar_pendiente(ruta);
         let aviso_recarga = if recargar {
+            crate::fondos_perfil::restaurar_previos(&copia);
             let av = recargar_compositor(&pend.plataforma);
             if !pend.servicios_detenidos.is_empty() {
                 let _ = crate::servicios::relanzar_servicios(&pend.servicios_detenidos);
@@ -420,6 +422,7 @@ pub fn revertir_ahora_en(
     let destino = instalar::destino_copia(&copia).unwrap_or_else(|| destino_respaldo.to_path_buf());
     instalar::deshacer(&copia, &destino)?;
     let aviso_recarga = if recargar {
+        crate::fondos_perfil::restaurar_previos(&copia);
         crate::hardware::detectar_compositor(&destino).and_then(|c| {
             let nombre = match c {
                 crate::hardware::CompositorHardware::HyprlandConf

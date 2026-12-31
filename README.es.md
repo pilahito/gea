@@ -11,7 +11,10 @@ Gestor visual y reversible de escritorios y dotfiles para Linux, escrito en Rust
 
 - **Catálogo multi-compositor y multifuente:** Fichas curadas en `assets/catalogo.json` (embebidas para modo offline y refrescables en caché), incluyendo Vitreus, illogical-impulse, Caelestia, DMS, Serpantinum, Ryoku y Caparazón Shell, además de búsqueda pública en GitHub, GitLab, Codeberg, AUR, GNOME Extensions, KDE Store, Pling, Flathub y Lemmy.
 - **Múltiples escritorios Linux:** Hyprland (`.conf` y `.lua`), Sway, Niri, Umbriel, KDE Plasma, Xfce, LXQt, labwc, Wayfire y más.
-- **Perfiles propios y capas acoplables:** Guarda copias del escritorio actual (con captura opcional vía `grim`), crea perfiles personalizados y activa/desactiva widgets, docks, temas, iconos, cursores y fondos sin sobrescribir todo el compositor.
+- **Vista previa aislada:** «Ver cómo queda» arranca el proyecto entero en un Hyprland dentro de una ventana (necesita `bubblewrap`): carpeta personal desechable, sin red y con el sistema en solo lectura. Tu escritorio no se toca.
+- **Temas antiguos con `hyprland.conf`:** si tu Hyprland solo lee Lua, Gea traduce la configuración al vuelo (archivos incluidos, variables, atajos, reglas, animaciones y arranque). Lo que no tiene equivalente se lista, no se inventa.
+- **Conserva lo tuyo y añade lo que falte:** al aplicar un tema se mantienen idioma, teclado, monitores y tu archivo de ajustes; si el tema no trae botones − □ ✕ (`hyprbars`) o dock (`nwg-dock-hyprland`, uno por pantalla, con cuadrícula de todas las aplicaciones), Gea los pone con los colores del tema. El shell anterior se apaga y vuelve al revertir.
+- **Perfiles propios y capas acoplables:** Guarda copias del escritorio actual (con el fondo de cada pantalla), crea perfiles personalizados y activa/desactiva widgets, docks, temas, iconos, cursores y fondos sin sobrescribir todo el compositor.
 - **Comprobaciones antes de instalar:** Analizador en solo lectura de programas en `PATH` y fuentes (*Nerd Fonts*) con comandos informativos del gestor de paquetes, además de detector de servicios solapados (barras/shells, docks, notificaciones, fondos) con parada limpia (`SIGTERM`) y relanzado en rollback.
 - **Personalización visual reversible:** Gaps, borde, redondeo, opacidad, blur, animaciones, colores sincronizados (compositor / GTK / Kitty), alternancia automática Día/Noche, escala preferida y monitor objetivo — inyectados siempre **antes** del bloque de hardware.
 - **Conciencia de juegos:** Pospone cambios cuando hay un juego abierto e incluye modo rendimiento temporal opcional para Hyprland (`hyprctl --batch` en memoria, restaurado con `hyprctl reload`).
@@ -54,6 +57,8 @@ gea --help                       # Ayuda bilingüe (ES/EN según locale)
 gea --version                    # Muestra la versión
 gea --smoke                      # Verifica arranque de ventana sin mostrarla
 gea panic                        # Rescate instantáneo en TTY
+gea demo <id|carpeta>          # Prueba un proyecto en una ventana aislada
+gea save <nombre>              # Guarda el escritorio actual y sus fondos
 gea install <id> [--aplicar] [--hardware] [--auto-rollback]
 gea import <url>                 # Añade y clona un repositorio público
 gea rotate [--aplicar]           # Simula o rota escritorio

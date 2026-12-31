@@ -236,6 +236,15 @@ pub fn idioma_sistema() -> Idioma {
     )
 }
 
+/// Elige entre el texto español y el inglés según el idioma del sistema.
+pub fn dos<'a>(es: &'a str, en: &'a str) -> &'a str {
+    if es_espanol() {
+        es
+    } else {
+        en
+    }
+}
+
 pub fn es_espanol() -> bool {
     idioma_sistema() == Idioma::Es
 }

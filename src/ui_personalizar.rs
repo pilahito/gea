@@ -464,21 +464,32 @@ fn panel_ajustes_visuales() -> GBox {
     // Decoración de ventanas (`src/decoracion.rs`): botones `hyprbars` y dock con paleta del dotfile.
     let card_dec = GBox::new(Orientation::Vertical, 6);
     card_dec.add_css_class("gea-card");
-    let t_dec = etiqueta("Decoración de ventanas (hyprbars · Hyprland .conf y .lua)");
+    let t_dec = etiqueta(gea::idioma::dos(
+        "Al aplicar un tema",
+        "When applying a theme",
+    ));
     t_dec.add_css_class("gea-card-title");
     card_dec.append(&t_dec);
     let dec_actual = gea::decoracion::cargar_ajustes(&gea::decoracion::ruta_ajustes());
-    let cb_dec_botones = gtk4::CheckButton::with_label(
-        "Añadir botones de ventana (− □ ✕) con la paleta del dotfile si no los trae",
-    );
+    let cb_dec_botones = gtk4::CheckButton::with_label(gea::idioma::dos(
+        "Añadir botones de ventana (− □ ✕) con los colores del tema si no los trae",
+        "Add window buttons (− □ ✕) in the theme colors if it has none",
+    ));
     cb_dec_botones.set_active(dec_actual.botones);
-    let cb_dec_dock = gtk4::CheckButton::with_label(
-        "Generar estilo de dock con la paleta del dotfile si no lo trae",
-    );
+    let cb_dec_dock = gtk4::CheckButton::with_label(gea::idioma::dos(
+        "Añadir un dock con los colores del tema si no lo trae",
+        "Add a dock in the theme colors if it has none",
+    ));
     cb_dec_dock.set_active(dec_actual.dock);
-    let est_dec = etiqueta(
-        "Respeta siempre los botones y dock propios del dotfile. Se guarda en decoracion.json.",
-    );
+    let cb_dec_pers = gtk4::CheckButton::with_label(gea::idioma::dos(
+        "Conservar lo mío: idioma, teclado, monitores y mis atajos",
+        "Keep my own settings: language, keyboard, monitors and shortcuts",
+    ));
+    cb_dec_pers.set_active(dec_actual.personales);
+    let est_dec = etiqueta(gea::idioma::dos(
+        "Si el tema ya trae botones o dock, se respetan los suyos.",
+        "If the theme already has buttons or a dock, its own are kept.",
+    ));
     est_dec.add_css_class("gea-muted");
     let dec_rc = std::rc::Rc::new(std::cell::RefCell::new(dec_actual));
     {
@@ -499,6 +510,20 @@ fn panel_ajustes_visuales() -> GBox {
             d.borrow_mut().dock = cb.is_active();
             match gea::decoracion::guardar_ajustes(&gea::decoracion::ruta_ajustes(), &d.borrow()) {
                 Ok(()) => e.set_label(gea::idioma::tr("pers.dec_dock_ok")),
+                Err(err) => e.set_label(&format!("Error al guardar decoración: {err}")),
+            }
+        });
+    }
+    {
+        let d = dec_rc.clone();
+        let e = est_dec.clone();
+        cb_dec_pers.connect_toggled(move |cb| {
+            d.borrow_mut().personales = cb.is_active();
+            match gea::decoracion::guardar_ajustes(&gea::decoracion::ruta_ajustes(), &d.borrow()) {
+                Ok(()) => e.set_label(gea::idioma::dos(
+                    "Preferencia guardada. Se usará al aplicar el próximo tema.",
+                    "Preference saved. It will be used for the next theme.",
+                )),
                 Err(err) => e.set_label(&format!("Error al guardar decoración: {err}")),
             }
         });
@@ -533,6 +558,7 @@ fn panel_ajustes_visuales() -> GBox {
             }
         });
     }
+    card_dec.append(&cb_dec_pers);
     card_dec.append(&cb_dec_botones);
     card_dec.append(&cb_dec_dock);
     card_dec.append(&btn_quitar_dec);
