@@ -274,26 +274,27 @@ pub fn construir_panel_ia_local() -> GBox {
 /// Arranca o para la IA descargada sin salir de Gea.
 fn boton_arrancar(archivo: String, estado: Label) -> Button {
     let (arrancar, parar) = (dos("Arrancar", "Start"), dos("Parar", "Stop"));
-    let b = Button::with_label(arrancar);
-    let proceso: Rc<RefCell<Option<std::process::Child>>> = Rc::new(RefCell::new(None));
+    let activo = ia_local::modelo_en_marcha().as_deref() == Some(archivo.as_str());
+    let b = Button::with_label(if activo { parar } else { arrancar });
     b.connect_clicked(move |b| {
-        if let Some(mut p) = proceso.borrow_mut().take() {
-            let _ = p.kill();
-            let _ = p.wait();
+        if ia_local::modelo_en_marcha().as_deref() == Some(archivo.as_str()) {
+            ia_local::parar_modelo();
             b.set_label(arrancar);
             estado.set_label(dos("IA parada.", "AI stopped."));
             return;
         }
-        match ia_local::arrancar_modelo(&gea::rutas::dir_modelos().join(&archivo)) {
-            Ok(p) => {
-                *proceso.borrow_mut() = Some(p);
+        match ia_local::arrancar_modelo(&archivo) {
+            Ok(()) => {
                 b.set_label(parar);
                 estado.set_label(dos(
                     "IA en marcha. Pruébala en la consola de abajo cuando termine de cargar.",
                     "AI running. Try it in the console below once it has loaded.",
                 ));
             }
-            Err(e) => estado.set_label(&e),
+            Err(e) => {
+                b.set_label(arrancar);
+                estado.set_label(&e);
+            }
         }
     });
     b

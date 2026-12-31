@@ -1,0 +1,46 @@
+name: Proponer un tema o shell / Suggest a theme or shell
+description: Para que aparezca en el catálogo de Gea / So it shows up in Gea's catalog
+title: "[Catálogo] "
+labels: [catalogo]
+body:
+  - type: input
+    id: repo
+    attributes:
+      label: Repositorio / Repository
+      placeholder: https://github.com/usuario/proyecto
+    validations:
+      required: true
+  - type: input
+    id: compositores
+    attributes:
+      label: Compositores / Compositors
+      placeholder: Hyprland, Niri, Sway…
+    validations:
+      required: true
+  - type: dropdown
+    id: motor
+    attributes:
+      label: Motor / Engine
+      options: [Quickshell, Waybar, AGS / Astal, Eww, pleamar, Otro / Other]
+    validations:
+      required: true
+  - type: textarea
+    id: captura
+    attributes:
+      label: Captura / Screenshot
+      description: Arrastra aquí una imagen del escritorio / Drop a picture of the desktop here
+    validations:
+      required: true
+  - type: textarea
+    id: notas
+    attributes:
+      label: Notas / Notes
+      description: Dependencias, si pide contraseña, cómo se desinstala / Dependencies, whether it asks for a password, how to uninstall
+  - type: checkboxes
+    id: comprobado
+    attributes:
+      label: Comprobado / Checked
+      options:
+        - label: El repositorio es público y tiene licencia / The repository is public and has a license
+          required: true
+        - label: Lo he probado con `gea demo` / I tried it with `gea demo`

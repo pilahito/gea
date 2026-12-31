@@ -79,3 +79,7 @@ gea flatpak <url>              # Inspect Flathub app metadata without installing
 Created by **pilahito** — [pilahito.org](https://pilahito.org) · [github.com/pilahito/gea](https://github.com/pilahito/gea)
 
 Licensed under **GPL-3.0-only**. See [LICENSE](LICENSE).
+
+## Contributing
+
+Suggest a theme, translate Gea or fix something: see [CONTRIBUTING.md](CONTRIBUTING.md). Everything is reviewed before it goes in.

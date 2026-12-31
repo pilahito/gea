@@ -2757,6 +2757,14 @@ pub fn explorar_ui_con_paleta(on_extraer_paleta: Rc<dyn Fn(PathBuf)>) -> GBox {
     f2.append(&fuente);
     let boton_fuentes = boton(gea::idioma::tr("cat.fuentes_btn"));
     f2.append(&boton_fuentes);
+    let proponer = boton(gea::idioma::dos("Proponer un tema", "Suggest a theme"));
+    proponer.connect_clicked(|_| {
+        let _ = gtk4::gio::AppInfo::launch_default_for_uri(
+            "https://github.com/pilahito/gea/issues/new?template=proponer-proyecto.yml",
+            None::<&gtk4::gio::AppLaunchContext>,
+        );
+    });
+    f2.append(&proponer);
     p.append(&f2);
 
     let fila_rapida = GBox::new(Orientation::Horizontal, 6);

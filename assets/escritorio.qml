@@ -65,7 +65,7 @@ ShellRoot {
                     model: raiz.iconos
                     Rectangle {
                         required property var modelData
-                        width: 100
+                        width: 116
                         height: 104
                         radius: 10
                         color: zona.containsMouse || ventana.elegido === modelData.ruta ? "#40ffffff" : "transparent"

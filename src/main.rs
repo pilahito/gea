@@ -133,6 +133,35 @@ fn pagina_opciones() -> GBox {
     t_es.add_css_class("gea-card-title");
     esenciales.append(&t_es);
 
+    let fila_idioma = GBox::new(Orientation::Horizontal, 12);
+    let l_idioma = etiqueta(gea::idioma::dos("Idioma", "Language"));
+    l_idioma.set_hexpand(true);
+    fila_idioma.append(&l_idioma);
+    // Portugués y francés solo están en el diagnóstico de componentes.
+    let idiomas: Vec<gea::idioma::Idioma> = gea::idioma::Idioma::TODOS
+        .into_iter()
+        .filter(|i| !matches!(i, gea::idioma::Idioma::Pt | gea::idioma::Idioma::Fr))
+        .collect();
+    let nombres: Vec<&str> = idiomas.iter().map(|i| i.nombre()).collect();
+    let selector = gtk4::DropDown::from_strings(&nombres);
+    let actual = gea::idioma::idioma_interfaz();
+    selector.set_selected(idiomas.iter().position(|i| *i == actual).unwrap_or(0) as u32);
+    let e_idioma = estado.clone();
+    selector.connect_selected_notify(move |s| {
+        if let Some(i) = idiomas.get(s.selected() as usize) {
+            e_idioma.set_label(&match gea::idioma::guardar_idioma(*i) {
+                Ok(()) => gea::idioma::dos(
+                    "Idioma guardado. Cierra y vuelve a abrir Gea para verlo.",
+                    "Language saved. Close and reopen Gea to see it.",
+                )
+                .to_string(),
+                Err(e) => e,
+            });
+        }
+    });
+    fila_idioma.append(&selector);
+    esenciales.append(&fila_idioma);
+
     let lb_es = lista();
     let sw_hw_row = fila_con_interruptor(gea::idioma::tr("cfg.hw"), sys.borrow().proteger_hardware);
     if let Some(sw) = sw_hw_row
@@ -1016,5 +1045,7 @@ fn main() -> glib::ExitCode {
             ventana.present();
         }
     });
-    app.run_with_args(&["gea"])
+    let salida = app.run_with_args(&["gea"]);
+    gea::ia_local::parar_modelo();
+    salida
 }

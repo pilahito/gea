@@ -168,8 +168,31 @@ pub fn motor_instalado() -> bool {
         .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("llama-server").is_file()))
 }
 
+/// La IA arrancada desde Gea: su archivo y su proceso.
+static EN_MARCHA: std::sync::Mutex<Option<(String, std::process::Child)>> =
+    std::sync::Mutex::new(None);
+
+/// Archivo del modelo en marcha, si lo hay y no se ha cerrado solo.
+pub fn modelo_en_marcha() -> Option<String> {
+    let mut m = EN_MARCHA.lock().ok()?;
+    if m.as_mut()
+        .is_some_and(|(_, p)| !matches!(p.try_wait(), Ok(None)))
+    {
+        *m = None;
+    }
+    m.as_ref().map(|(a, _)| a.clone())
+}
+
+/// Para la IA que arrancó Gea (nunca otra). También se llama al salir.
+pub fn parar_modelo() {
+    if let Some((_, mut p)) = EN_MARCHA.lock().ok().and_then(|mut m| m.take()) {
+        let _ = p.kill();
+        let _ = p.wait();
+    }
+}
+
 /// Arranca `llama-server` con un modelo descargado, solo accesible desde este equipo.
-pub fn arrancar_modelo(archivo: &Path) -> Result<std::process::Child, String> {
+pub fn arrancar_modelo(archivo: &str) -> Result<(), String> {
     if !motor_instalado() {
         return Err(dos(
             "Falta el motor: instala llama.cpp (paquete llama.cpp o AUR).",
@@ -177,17 +200,23 @@ pub fn arrancar_modelo(archivo: &Path) -> Result<std::process::Child, String> {
         )
         .into());
     }
-    if !fs::symlink_metadata(archivo).is_ok_and(|m| m.is_file()) {
+    let ruta = crate::rutas::dir_modelos().join(archivo);
+    if !fs::symlink_metadata(&ruta).is_ok_and(|m| m.is_file()) {
         return Err(dos("Descarga primero el modelo.", "Download the model first.").into());
     }
-    Command::new("llama-server")
+    parar_modelo();
+    let p = Command::new("llama-server")
         .args(["--host", "127.0.0.1", "--port", "8080", "-m"])
-        .arg(archivo)
+        .arg(&ruta)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if let Ok(mut m) = EN_MARCHA.lock() {
+        *m = Some((archivo.to_string(), p));
+    }
+    Ok(())
 }
 
 /// Evalúa de forma pura si un recurso IA encaja en la RAM y VRAM detectadas.

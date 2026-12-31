@@ -77,3 +77,7 @@ gea flatpak <url>                # Revisa permisos de Flathub sin instalar
 Creado por **pilahito** — [pilahito.org](https://pilahito.org) · [github.com/pilahito/gea](https://github.com/pilahito/gea)
 
 Licencia **GPL-3.0-only**. Ver [LICENSE](LICENSE).
+
+## Participar
+
+Propón un tema, traduce Gea o arregla algo: mira [CONTRIBUTING.md](CONTRIBUTING.md). Todo se revisa antes de entrar.
