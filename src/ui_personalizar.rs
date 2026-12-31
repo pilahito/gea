@@ -604,7 +604,7 @@ fn envolver_scroll(contenido: GBox) -> ScrolledWindow {
         .build()
 }
 
-/// Construye la pestaña «Personalizar» con barra superior directa de 6 sub-pestañas pill
+/// Construye la pestaña «Personalizar» con barra superior directa de 7 sub-pestañas pill
 /// (Fondos vive ahora en su propia sección principal).
 pub fn crear(apariencia: GBox) -> (GBox, Stack) {
     let raiz = GBox::new(Orientation::Vertical, 10);
@@ -616,6 +616,7 @@ pub fn crear(apariencia: GBox) -> (GBox, Stack) {
 
     let scroll_ajustes = envolver_scroll(panel_ajustes_visuales());
     let scroll_docks = envolver_scroll(crate::ui_personalizar_extra::panel_docks());
+    let scroll_cursores = envolver_scroll(crate::ui_cursores::panel());
     let scroll_atajos = envolver_scroll(crate::ui_personalizar_extra::panel_atajos());
     let scroll_sddm = envolver_scroll(crate::ui_avanzado::panel_sddm());
     let scroll_diversion = envolver_scroll(crate::ui_personalizar_extra::panel_diversion());
@@ -624,6 +625,7 @@ pub fn crear(apariencia: GBox) -> (GBox, Stack) {
         ("colores", gea::idioma::tr("pers.tab_colores")),
         ("compositor", gea::idioma::tr("pers.tab_visuales")),
         ("docks", gea::idioma::tr("pers.tab_docks")),
+        ("cursores", gea::idioma::tr("cat.cursores")),
         ("atajos", gea::idioma::tr("pers.tab_atajos")),
         ("sddm", gea::idioma::tr("pers.tab_sddm")),
         ("diversion", gea::idioma::tr("pers.tab_diversion")),
@@ -632,6 +634,7 @@ pub fn crear(apariencia: GBox) -> (GBox, Stack) {
     sub.add_named(&apariencia, Some("colores"));
     sub.add_named(&scroll_ajustes, Some("compositor"));
     sub.add_named(&scroll_docks, Some("docks"));
+    sub.add_named(&scroll_cursores, Some("cursores"));
     sub.add_named(&scroll_atajos, Some("atajos"));
     sub.add_named(&scroll_sddm, Some("sddm"));
     sub.add_named(&scroll_diversion, Some("diversion"));

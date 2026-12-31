@@ -43,6 +43,7 @@ pub mod paquetes;
 pub mod paleta;
 
 pub mod componentes;
+pub mod cursores;
 pub mod decoracion;
 pub mod dependencias;
 pub mod diversion;

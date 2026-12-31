@@ -63,6 +63,7 @@ gea install <id> [--apply] [--hardware] [--auto-rollback]
 gea demo <id|folder>           # Try a project in an isolated window
 gea save <name>                # Save the current desktop and its wallpapers
 gea desktop on|off             # Show your Desktop folder on the wallpaper
+gea cursor list|use|get|undo   # Change the mouse cursor and go back
 gea import <url>               # Add and clone a public Git repo
 gea rotate [--apply]           # Simulate or rotate desktop profile
 gea pause                      # Check if a game is currently running

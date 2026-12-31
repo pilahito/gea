@@ -60,6 +60,7 @@ gea panic                        # Rescate instantáneo en TTY
 gea demo <id|carpeta>          # Prueba un proyecto en una ventana aislada
 gea save <nombre>              # Guarda el escritorio actual y sus fondos
 gea desktop on|off             # Muestra tu carpeta Escritorio sobre el fondo
+gea cursor list|use|get|undo   # Cambia el cursor del ratón y vuelve al anterior
 gea install <id> [--aplicar] [--hardware] [--auto-rollback]
 gea import <url>                 # Añade y clona un repositorio público
 gea rotate [--aplicar]           # Simula o rota escritorio

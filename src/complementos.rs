@@ -176,6 +176,13 @@ pub fn planificar(repo: &Path, datos: &Path) -> Result<Plan, String> {
     }
     let opciones = detectar(repo);
     if opciones.len() != 1 {
+        if opciones.iter().any(|(_, c)| *c == Clase::Cursores) {
+            return Err(crate::idioma::dos(
+                "Este proyecto trae varios cursores: elige el tuyo en Personalizar → Cursores",
+                "This project has several cursors: pick yours in Customize → Cursors",
+            )
+            .into());
+        }
         return Err(if opciones.is_empty() {
             "No se reconoció un tema, fuentes, iconos, cursores o complemento compatible".into()
         } else {

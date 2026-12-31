@@ -6,7 +6,7 @@
 use crate::{
     biblioteca, catalogo,
     color::{de_imagen, Color},
-    componentes, decoracion, escritorio, explorador, hardware,
+    componentes, cursores, decoracion, escritorio, explorador, hardware,
     idioma::{self, Idioma},
     importar, instalar, juego, paquetes,
     plataforma::{detectar_plataformas, sesion_instalada},
@@ -42,6 +42,8 @@ pub enum AccionCli {
     Demo(Vec<String>),
     /// Iconos de la carpeta Escritorio: `on`, `off` o `list`.
     Desktop(Vec<String>),
+    /// Cursor del ratón: `list`, `use <nombre>`, `get <proyecto> <paquete>` o `undo`.
+    Cursor(Vec<String>),
     Colors(Vec<String>),
     Shells(Vec<String>),
     Window(Vec<String>),
@@ -140,6 +142,7 @@ pub fn parsear_args(args: &[String]) -> Result<AccionCli, String> {
                 Ok(AccionCli::Save(nombre))
             }
         }
+        "cursor" => Ok(AccionCli::Cursor(resto)),
         "desktop" | "escritorio" => Ok(AccionCli::Desktop(resto)),
         "colors" | "colores" => Ok(AccionCli::Colors(resto)),
         "shells" => Ok(AccionCli::Shells(resto)),
@@ -175,6 +178,7 @@ SUBCOMANDOS:\n\
   rotate [--aplicar]              Simula o rota escritorio (alias: rotar)\n\
   demo <id|carpeta> [--monitor M] Prueba un proyecto en una ventana aislada\n\
   save <nombre>                   Guarda el escritorio actual y sus fondos (alias: guardar)\n\
+  cursor <list|use|get|undo>      Cursores del ratón\n\
   desktop <on|off|list>           Iconos de la carpeta Escritorio (alias: escritorio)\n\
   pause                           Comprueba si hay un juego abierto (alias: pausa)\n\
   colors <dir> [color]            Analiza colores dominantes de fondos (alias: colores)\n\
@@ -202,6 +206,7 @@ SUBCOMMANDS:\n\
   rotate [--apply]                Simulate or rotate desktop profile\n\
   demo <id|folder> [--monitor M]  Try a project in an isolated window\n\
   save <name>                     Save the current desktop and its wallpapers\n\
+  cursor <list|use|get|undo>      Mouse cursors\n\
   desktop <on|off|list>           Desktop folder icons (alias: escritorio)\n\
   pause                           Check whether a game is currently running\n\
   colors <dir> [color]            Analyze dominant colors in wallpapers\n\
@@ -259,6 +264,47 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
         AccionCli::Flatpak(a) => cmd_flatpak(&a, es),
         AccionCli::Translate(a) => cmd_translate(&a, es),
         AccionCli::Desktop(a) => cmd_desktop(&a),
+        AccionCli::Cursor(a) => cmd_cursor(&a),
+    }
+}
+
+fn cmd_cursor(a: &[String]) -> Result<(), String> {
+    let a: Vec<&str> = a.iter().map(String::as_str).collect();
+    match a.as_slice() {
+        ["list"] => {
+            let en_uso = cursores::actual().0;
+            for c in cursores::disponibles() {
+                println!(
+                    "{} {}",
+                    if c.nombre == en_uso { "*" } else { " " },
+                    c.nombre
+                );
+            }
+            Ok(())
+        }
+        ["use", nombre] => {
+            let c = cursores::disponibles()
+                .into_iter()
+                .find(|c| c.nombre == *nombre)
+                .ok_or_else(|| format!("gea cursor list: {nombre}?"))?;
+            cursores::usar(&c)
+        }
+        ["get", proyecto] => {
+            for p in cursores::paquetes(proyecto)? {
+                println!("{}", p.nombre);
+            }
+            Ok(())
+        }
+        ["get", proyecto, paquete] => {
+            let p = cursores::paquetes(proyecto)?
+                .into_iter()
+                .find(|p| p.nombre == *paquete)
+                .ok_or_else(|| format!("gea cursor get {proyecto}: {paquete}?"))?;
+            println!("{}", cursores::descargar(&p)?.join("\n"));
+            Ok(())
+        }
+        ["undo"] => cursores::volver().map(|t| println!("{t}")),
+        _ => Err("gea cursor <list|use NOMBRE|get PROYECTO [PAQUETE]|undo>".into()),
     }
 }
 
