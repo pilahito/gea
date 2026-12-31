@@ -58,7 +58,7 @@ pub fn crear() -> GBox {
     p.append(&titulo);
     let desc = etiqueta("");
     p.append(&desc);
-    let selector = DropDown::from_strings(&["Español", "English", "Português", "Français"]);
+    let selector = DropDown::from_strings(&Idioma::TODOS.map(Idioma::nombre));
     selector.set_selected(
         Idioma::TODOS
             .iter()

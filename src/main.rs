@@ -1004,6 +1004,9 @@ fn main() -> glib::ExitCode {
                 return;
             }
         }
+        if gea::idioma::idioma_interfaz().de_derecha_a_izquierda() {
+            gtk4::Widget::set_default_direction(gtk4::TextDirection::Rtl);
+        }
         let ventana = construir(app);
         if smoke {
             println!("ventana OK");

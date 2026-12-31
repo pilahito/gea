@@ -9,6 +9,7 @@ pub mod cli;
 pub mod color;
 pub mod compat;
 pub mod descubrir;
+pub mod escritorio;
 pub mod etiquetas;
 pub mod fondos;
 pub mod fondos_perfil;

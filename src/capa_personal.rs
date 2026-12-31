@@ -288,6 +288,7 @@ pub fn escribir(
     fs::write(d.hypr.join(CAPA), lua).map_err(|e| e.to_string())?;
     let sin_inicio = actual.strip_prefix(INICIO).unwrap_or(&actual);
     let nuevo = decoracion::poner_bloque(sin_inicio, &d.visible.join(CAPA))?;
+    let nuevo = crate::escritorio::con_inicio(&nuevo, ajustes.iconos_escritorio && !d.demo);
     fs::write(&principal, format!("{INICIO}{nuevo}")).map_err(|e| e.to_string())?;
     Ok(avisos)
 }
@@ -644,7 +645,7 @@ if [ -n "$F" ] && ! corre hyprpaper && ! corre mpvpaper; then
     break
   done
 fi
-panel() { corre qs || corre quickshell; }
+panel() { pgrep -a -u "$(id -u)" -x 'qs|quickshell' 2>/dev/null | grep -qv '/gea/escritorio$'; }
 if usa Quickshell quickshell && ! panel; then
   # Algunos shells solo funcionan con su propio lanzador (`bin/mi-shell run`).
   for l in '@REPO@'/bin/*shell*; do
@@ -783,7 +784,10 @@ fn poner_en_marcha(repo: &Path, config: &Path, copia: &Path) -> Vec<String> {
     }
     let ok = preview::hyprland_enviar("reload").and_then(|_| {
         std::thread::sleep(std::time::Duration::from_millis(700));
-        preview::hyprland_enviar("eval for _, f in ipairs(gea_inicio or {}) do pcall(f) end")
+        preview::hyprland_enviar(&format!(
+            "eval hl.env(\"{0}\", \"1\"); for _, f in ipairs(gea_inicio or {{}}) do pcall(f) end; hl.env(\"{0}\", \"\")",
+            relevo::MARCA
+        ))
     });
     if let Err(e) = ok {
         avisos.push(format!(

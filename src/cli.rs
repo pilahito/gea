@@ -6,7 +6,7 @@
 use crate::{
     biblioteca, catalogo,
     color::{de_imagen, Color},
-    componentes, explorador, hardware,
+    componentes, decoracion, escritorio, explorador, hardware,
     idioma::{self, Idioma},
     importar, instalar, juego, paquetes,
     plataforma::{detectar_plataformas, sesion_instalada},
@@ -40,6 +40,8 @@ pub enum AccionCli {
     Save(String),
     /// Abre un proyecto en una ventana aislada.
     Demo(Vec<String>),
+    /// Iconos de la carpeta Escritorio: `on`, `off` o `list`.
+    Desktop(Vec<String>),
     Colors(Vec<String>),
     Shells(Vec<String>),
     Window(Vec<String>),
@@ -138,6 +140,7 @@ pub fn parsear_args(args: &[String]) -> Result<AccionCli, String> {
                 Ok(AccionCli::Save(nombre))
             }
         }
+        "desktop" | "escritorio" => Ok(AccionCli::Desktop(resto)),
         "colors" | "colores" => Ok(AccionCli::Colors(resto)),
         "shells" => Ok(AccionCli::Shells(resto)),
         "window" | "mover" => Ok(AccionCli::Window(resto)),
@@ -172,6 +175,7 @@ SUBCOMANDOS:\n\
   rotate [--aplicar]              Simula o rota escritorio (alias: rotar)\n\
   demo <id|carpeta> [--monitor M] Prueba un proyecto en una ventana aislada\n\
   save <nombre>                   Guarda el escritorio actual y sus fondos (alias: guardar)\n\
+  desktop <on|off|list>           Iconos de la carpeta Escritorio (alias: escritorio)\n\
   pause                           Comprueba si hay un juego abierto (alias: pausa)\n\
   colors <dir> [color]            Analiza colores dominantes de fondos (alias: colores)\n\
   shells [--todos | <id>]         Lista e inspecciona shells completos\n\
@@ -198,6 +202,7 @@ SUBCOMMANDS:\n\
   rotate [--apply]                Simulate or rotate desktop profile\n\
   demo <id|folder> [--monitor M]  Try a project in an isolated window\n\
   save <name>                     Save the current desktop and its wallpapers\n\
+  desktop <on|off|list>           Desktop folder icons (alias: escritorio)\n\
   pause                           Check whether a game is currently running\n\
   colors <dir> [color]            Analyze dominant colors in wallpapers\n\
   shells [--all | <id>]           List and inspect full shells\n\
@@ -253,6 +258,27 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
         AccionCli::Scan(a) => cmd_scan(&a, es),
         AccionCli::Flatpak(a) => cmd_flatpak(&a, es),
         AccionCli::Translate(a) => cmd_translate(&a, es),
+        AccionCli::Desktop(a) => cmd_desktop(&a),
+    }
+}
+
+fn cmd_desktop(a: &[String]) -> Result<(), String> {
+    match a.first().map(String::as_str) {
+        Some("on") => {
+            // Al iniciar sesión la opción ya está guardada: solo hay que mostrarlos.
+            if decoracion::cargar_ajustes(&decoracion::ruta_ajustes()).iconos_escritorio {
+                escritorio::mostrar()
+            } else {
+                escritorio::activar(true)
+            }
+        }
+        Some("off") => escritorio::activar(false),
+        Some("list") => {
+            let l = escritorio::listar(&escritorio::carpeta(), idioma::idioma_interfaz().codigo());
+            println!("{}", serde_json::to_string(&l).map_err(|e| e.to_string())?);
+            Ok(())
+        }
+        _ => Err("gea desktop <on|off|list>".into()),
     }
 }
 

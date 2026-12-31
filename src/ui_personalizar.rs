@@ -528,6 +528,31 @@ fn panel_ajustes_visuales() -> GBox {
             }
         });
     }
+    let cb_iconos = gtk4::CheckButton::with_label(gea::idioma::dos(
+        "Mostrar mis iconos y carpetas en el escritorio",
+        "Show my icons and folders on the desktop",
+    ));
+    cb_iconos.set_active(dec_rc.borrow().iconos_escritorio);
+    {
+        let d = dec_rc.clone();
+        let e = est_dec.clone();
+        cb_iconos.connect_toggled(move |cb| {
+            let activo = cb.is_active();
+            if d.borrow().iconos_escritorio == activo {
+                return;
+            }
+            match gea::escritorio::activar(activo) {
+                Ok(()) => {
+                    d.borrow_mut().iconos_escritorio = activo;
+                    e.set_label(gea::idioma::dos("Listo.", "Done."));
+                }
+                Err(err) => {
+                    e.set_label(&err);
+                    cb.set_active(!activo);
+                }
+            }
+        });
+    }
     let btn_quitar_dec = Button::with_label(gea::idioma::tr("pers.dec_quitar"));
     {
         let e = est_dec.clone();
@@ -559,6 +584,7 @@ fn panel_ajustes_visuales() -> GBox {
         });
     }
     card_dec.append(&cb_dec_pers);
+    card_dec.append(&cb_iconos);
     card_dec.append(&cb_dec_botones);
     card_dec.append(&cb_dec_dock);
     card_dec.append(&btn_quitar_dec);

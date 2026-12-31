@@ -1,6 +1,7 @@
 //! Catálogo y gestor de IA local (motores, modelos `.gguf`), compatibilidad RAM/VRAM,
 //! descargas reanudables con HTTP `Range` + SHA-256, lanzadores comunitarios y ganchos MCP.
 
+use crate::idioma::dos;
 use crate::{rutas, sha256};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, OpenOptions};
@@ -81,20 +82,120 @@ pub enum CompatibilidadIa {
     FluidoGpu,
     VramJusta,
     SoloCpu,
+    /// No llega a la memoria mínima: se colgaría o iría a tirones.
+    NoCompatible,
 }
 
 impl CompatibilidadIa {
     pub fn etiqueta(self) -> &'static str {
         match self {
-            Self::FluidoGpu => "Fluido en GPU",
-            Self::VramJusta => "VRAM justa",
-            Self::SoloCpu => "Solo CPU",
+            Self::FluidoGpu => dos("Fluido en GPU", "Smooth on GPU"),
+            Self::VramJusta => dos("VRAM justa", "Tight VRAM"),
+            Self::SoloCpu => dos("Solo CPU · lento", "CPU only · slow"),
+            Self::NoCompatible => dos("No compatible", "Not compatible"),
         }
     }
 }
 
+/// Para qué quiere la IA quien usa Gea.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UsoIa {
+    Traducir,
+    Crear,
+    Programar,
+}
+
+impl UsoIa {
+    pub const TODOS: [Self; 3] = [Self::Traducir, Self::Crear, Self::Programar];
+
+    pub fn etiqueta(self) -> &'static str {
+        match self {
+            Self::Traducir => dos("Traducir temas (ligera)", "Translate themes (light)"),
+            Self::Crear => dos("Crear textos y temas", "Create text and themes"),
+            Self::Programar => dos("Editar configuraciones y código", "Edit configs and code"),
+        }
+    }
+
+    /// Modelos del catálogo de mejor a peor para este uso.
+    fn preferidos(self) -> &'static [&'static str] {
+        match self {
+            Self::Traducir => &[
+                "qwen2-5-3b-q4km",
+                "qwen2-5-1-5b-q4km-movil",
+                "qwen2-5-0-5b-q4km-movil",
+            ],
+            Self::Crear => &[
+                "qwen2-5-7b-q4km",
+                "qwen2-5-3b-q4km",
+                "qwen2-5-1-5b-q4km-movil",
+            ],
+            Self::Programar => &[
+                "qwen2-5-coder-7b-q4km",
+                "qwen2-5-3b-q4km",
+                "qwen2-5-1-5b-q4km-movil",
+            ],
+        }
+    }
+}
+
+/// El mejor modelo para ese uso que vaya fluido en este equipo; si ninguno, el más ligero que
+/// al menos funcione.
+pub fn recomendar<'a>(
+    hw: &HardwareIa,
+    uso: UsoIa,
+    catalogo: &'a [RecursoIa],
+) -> Option<&'a RecursoIa> {
+    let modelos: Vec<&RecursoIa> = uso
+        .preferidos()
+        .iter()
+        .filter_map(|id| catalogo.iter().find(|r| r.id == *id))
+        .collect();
+    modelos
+        .iter()
+        .find(|r| evaluar_compatibilidad(hw, r) == CompatibilidadIa::FluidoGpu)
+        .or_else(|| {
+            modelos
+                .iter()
+                .rev()
+                .find(|r| evaluar_compatibilidad(hw, r) != CompatibilidadIa::NoCompatible)
+        })
+        .copied()
+}
+
+/// Motor instalado capaz de abrir un `.gguf` suelto.
+pub fn motor_instalado() -> bool {
+    std::env::var_os("PATH")
+        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join("llama-server").is_file()))
+}
+
+/// Arranca `llama-server` con un modelo descargado, solo accesible desde este equipo.
+pub fn arrancar_modelo(archivo: &Path) -> Result<std::process::Child, String> {
+    if !motor_instalado() {
+        return Err(dos(
+            "Falta el motor: instala llama.cpp (paquete llama.cpp o AUR).",
+            "Engine missing: install llama.cpp (llama.cpp package or AUR).",
+        )
+        .into());
+    }
+    if !fs::symlink_metadata(archivo).is_ok_and(|m| m.is_file()) {
+        return Err(dos("Descarga primero el modelo.", "Download the model first.").into());
+    }
+    Command::new("llama-server")
+        .args(["--host", "127.0.0.1", "--port", "8080", "-m"])
+        .arg(archivo)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())
+}
+
 /// Evalúa de forma pura si un recurso IA encaja en la RAM y VRAM detectadas.
 pub fn evaluar_compatibilidad(hw: &HardwareIa, r: &RecursoIa) -> CompatibilidadIa {
+    // Los equipos de «8 GB» informan de algo menos: la gráfica integrada y el sistema reservan.
+    if hw.ram_total_mb > 0 && hw.ram_gb() < r.ram_min_gb * 0.9 {
+        return CompatibilidadIa::NoCompatible;
+    }
     if r.vram_rec_gb <= 0.1 {
         return if hw.vram_total_mb > 0 {
             CompatibilidadIa::FluidoGpu
@@ -724,5 +825,30 @@ mod pruebas {
         assert!(hw.get("ram_total_mb").is_some());
         assert!(ejecutar_hook_mcp("gea.inexistente").is_err());
         assert!(lanzadores_curados().len() >= 3);
+    }
+
+    #[test]
+    fn recomienda_segun_el_equipo_y_avisa_si_no_puede() {
+        let hw = |ram: u64, vram: u64| HardwareIa {
+            ram_total_mb: ram * 1024,
+            vram_total_mb: vram * 1024,
+            gpu_nombre: String::new(),
+        };
+        let c = catalogo_curado();
+        let id = |h: &HardwareIa, u| recomendar(h, u, &c).map(|r| r.id.clone());
+        assert_eq!(
+            id(&hw(32, 12), UsoIa::Programar).as_deref(),
+            Some("qwen2-5-coder-7b-q4km")
+        );
+        assert_eq!(
+            id(&hw(4, 0), UsoIa::Crear).as_deref(),
+            Some("qwen2-5-1-5b-q4km-movil")
+        );
+        assert_eq!(id(&hw(1, 0), UsoIa::Crear), None);
+        let grande = c.iter().find(|r| r.id == "qwen2-5-7b-q4km").unwrap();
+        assert_eq!(
+            evaluar_compatibilidad(&hw(4, 0), grande),
+            CompatibilidadIa::NoCompatible
+        );
     }
 }

@@ -15,6 +15,10 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 
 const ARCHIVO: &str = "shell-previo.json";
+/// Marca de entorno de lo que arranca el tema al aplicarse (ver `limpiar_del_tema`).
+pub const MARCA: &str = "GEA_TEMA";
+/// Margen, en segundos, para que el tema arranque todo lo suyo.
+const VENTANA_ARRANQUE: u64 = 20;
 const DOCK: &str = "nwg-dock-hyprland";
 const INTERPRETES: &[&str] = &[
     "sh", "bash", "dash", "zsh", "fish", "python", "python3", "node", "gjs", "lua",
@@ -93,6 +97,9 @@ fn es_panel(args: &[String], config: &Path) -> bool {
     let Some(programa) = args.first().map(|a| base(a)) else {
         return false;
     };
+    if crate::escritorio::es_propia(args) {
+        return false;
+    }
     let motores = || {
         motor::MOTORES
             .iter()
@@ -197,6 +204,48 @@ pub fn apagar_y_anotar(config: &Path, copia: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Momento de arranque de un proceso, en segundos desde 1970.
+fn nacido(pid: u32) -> Option<u64> {
+    let estado = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    let ticks: u64 = estado
+        .rsplit_once(')')?
+        .1
+        .split_whitespace()
+        .nth(19)?
+        .parse()
+        .ok()?;
+    let inicio: u64 = fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|l| l.strip_prefix("btime "))?
+        .trim()
+        .parse()
+        .ok()?;
+    Some(inicio + ticks / 100)
+}
+
+/// Cierra lo que el tema dejó en segundo plano al aplicarse (portapapeles, applets…): lleva la
+/// marca y nació justo entonces. Una app abierta después desde sus paneles hereda la marca, pero
+/// no la hora, así que no se toca. El fondo de pantalla tampoco.
+fn limpiar_del_tema(copia: &Path) {
+    let Some(aplicado) = fs::metadata(copia.join(ARCHIVO))
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+    else {
+        return;
+    };
+    let marca = format!("{MARCA}=1");
+    let del_tema = propios().into_iter().filter(|p| {
+        !servicios::FONDOS.contains(&base(&p.args[0]))
+            && nacido(p.pid).is_some_and(|n| n + 1 >= aplicado && n <= aplicado + VENTANA_ARRANQUE)
+            && fs::read(format!("/proc/{}/environ", p.pid))
+                .is_ok_and(|e| e.split(|c| *c == 0).any(|v| v == marca.as_bytes()))
+    });
+    senal("-TERM", del_tema.map(|p| p.pid));
+}
+
 /// Al revertir: apaga el shell del tema y enciende el que había.
 pub fn restaurar(config: &Path, copia: &Path) {
     let Some(previos) = fs::read(copia.join(ARCHIVO))
@@ -206,6 +255,7 @@ pub fn restaurar(config: &Path, copia: &Path) {
         return;
     };
     apagar(config);
+    limpiar_del_tema(copia);
     for p in previos {
         let Some((programa, args)) = p.args.split_first() else {
             continue;

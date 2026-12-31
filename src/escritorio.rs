@@ -1,0 +1,266 @@
+//! Iconos de la carpeta Escritorio sobre el fondo, para compositores que no los dibujan
+//! (Hyprland, Sway, Niri…). La ventana la pinta Quickshell; Gea le da la lista.
+
+use crate::{decoracion, idioma::dos, rutas};
+use serde::Serialize;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+const QML: &str = include_str!("../assets/escritorio.qml");
+/// Marca de la línea que se añade a `hyprland.lua`.
+const MARCA: &str = "-- gea-escritorio";
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Icono {
+    pub nombre: String,
+    /// Nombre del tema de iconos o ruta absoluta de una imagen.
+    pub icono: String,
+    /// Icono genérico si el anterior no existe.
+    pub reserva: &'static str,
+    pub ruta: String,
+    /// Es una aplicación que se lanza, no un archivo que se abre.
+    pub lanzar: bool,
+}
+
+fn casa() -> PathBuf {
+    std::env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default()
+}
+
+/// Carpeta Escritorio según `user-dirs.dirs`.
+pub fn carpeta() -> PathBuf {
+    let casa = casa();
+    let config = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| casa.join(".config"));
+    fs::read_to_string(config.join("user-dirs.dirs"))
+        .ok()
+        .and_then(|t| {
+            t.lines().find_map(|l| {
+                let v = l.trim().strip_prefix("XDG_DESKTOP_DIR=")?.trim_matches('"');
+                Some(match v.strip_prefix("$HOME/") {
+                    Some(r) => casa.join(r),
+                    None => PathBuf::from(v),
+                })
+            })
+        })
+        .filter(|p| p.is_absolute())
+        .unwrap_or_else(|| casa.join("Desktop"))
+}
+
+/// Contenido de la carpeta: primero carpetas, luego aplicaciones y archivos, por nombre.
+pub fn listar(dir: &Path, idioma: &str) -> Vec<Icono> {
+    let Ok(rd) = fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut v: Vec<(u8, Icono)> = rd
+        .filter_map(Result::ok)
+        .filter(|e| !e.file_name().to_string_lossy().starts_with('.'))
+        .filter_map(|e| icono_de(&e.path(), idioma))
+        .collect();
+    v.sort_by_key(|(orden, i)| (*orden, i.nombre.to_lowercase()));
+    v.into_iter().map(|(_, i)| i).collect()
+}
+
+fn icono_de(ruta: &Path, idioma: &str) -> Option<(u8, Icono)> {
+    let archivo = ruta.file_name()?.to_string_lossy().into_owned();
+    let meta = fs::metadata(ruta);
+    let texto_ruta = ruta.to_str()?.to_string();
+    let ext = ruta
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    let base = |nombre: String, icono: String, reserva, lanzar| Icono {
+        nombre,
+        icono,
+        reserva,
+        ruta: texto_ruta.clone(),
+        lanzar,
+    };
+    if meta.as_ref().is_ok_and(|m| m.is_dir()) {
+        return Some((0, base(archivo, "folder".into(), "folder", false)));
+    }
+    if ext == "desktop" {
+        // Igual que en otros escritorios: sin permiso de ejecución no se lanza nada.
+        let fiable = meta.is_ok_and(|m| m.permissions().mode() & 0o100 != 0);
+        let t = fs::read_to_string(ruta).unwrap_or_default();
+        let nombre = campo(&t, &format!("Name[{idioma}]")).or_else(|| campo(&t, "Name"));
+        return Some((
+            1,
+            base(
+                nombre.unwrap_or(archivo),
+                campo(&t, "Icon").unwrap_or_default(),
+                "application-x-executable",
+                fiable,
+            ),
+        ));
+    }
+    let icono = match ext.as_str() {
+        "png" | "jpg" | "jpeg" | "webp" | "svg" | "gif" => texto_ruta.clone(),
+        "mp4" | "mkv" | "webm" | "avi" | "mov" => "video-x-generic".into(),
+        "mp3" | "flac" | "ogg" | "wav" | "opus" => "audio-x-generic".into(),
+        "zip" | "gz" | "xz" | "zst" | "7z" | "rar" | "tar" => "package-x-generic".into(),
+        "pdf" => "application-pdf".into(),
+        _ => "text-x-generic".into(),
+    };
+    Some((2, base(archivo, icono, "text-x-generic", false)))
+}
+
+/// Valor de una clave en la sección `[Desktop Entry]`.
+fn campo(texto: &str, clave: &str) -> Option<String> {
+    texto
+        .lines()
+        .skip_while(|l| l.trim() != "[Desktop Entry]")
+        .skip(1)
+        .take_while(|l| !l.trim_start().starts_with('['))
+        .find_map(|l| l.split_once('=').filter(|(k, _)| k.trim() == clave))
+        .map(|(_, v)| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn dir_qml() -> PathBuf {
+    rutas::dir_datos().join("escritorio")
+}
+
+/// ¿Estos argumentos son los de la ventana de iconos? El relevo de paneles no debe tocarla.
+pub fn es_propia(args: &[String]) -> bool {
+    args.iter().any(|a| a.ends_with("/gea/escritorio"))
+}
+
+fn quickshell() -> Option<&'static str> {
+    let path = std::env::var_os("PATH")?;
+    ["quickshell", "qs"]
+        .into_iter()
+        .find(|p| std::env::split_paths(&path).any(|d| d.join(p).is_file()))
+}
+
+fn apagar() {
+    if let Some(q) = quickshell() {
+        let _ = Command::new(q)
+            .args(["kill", "-p"])
+            .arg(dir_qml())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    }
+}
+
+/// Muestra los iconos ahora mismo (reinicia la ventana si ya estaba).
+pub fn mostrar() -> Result<(), String> {
+    let q = quickshell().ok_or(dos(
+        "Para ver los iconos del escritorio instala quickshell.",
+        "Install quickshell to show desktop icons.",
+    ))?;
+    let d = dir_qml();
+    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    fs::write(d.join("shell.qml"), QML).map_err(|e| e.to_string())?;
+    apagar();
+    let mut c = Command::new("setsid");
+    c.arg("-f").arg(q).arg("-p").arg(&d);
+    c.env(
+        "GEA_BINARIO",
+        std::env::current_exe().map_err(|e| e.to_string())?,
+    );
+    if let Some(tema) = Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .and_then(|o| String::from_utf8(o.stdout).ok())
+    {
+        c.env("QS_ICON_THEME", tema.trim().trim_matches('\''));
+    }
+    // No es del tema aunque arranque a la vez que él.
+    c.env_remove(crate::relevo::MARCA)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// `hyprland.lua` con (o sin) la línea que enciende los iconos al iniciar sesión.
+pub fn con_inicio(lua: &str, activo: bool) -> String {
+    let mut r: String = lua
+        .lines()
+        .filter(|l| !l.ends_with(MARCA))
+        .map(|l| format!("{l}\n"))
+        .collect();
+    if activo {
+        let exe = std::env::current_exe()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|_| "gea".into());
+        let orden = format!("'{}' desktop on", exe.replace('\'', "'\\''"));
+        r.push_str(&format!(
+            "hl.on(\"hyprland.start\", function() hl.exec_cmd({}) end) {MARCA}\n",
+            crate::hyprlang::cadena(&orden)
+        ));
+    }
+    r
+}
+
+/// Activa o quita los iconos: ahora, en los próximos inicios y en los próximos temas.
+pub fn activar(activo: bool) -> Result<(), String> {
+    if activo {
+        mostrar()?;
+    } else {
+        apagar();
+    }
+    let ruta = decoracion::ruta_ajustes();
+    let mut a = decoracion::cargar_ajustes(&ruta);
+    a.iconos_escritorio = activo;
+    decoracion::guardar_ajustes(&ruta, &a)?;
+    let lua = casa().join(".config/hypr/hyprland.lua");
+    let Ok(actual) = fs::read_to_string(&lua) else {
+        return Ok(()); // Otro compositor: solo ahora y con los próximos temas.
+    };
+    let nuevo = con_inicio(&actual, activo);
+    if nuevo == actual {
+        return Ok(());
+    }
+    let respaldo = rutas::dir_datos().join("escritorio/hyprland.lua.antes");
+    fs::create_dir_all(dir_qml()).map_err(|e| e.to_string())?;
+    fs::write(&respaldo, &actual).map_err(|e| e.to_string())?;
+    // Se escribe sobre el mismo archivo para respetar enlaces y permisos.
+    fs::write(&lua, nuevo).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lista_carpetas_apps_y_archivos() {
+        let d = std::env::temp_dir().join(format!("gea-escritorio-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("Juegos")).unwrap();
+        fs::write(d.join(".oculto"), "").unwrap();
+        fs::write(d.join("nota.txt"), "").unwrap();
+        let app = d.join("a.desktop");
+        fs::write(
+            &app,
+            "[Desktop Entry]\nName=Game\nName[es]=Juego\nIcon=steam\n[Desktop Action x]\nIcon=no\n",
+        )
+        .unwrap();
+        let l = listar(&d, "es");
+        let nombres: Vec<&str> = l.iter().map(|i| i.nombre.as_str()).collect();
+        assert_eq!(nombres, ["Juegos", "Juego", "nota.txt"]);
+        assert_eq!(l[1].icono, "steam");
+        assert!(!l[1].lanzar, "sin permiso de ejecución no se lanza");
+        fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(listar(&d, "en")[1].lanzar);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn la_linea_de_inicio_se_pone_una_vez_y_se_quita_entera() {
+        let base = "hl.config({})\n";
+        let uno = con_inicio(base, true);
+        assert_eq!(con_inicio(&uno, true), uno);
+        assert_eq!(con_inicio(&uno, false), base);
+    }
+}

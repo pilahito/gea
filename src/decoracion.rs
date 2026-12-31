@@ -52,6 +52,8 @@ pub struct Ajustes {
     pub dock: bool,
     /// Conservar idioma, teclado, monitores y ajustes propios al aplicar un tema.
     pub personales: bool,
+    /// Mostrar la carpeta Escritorio sobre el fondo.
+    pub iconos_escritorio: bool,
 }
 
 impl Default for Ajustes {
@@ -60,6 +62,7 @@ impl Default for Ajustes {
             botones: true,
             dock: true,
             personales: true,
+            iconos_escritorio: false,
         }
     }
 }
@@ -750,6 +753,7 @@ mod pruebas {
                 botones: false,
                 dock: true,
                 personales: true,
+                iconos_escritorio: true,
             },
         )
         .unwrap();
@@ -758,7 +762,8 @@ mod pruebas {
             Ajustes {
                 botones: false,
                 dock: true,
-                personales: true
+                personales: true,
+                iconos_escritorio: true
             }
         );
         fs::write(&r, "no es json").unwrap();

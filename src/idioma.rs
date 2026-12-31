@@ -151,7 +151,8 @@ mod pruebas {
     }
 }
 
-/// Idiomas incluidos localmente en el diagnóstico; sin servicios de traducción.
+/// Idiomas de la interfaz. Español e inglés están completos y van dentro del programa; los demás
+/// salen de `assets/idiomas/<código>.json`, y lo que les falte se muestra en inglés.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Idioma {
     #[default]
@@ -159,35 +160,92 @@ pub enum Idioma {
     En,
     Pt,
     Fr,
+    Ur,
+    Id,
+    Zh,
+    Ja,
+    Ru,
 }
 impl Idioma {
-    pub const TODOS: [Self; 4] = [Self::Es, Self::En, Self::Pt, Self::Fr];
+    pub const TODOS: [Self; 9] = [
+        Self::Es,
+        Self::En,
+        Self::Ur,
+        Self::Id,
+        Self::Zh,
+        Self::Ja,
+        Self::Ru,
+        Self::Pt,
+        Self::Fr,
+    ];
     pub fn codigo(self) -> &'static str {
         match self {
             Self::Es => "es",
             Self::En => "en",
             Self::Pt => "pt",
             Self::Fr => "fr",
+            Self::Ur => "ur",
+            Self::Id => "id",
+            Self::Zh => "zh",
+            Self::Ja => "ja",
+            Self::Ru => "ru",
+        }
+    }
+    /// Nombre del idioma escrito en ese idioma.
+    pub fn nombre(self) -> &'static str {
+        match self {
+            Self::Es => "Español",
+            Self::En => "English",
+            Self::Pt => "Português",
+            Self::Fr => "Français",
+            Self::Ur => "اردو",
+            Self::Id => "Bahasa Indonesia",
+            Self::Zh => "中文",
+            Self::Ja => "日本語",
+            Self::Ru => "Русский",
         }
     }
     pub fn desde(c: &str) -> Option<Self> {
-        match c {
-            "es" => Some(Self::Es),
-            "en" => Some(Self::En),
-            "pt" => Some(Self::Pt),
-            "fr" => Some(Self::Fr),
-            _ => None,
-        }
+        Self::TODOS.into_iter().find(|i| i.codigo() == c)
+    }
+    pub fn de_derecha_a_izquierda(self) -> bool {
+        self == Self::Ur
     }
     pub fn elegir<'a>(self, es: &'a str, en: &'a str, pt: &'a str, fr: &'a str) -> &'a str {
         match self {
             Self::Es => es,
-            Self::En => en,
             Self::Pt => pt,
             Self::Fr => fr,
+            _ => en,
         }
     }
 }
+
+/// Traducciones aportadas por la comunidad, embebidas al compilar.
+const COMUNIDAD: &[(Idioma, &str)] = &[
+    (Idioma::Ur, include_str!("../assets/idiomas/ur.json")),
+    (Idioma::Id, include_str!("../assets/idiomas/id.json")),
+    (Idioma::Zh, include_str!("../assets/idiomas/zh.json")),
+    (Idioma::Ja, include_str!("../assets/idiomas/ja.json")),
+    (Idioma::Ru, include_str!("../assets/idiomas/ru.json")),
+];
+
+type Textos = HashMap<String, String>;
+
+fn textos_comunidad(idioma: Idioma) -> Option<&'static Textos> {
+    static CARGADOS: std::sync::OnceLock<Vec<(Idioma, Textos)>> = std::sync::OnceLock::new();
+    CARGADOS
+        .get_or_init(|| {
+            COMUNIDAD
+                .iter()
+                .map(|(i, t)| (*i, serde_json::from_str(t).unwrap_or_default()))
+                .collect()
+        })
+        .iter()
+        .find(|(i, _)| *i == idioma)
+        .map(|(_, t)| t)
+}
+
 pub fn ruta_ajustes() -> std::path::PathBuf {
     crate::biblioteca::ruta_datos().with_file_name("idioma.json")
 }
@@ -203,13 +261,14 @@ pub fn guardar_idioma(i: Idioma) -> Result<(), String> {
     crate::biblioteca::guardar_json(&ruta_ajustes(), &a)
 }
 
-/// Regla estándar para AUR/CachyOS: `es*` -> español; cualquier otro locale -> inglés.
+/// `es*` -> español; los idiomas con traducción de la comunidad, el suyo; el resto -> inglés.
 pub fn idioma_desde_locale(locale: &str) -> Idioma {
     let l = locale.trim().to_ascii_lowercase();
-    if l.starts_with("es") {
-        Idioma::Es
-    } else {
-        Idioma::En
+    let codigo = l.split(['_', '.', '@', '-']).next().unwrap_or("");
+    match Idioma::desde(codigo) {
+        // Portugués y francés solo existen en el diagnóstico de componentes.
+        Some(Idioma::Pt | Idioma::Fr) | None => Idioma::En,
+        Some(i) => i,
     }
 }
 
@@ -245,8 +304,22 @@ pub fn dos<'a>(es: &'a str, en: &'a str) -> &'a str {
     }
 }
 
+/// Idioma de toda la interfaz: el elegido en Configuración o, si no se eligió, el del sistema.
+/// Se fija al arrancar.
+pub fn idioma_interfaz() -> Idioma {
+    static ELEGIDO: std::sync::OnceLock<Idioma> = std::sync::OnceLock::new();
+    *ELEGIDO.get_or_init(|| {
+        if ruta_ajustes().is_file() {
+            if let Some(i) = Idioma::desde(&cargar_ajustes().idioma) {
+                return i;
+            }
+        }
+        idioma_sistema()
+    })
+}
+
 pub fn es_espanol() -> bool {
-    idioma_sistema() == Idioma::Es
+    idioma_interfaz() == Idioma::Es
 }
 
 /// Catálogo embebido de textos principales de la interfaz (clave -> `(es, en)`).
@@ -683,6 +756,9 @@ pub const TEXTOS_UI: &[(&str, &str, &str)] = &[
 ];
 
 pub fn tr_para(idioma: Idioma, clave: &'static str) -> &'static str {
+    if let Some(t) = textos_comunidad(idioma).and_then(|t| t.get(clave)) {
+        return t;
+    }
     TEXTOS_UI
         .iter()
         .find(|(k, _, _)| *k == clave)
@@ -694,7 +770,7 @@ pub fn tr_para(idioma: Idioma, clave: &'static str) -> &'static str {
 }
 
 pub fn tr(clave: &'static str) -> &'static str {
-    tr_para(idioma_sistema(), clave)
+    tr_para(idioma_interfaz(), clave)
 }
 
 #[cfg(test)]
@@ -724,6 +800,29 @@ mod pruebas_locale {
             Idioma::Es
         );
         assert_eq!(idioma_desde_vars(None, None, None), Idioma::En);
+    }
+
+    /// Lo que se comprueba en cada aportación: JSON válido, claves que existen y nada vacío.
+    #[test]
+    fn traducciones_de_la_comunidad_son_validas() {
+        let claves: HashSet<&str> = TEXTOS_UI.iter().map(|(k, _, _)| *k).collect();
+        for (i, texto) in COMUNIDAD {
+            let t: Textos = serde_json::from_str(texto)
+                .unwrap_or_else(|e| panic!("assets/idiomas/{}.json: {e}", i.codigo()));
+            for (k, v) in &t {
+                assert!(
+                    claves.contains(k.as_str()),
+                    "{}: clave desconocida {k}",
+                    i.codigo()
+                );
+                assert!(!v.trim().is_empty(), "{}: {k} vacía", i.codigo());
+            }
+        }
+        assert_eq!(tr_para(Idioma::Zh, "tab.fondos"), "壁纸");
+        // Lo que aún no está traducido sale en inglés.
+        assert_eq!(tr_para(Idioma::Ja, "cfg.esenciales"), "Core Gea settings.");
+        assert_eq!(idioma_desde_locale("ur_PK.UTF-8"), Idioma::Ur);
+        assert_eq!(idioma_desde_locale("id_ID"), Idioma::Id);
     }
 
     #[test]

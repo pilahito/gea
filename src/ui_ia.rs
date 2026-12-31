@@ -2,7 +2,7 @@
 //! descargas reanudables, mini consola de prueba y lanzadores comunitarios).
 
 use gea::ia_local::{self, HardwareIa, RecursoIa, TipoRecursoIa};
-use gea::idioma::tr;
+use gea::idioma::{dos, tr};
 use gtk4::{
     glib, prelude::*, Box as GBox, Button, CheckButton, Entry, Label, Orientation, ProgressBar,
     ScrolledWindow,
@@ -132,6 +132,10 @@ pub fn construir_panel_ia_local() -> GBox {
 
             let mut todos = ia_local::catalogo_curado();
             todos.extend(recursos_hf.borrow().iter().cloned());
+
+            if hw_now.ram_total_mb > 0 {
+                lista_box.append(&recomendaciones(&hw_now, &todos));
+            }
 
             let motores = ia_local::filtrar_recursos(&todos, Some(TipoRecursoIa::Motor), lic, &q);
             let modelos = ia_local::filtrar_recursos(&todos, Some(TipoRecursoIa::Modelo), lic, &q);
@@ -267,6 +271,69 @@ pub fn construir_panel_ia_local() -> GBox {
     raiz
 }
 
+/// Arranca o para la IA descargada sin salir de Gea.
+fn boton_arrancar(archivo: String, estado: Label) -> Button {
+    let (arrancar, parar) = (dos("Arrancar", "Start"), dos("Parar", "Stop"));
+    let b = Button::with_label(arrancar);
+    let proceso: Rc<RefCell<Option<std::process::Child>>> = Rc::new(RefCell::new(None));
+    b.connect_clicked(move |b| {
+        if let Some(mut p) = proceso.borrow_mut().take() {
+            let _ = p.kill();
+            let _ = p.wait();
+            b.set_label(arrancar);
+            estado.set_label(dos("IA parada.", "AI stopped."));
+            return;
+        }
+        match ia_local::arrancar_modelo(&gea::rutas::dir_modelos().join(&archivo)) {
+            Ok(p) => {
+                *proceso.borrow_mut() = Some(p);
+                b.set_label(parar);
+                estado.set_label(dos(
+                    "IA en marcha. Pruébala en la consola de abajo cuando termine de cargar.",
+                    "AI running. Try it in the console below once it has loaded.",
+                ));
+            }
+            Err(e) => estado.set_label(&e),
+        }
+    });
+    b
+}
+
+/// «Para esto, usa esta IA», según la memoria del equipo.
+fn recomendaciones(hw: &HardwareIa, catalogo: &[RecursoIa]) -> GBox {
+    let c = GBox::new(Orientation::Vertical, 4);
+    c.add_css_class("gea-card");
+    let t = texto(dos(
+        "Recomendada para tu equipo",
+        "Recommended for your device",
+    ));
+    t.add_css_class("gea-card-title");
+    c.append(&t);
+    for uso in ia_local::UsoIa::TODOS {
+        match ia_local::recomendar(hw, uso, catalogo) {
+            Some(r) => c.append(&texto(&format!(
+                "• {} → {} · {}",
+                uso.etiqueta(),
+                r.nombre,
+                ia_local::evaluar_compatibilidad(hw, r).etiqueta()
+            ))),
+            None => {
+                let l = texto(&format!(
+                    "• {} → {}",
+                    uso.etiqueta(),
+                    dos(
+                        "tu equipo no tiene memoria suficiente",
+                        "your device does not have enough memory"
+                    )
+                ));
+                l.add_css_class("gea-badge-err");
+                c.append(&l);
+            }
+        }
+    }
+    c
+}
+
 fn tarjeta_recurso_ia(r: RecursoIa, hw: &HardwareIa, estado: Label) -> GBox {
     let card = GBox::new(Orientation::Vertical, 6);
     card.add_css_class("gea-card");
@@ -277,10 +344,27 @@ fn tarjeta_recurso_ia(r: RecursoIa, hw: &HardwareIa, estado: Label) -> GBox {
     tit.set_hexpand(true);
     let compat = ia_local::evaluar_compatibilidad(hw, &r);
     let chip = Label::new(Some(compat.etiqueta()));
-    chip.add_css_class("gea-pill");
+    let no_puede = compat == ia_local::CompatibilidadIa::NoCompatible;
+    chip.add_css_class(if no_puede {
+        "gea-badge-err"
+    } else {
+        "gea-pill"
+    });
     cab.append(&tit);
     cab.append(&chip);
     card.append(&cab);
+    if no_puede {
+        let l = texto(&format!(
+            "⚠ {} ({:.0} GB RAM)",
+            dos(
+                "Tu dispositivo no es compatible con esta IA. Se recomienda no utilizarla: necesita al menos",
+                "Your device is not compatible with this AI. We recommend not using it: it needs at least"
+            ),
+            r.ram_min_gb
+        ));
+        l.add_css_class("gea-badge-err");
+        card.append(&l);
+    }
 
     card.append(&texto(&r.descripcion));
     let lic_txt = r.licencia.as_deref().unwrap_or("Sin licencia declarada");
@@ -302,6 +386,13 @@ fn tarjeta_recurso_ia(r: RecursoIa, hw: &HardwareIa, estado: Label) -> GBox {
     prog.set_visible(false);
     prog.set_hexpand(true);
 
+    if let Some(archivo) = r
+        .archivo
+        .clone()
+        .filter(|_| r.tipo == TipoRecursoIa::Modelo)
+    {
+        fila.append(&boton_arrancar(archivo, estado.clone()));
+    }
     if let (Some(url_desc), Some(archivo)) = (r.descarga_url.clone(), r.archivo.clone()) {
         let btn_desc = Button::with_label(tr("ai.descargar"));
         btn_desc.add_css_class("suggested-action");
