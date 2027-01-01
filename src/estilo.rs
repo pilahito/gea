@@ -295,6 +295,23 @@ pub fn orden(a: &[String]) -> Result<(), String> {
             e.poner(clave, v)?;
             guardar(&e)
         }
+        ["windows"] => {
+            let v: Vec<_> = crate::ventanas::listar()?
+                .into_iter()
+                .filter(crate::ventanas::Ventana::minimizada)
+                .map(|v| serde_json::json!({"dir": v.address, "app": v.class, "titulo": v.title}))
+                .collect();
+            println!("{}", serde_json::Value::from(v));
+            Ok(())
+        }
+        ["window", dir] => {
+            crate::ventanas::ejecutar(dir, crate::ventanas::Accion::Restaurar)?;
+            preview::hyprland_enviar(&format!(
+                "dispatch hl.dsp.focus({{ window = {} }})",
+                cadena(&format!("address:{dir}"))
+            ))
+            .map(|_| ())
+        }
         ["walls"] => {
             listar();
             Ok(())
@@ -302,7 +319,7 @@ pub fn orden(a: &[String]) -> Result<(), String> {
         ["wall", ruta] => poner_fondo(Path::new(ruta)),
         ["reset"] => restablecer(),
         ["apply"] => en_vivo(),
-        _ => Err("gea style <panel [fondos|estilo] | get | set <nombre> <n> | walls | wall <ruta> | reset>".into()),
+        _ => Err("gea style <panel [fondos|estilo|ventanas] | get | set <nombre> <n> | walls | wall <ruta> | windows | window <dirección> | reset>".into()),
     }
 }
 
@@ -565,6 +582,7 @@ pub fn panel(parte: &str) -> Result<(), String> {
     Command::new("setsid")
         .args(["-f", "quickshell", "-p"])
         .arg(&d)
+        .env("QS_DISABLE_CRASH_HANDLER", "1")
         .env("GEA_PARTE", parte)
         .env(
             "GEA_BINARIO",

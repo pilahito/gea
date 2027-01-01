@@ -9,7 +9,7 @@ ShellRoot {
     id: raiz
     readonly property string gea: Quickshell.env("GEA_BINARIO")
     readonly property bool es: Quickshell.env("GEA_IDIOMA") === "es"
-    property string parte: Quickshell.env("GEA_PARTE") === "estilo" ? "estilo" : "fondos"
+    property string parte: ["estilo", "ventanas"].includes(Quickshell.env("GEA_PARTE")) ? Quickshell.env("GEA_PARTE") : "fondos"
     property var fondos: []
     property var estilo: ({})
     property string error: ""
@@ -34,6 +34,18 @@ ShellRoot {
         command: [raiz.gea, "style", "get"]
         running: true
         stdout: StdioCollector { onStreamFinished: { try { raiz.estilo = JSON.parse(text); } catch (e) {} } }
+    }
+    property var ventanas: []
+    Process {
+        command: [raiz.gea, "style", "windows"]
+        running: true
+        stdout: StdioCollector { onStreamFinished: { try { raiz.ventanas = JSON.parse(text); } catch (e) {} } }
+    }
+    function recuperar(v: var): void {
+        if (!v) return;
+        // Se cierra antes: mientras el panel está abierto, el teclado es suyo.
+        Quickshell.execDetached(["sh", "-c", "sleep 0.2; exec \"$0\" style window \"$1\"", gea, v.dir]);
+        Qt.quit();
     }
     // Los cambios se mandan de uno en uno; si llegan varios del mismo ajuste, vale el último.
     property var cola: ({})
@@ -170,6 +182,7 @@ ShellRoot {
                 x: 20; y: 16; spacing: 8
                 Pastilla { texto: raiz.dos("Fondos", "Wallpapers"); activa: raiz.parte === "fondos"; onPulsada: raiz.parte = "fondos" }
                 Pastilla { texto: raiz.dos("Estilo", "Style"); activa: raiz.parte === "estilo"; onPulsada: raiz.parte = "estilo" }
+                Pastilla { texto: raiz.dos("Ventanas", "Windows") + (raiz.ventanas.length ? " · " + raiz.ventanas.length : ""); activa: raiz.parte === "ventanas"; onPulsada: raiz.parte = "ventanas" }
             }
             Pastilla {
                 anchors { right: parent.right; rightMargin: 20 }
@@ -241,6 +254,50 @@ ShellRoot {
                         Accessible.role: Accessible.Button
                         Accessible.name: modelData.nombre
                         TapHandler { onTapped: { tira.currentIndex = carta.index; raiz.fondo(carta.modelData); } }
+                    }
+                }
+            }
+
+            // ---- Ventanas minimizadas ----
+            Item {
+                visible: raiz.parte === "ventanas"
+                onVisibleChanged: if (visible) lista.forceActiveFocus()
+                anchors { top: cabeza.bottom; topMargin: 14; left: parent.left; right: parent.right; bottom: parent.bottom; margins: 20 }
+                Text {
+                    visible: !raiz.ventanas.length
+                    anchors.centerIn: parent
+                    text: raiz.dos("No hay ventanas minimizadas.", "No minimized windows.")
+                    color: raiz.c.texto; opacity: 0.7; font.pixelSize: 14
+                }
+                ListView {
+                    id: lista
+                    anchors.fill: parent
+                    spacing: 6; clip: true
+                    model: raiz.ventanas
+                    Keys.onEscapePressed: Qt.quit()
+                    Keys.onReturnPressed: raiz.recuperar(raiz.ventanas[currentIndex])
+                    delegate: Rectangle {
+                        id: fila
+                        required property var modelData
+                        required property int index
+                        width: lista.width; height: 56; radius: 14
+                        color: paso.hovered ? Qt.lighter(raiz.c.panel, 1.3) : raiz.c.panel
+                        border.width: ListView.isCurrentItem ? 2 : 0
+                        border.color: raiz.c.acento
+                        Image {
+                            x: 12; anchors.verticalCenter: parent.verticalCenter
+                            width: 32; height: 32; sourceSize: Qt.size(64, 64)
+                            source: Quickshell.iconPath(fila.modelData.app, "application-x-executable")
+                        }
+                        Column {
+                            anchors { left: parent.left; leftMargin: 56; right: parent.right; rightMargin: 14; verticalCenter: parent.verticalCenter }
+                            Text { width: parent.width; text: fila.modelData.titulo || fila.modelData.app; textFormat: Text.PlainText; elide: Text.ElideRight; color: raiz.c.texto; font.pixelSize: 13; font.weight: Font.DemiBold }
+                            Text { width: parent.width; text: fila.modelData.app; textFormat: Text.PlainText; elide: Text.ElideRight; color: raiz.c.texto; opacity: 0.65; font.pixelSize: 11 }
+                        }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: fila.modelData.titulo
+                        HoverHandler { id: paso }
+                        TapHandler { onTapped: raiz.recuperar(fila.modelData) }
                     }
                 }
             }

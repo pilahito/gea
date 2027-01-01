@@ -655,6 +655,8 @@ fn buscar_shell_qml(dir: &Path) -> Option<PathBuf> {
 const GUION_PANELES: &str = r#"#!/bin/sh
 # Paneles del tema. No lo edites: Gea lo vuelve a crear.
 PATH="/usr/local/bin:/usr/bin:$PATH:$HOME/.local/bin"
+# Si un panel de Quickshell se cae, que no salte su aviso encima de un juego.
+export QS_DISABLE_CRASH_HANDLER=1
 C="$HOME/.config"
 usa() { case " @MOTORES@ " in *" $1 "*) command -v "$2" >/dev/null 2>&1 ;; *) false ;; esac; }
 corre() { pgrep -x -u "$(id -u)" "$1" >/dev/null 2>&1; }

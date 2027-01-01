@@ -24,7 +24,14 @@ pub struct Ventana {
 }
 impl Ventana {
     pub fn minimizada(&self) -> bool {
+        // El botón − de la barra guarda cada ventana en su propio espacio, `special:gea-<dirección>`.
         self.workspace.name == ESPACIO_MINIMIZADAS
+            || self.workspace.name == "special:minimized"
+            || self
+                .workspace
+                .name
+                .strip_prefix("special:gea-")
+                .is_some_and(|d| !d.is_empty() && d.bytes().all(|b| b.is_ascii_hexdigit()))
     }
 }
 #[derive(Clone, Copy, Debug)]
@@ -181,6 +188,26 @@ pub fn restaurar_gea_si_oculta() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reconoce_las_minimizadas_con_el_boton_de_la_barra() {
+        let v = |ws: &str| Ventana {
+            address: "0x1".into(),
+            class: "a".into(),
+            title: "b".into(),
+            pid: 1,
+            workspace: Espacio {
+                id: None,
+                name: ws.into(),
+            },
+            fullscreen: 0,
+            monitor: None,
+        };
+        assert!(v("special:gea-55878a7797f0").minimizada());
+        assert!(v(ESPACIO_MINIMIZADAS).minimizada());
+        assert!(!v("special:gea-").minimizada() && !v("special:musica").minimizada());
+        assert!(!v("1").minimizada());
+    }
+
     #[test]
     fn acepta_workspace_especial_sin_id_de_hyprland_0572() {
         let v: Vec<Ventana> = serde_json::from_str(r#"[{"address":"0xA","class":"io.pilahito.Gea","title":"Gea","pid":11,"workspace":{"address":"special:gea-minimizadas","type":"special","name":"special:gea-minimizadas"},"fullscreen":0},{"address":"0xB","class":"io.pilahito.Gea","title":"Gea","pid":12,"workspace":{"address":"1","id":1,"type":"normal","name":"1"},"fullscreen":1}]"#).unwrap();

@@ -184,6 +184,8 @@ pub fn mostrar() -> Result<(), String> {
         c.env("QS_ICON_THEME", tema.trim().trim_matches('\''));
     }
     // No es del tema aunque arranque a la vez que él.
+    // Si Quickshell se cae, que no salte su aviso encima de un juego.
+    c.env("QS_DISABLE_CRASH_HANDLER", "1");
     c.env_remove(crate::relevo::MARCA)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
