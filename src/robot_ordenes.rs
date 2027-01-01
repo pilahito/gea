@@ -22,6 +22,9 @@ pub enum Orden {
     Hora,
     /// Cambio del volumen de la voz; `None` = callarse.
     Voz(Option<i16>),
+    /// «velocidad», «tono» o «hablante» (0 = la siguiente voz; 1, 2… = esa).
+    Estilo(&'static str, i16),
+    Equipo(crate::robot_equipo::Tema),
 }
 
 fn llano(s: &str) -> String {
@@ -158,6 +161,10 @@ fn articulos(v: &[Palabra]) -> Vec<String> {
 
 /// Qué se pide, si es una de las órdenes conocidas. Lo demás es charla.
 pub fn entender(texto: &str) -> Option<Orden> {
+    orden(texto).or_else(|| crate::robot_equipo::tema(&llano(texto)).map(Orden::Equipo))
+}
+
+fn orden(texto: &str) -> Option<Orden> {
     let separado: String = texto
         .chars()
         .flat_map(|c| match c {
@@ -188,6 +195,27 @@ pub fn entender(texto: &str) -> Option<Orden> {
     }
     if limpio.contains("habla mas alto") || limpio.contains("sube la voz") {
         return Some(Orden::Voz(Some(10)));
+    }
+    for (frases, clave, cambio) in [
+        (&["habla mas rapido", "mas deprisa"][..], "velocidad", 15),
+        (
+            &["habla mas lento", "habla mas despacio"][..],
+            "velocidad",
+            -15,
+        ),
+        (&["mas agudo", "voz aguda"][..], "tono", 10),
+        (&["mas grave", "voz grave"][..], "tono", -10),
+        (&["voz de hombre"][..], "hablante", 1),
+        (&["voz de mujer"][..], "hablante", 2),
+        (
+            &["cambia la voz", "cambia de voz", "otra voz"][..],
+            "hablante",
+            0,
+        ),
+    ] {
+        if frases.iter().any(|f| limpio.contains(f)) {
+            return Some(Orden::Estilo(clave, cambio));
+        }
     }
     // El verbo manda solo si va al principio, quitando saludos y cortesías: «me gusta cuando
     // abres la ventana» es charla.
@@ -556,6 +584,16 @@ pub fn hacer(o: &Orden) -> Result<String, String> {
             fs::write(&r, format!("{antes}- {t}\n")).map_err(|e| e.to_string())?;
             format!("{} {t}", dos("Apuntado en Notas:", "Noted:"))
         }
+        Orden::Equipo(t) => crate::robot_equipo::responder(*t)?,
+        Orden::Estilo(clave, cambio) => {
+            let v = crate::robot::variar(clave, *cambio)?;
+            let que = match *clave {
+                "velocidad" => dos("Velocidad:", "Speed:"),
+                "tono" => dos("Tono:", "Pitch:"),
+                _ => dos("Voz:", "Voice:"),
+            };
+            format!("{que} {v}. {}", dos("¿Así mejor?", "Better?"))
+        }
         Orden::Voz(cambio) => {
             let ahora = i16::from(crate::robot::volumen(None)?);
             // Bajar nunca lo deja mudo: para eso está «cállate».
@@ -637,6 +675,12 @@ mod tests {
             ),
             ("¿Qué hora es?", Hora),
             ("¡Cállate!", Voz(None)),
+            ("pon voz de mujer", Estilo("hablante", 2)),
+            ("habla más despacio", Estilo("velocidad", -15)),
+            (
+                "¿cuánta RAM tengo?",
+                Equipo(crate::robot_equipo::Tema::Memoria),
+            ),
             ("habla más bajo", Voz(Some(-10))),
         ] {
             assert_eq!(entender(t), Some(o), "{t}");

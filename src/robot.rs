@@ -33,6 +33,11 @@ pub struct Ajustes {
     pub modelo_voz: String,
     /// De 0 (callado) a 100.
     pub volumen: u8,
+    /// Cuál de las voces que trae el modelo.
+    pub hablante: u8,
+    /// En tanto por ciento: 100 es lo normal.
+    pub velocidad: u8,
+    pub tono: u8,
 }
 
 impl Default for Ajustes {
@@ -45,8 +50,104 @@ impl Default for Ajustes {
             voz: String::new(),
             modelo_voz: String::new(),
             volumen: 25,
+            hablante: 0,
+            velocidad: 100,
+            tono: 100,
         }
     }
+}
+
+/// Lo que se sabe de la voz instalada, de su ficha `.onnx.json`.
+struct FichaVoz {
+    nombres: Vec<String>,
+    muestras: u32,
+}
+
+fn ficha_voz(a: &Ajustes) -> FichaVoz {
+    let v: serde_json::Value = fs::read_to_string(format!("{}.json", a.modelo_voz))
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or_default();
+    let mut voces: Vec<(i64, String)> = v["speaker_id_map"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter_map(|(k, i)| {
+            let nombre = match k.as_str() {
+                "M" => dos("Hombre", "Man").to_string(),
+                "F" => dos("Mujer", "Woman").to_string(),
+                otro => otro.to_string(),
+            };
+            Some((i.as_i64()?, nombre))
+        })
+        .collect();
+    voces.sort();
+    let mut nombres: Vec<String> = voces.into_iter().map(|(_, n)| n).take(200).collect();
+    if nombres.is_empty() {
+        nombres.push(dos("Única", "Only one").into());
+    }
+    FichaVoz {
+        nombres,
+        muestras: v["audio"]["sample_rate"].as_u64().unwrap_or(22050) as u32,
+    }
+}
+
+/// Nombre del modelo con el que piensa.
+pub fn nombre_modelo() -> String {
+    modelo(&cargar())
+        .ok()
+        .and_then(|p| p.file_stem().map(|n| n.to_string_lossy().into_owned()))
+        .unwrap_or_else(|| "—".into())
+}
+
+/// Ajustes que se ven en su ventana.
+pub fn ajustes_json() -> String {
+    let a = cargar();
+    let f = ficha_voz(&a);
+    serde_json::json!({
+        "volumen": a.volumen, "velocidad": a.velocidad, "tono": a.tono,
+        "hablante": a.hablante, "voces": f.nombres,
+        "modelo": nombre_modelo(), "equipo": crate::robot_equipo::resumen()
+    })
+    .to_string()
+}
+
+/// Cambia un ajuste de la voz; fuera de rango se queda en el límite.
+pub fn ajustar(clave: &str, valor: u8) -> Result<(), String> {
+    let mut a = cargar();
+    match clave {
+        "volumen" => a.volumen = valor.min(100),
+        "velocidad" => a.velocidad = valor.clamp(60, 180),
+        "tono" => a.tono = valor.clamp(70, 150),
+        "hablante" => a.hablante = valor.min((ficha_voz(&a).nombres.len() - 1) as u8),
+        _ => return Err("volumen | velocidad | tono | hablante".into()),
+    }
+    crate::biblioteca::guardar_json(&ruta_ajustes(), &a)
+}
+
+/// Suma a un ajuste y devuelve cómo queda; la voz cambia a la siguiente.
+pub fn variar(clave: &str, cambio: i16) -> Result<String, String> {
+    let a = cargar();
+    let ahora = match clave {
+        "velocidad" => a.velocidad,
+        "tono" => a.tono,
+        _ => {
+            let f = ficha_voz(&a);
+            let i = if cambio == 0 {
+                (a.hablante as usize + 1) % f.nombres.len()
+            } else {
+                (cambio as usize - 1).min(f.nombres.len() - 1)
+            };
+            ajustar("hablante", i as u8)?;
+            return Ok(f.nombres[i].clone());
+        }
+    };
+    ajustar(clave, (i16::from(ahora) + cambio).clamp(0, 255) as u8)?;
+    let a = cargar();
+    Ok(format!(
+        "{} %",
+        if clave == "tono" { a.tono } else { a.velocidad }
+    ))
 }
 
 /// Volumen de la voz; con un valor, lo cambia antes.
@@ -195,11 +296,15 @@ fn personalidad() -> String {
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
         .unwrap_or_default();
     format!(
-        "{} {fecha}.",
+        "{} {fecha}. {} {}. {} {}.",
         dos(
             "Eres un robot pequeño y simpático que vive en el escritorio de un ordenador con Linux. Hablas siempre en español de España, en una o dos frases cortas, con humor amable. Si te piden algo concreto, recuérdales cómo pedírtelo: «abre Spotify», «pon en YouTube…», «añade pan a la lista de la compra» o «apunta…». No sabes mirar el tiempo ni tocar otros archivos, y no dices que has hecho algo que no has hecho. Si no sabes algo, dilo y no te lo inventes. Si te piden un chiste, cuéntalo. Ahora es",
             "You are a small friendly robot living on the desktop of a Linux computer. Reply in one or two short sentences with gentle humour. If asked for something, remind them how: \"open Spotify\", \"play … on YouTube\" or \"add bread to the shopping list\". You cannot check the weather or touch other files, and never claim to have done something you have not. If you do not know something, say so. It is now",
-        )
+        ),
+        dos("Tu ordenador:", "Your computer:"),
+        crate::robot_equipo::resumen(),
+        dos("Tu modelo de IA:", "Your AI model:"),
+        nombre_modelo()
     )
 }
 
@@ -213,9 +318,16 @@ pub fn decir(texto: &str) -> Result<(), String> {
         .map(PathBuf::from)
         .ok_or("XDG_RUNTIME_DIR")?
         .join(format!("gea-robot-voz-{}.wav", std::process::id()));
-    let mut p = Command::new(&a.voz)
+    let ficha = ficha_voz(&a);
+    let mut c = Command::new(&a.voz);
+    if ficha.nombres.len() > 1 {
+        c.args(["--speaker", &a.hablante.to_string()]);
+    }
+    let mut p = c
         .arg("-m")
         .arg(&a.modelo_voz)
+        .arg("--length-scale")
+        .arg(format!("{:.2}", 100.0 / f32::from(a.velocidad.max(1))))
         .arg("-f")
         .arg(&wav)
         .stdin(Stdio::piped())
@@ -230,6 +342,9 @@ pub fn decir(texto: &str) -> Result<(), String> {
     }
     let bien = p.wait().is_ok_and(|s| s.success());
     if bien {
+        if a.tono != 100 {
+            cambiar_tono(&wav, f32::from(a.tono) / 100.0, ficha.muestras);
+        }
         let _ = Command::new("pw-play")
             .arg(format!("--volume={:.2}", f32::from(a.volumen) / 100.0))
             .arg(&wav)
@@ -237,6 +352,30 @@ pub fn decir(texto: &str) -> Result<(), String> {
     }
     let _ = fs::remove_file(&wav);
     Ok(())
+}
+
+/// Más agudo o más grave sin cambiar la velocidad. Sin ffmpeg, se queda como estaba.
+fn cambiar_tono(wav: &std::path::Path, tono: f32, muestras: u32) {
+    let nuevo = wav.with_extension("tono.wav");
+    let filtro = format!(
+        "asetrate={:.0},atempo={:.4},aresample={muestras}",
+        muestras as f32 * tono,
+        1.0 / tono
+    );
+    let bien = Command::new("ffmpeg")
+        .args(["-y", "-loglevel", "error", "-i"])
+        .arg(wav)
+        .args(["-af", &filtro])
+        .arg(&nuevo)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if bien {
+        let _ = fs::rename(&nuevo, wav);
+    } else {
+        let _ = fs::remove_file(&nuevo);
+    }
 }
 
 /// Pasa a texto una grabación del micrófono y la borra. Todo ocurre en este equipo.
