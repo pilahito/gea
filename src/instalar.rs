@@ -120,6 +120,21 @@ pub fn es_destino_local_bin(dir: &Path) -> bool {
             .is_some_and(|n| n == ".local")
 }
 
+/// Carpetas que pueden acompañar a `~/.config` en una misma instalación: `~/.local/bin` y, para
+/// los shells que viven un nivel más adentro, `~/.config/quickshell`.
+fn es_destino_alternativo(dir: &Path) -> bool {
+    es_destino_local_bin(dir) || dir.ends_with(".config/quickshell")
+}
+
+/// Carpeta principal de un plan: `~/.config` si algo va allí; si no, la del primer componente.
+fn raiz_de_plan(plan: &Plan) -> Option<&Path> {
+    let padres = || plan.pasos.iter().filter_map(|p| p.destino.parent());
+    padres()
+        .find(|d| !es_destino_alternativo(d))
+        .or_else(|| padres().find(|d| !es_destino_local_bin(d)))
+        .or_else(|| padres().next())
+}
+
 /// Decide si un componente debe aparecer marcado por defecto en el diálogo «Componentes».
 /// Desmarca carpetas sensibles (`systemd`, `autostart`) y elementos cuya dependencia no esté instalada.
 pub fn seleccionado_por_defecto(nombre: &str, faltantes: &[&str]) -> bool {
@@ -766,13 +781,7 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     if plan.pasos.is_empty() {
         return Err("No has seleccionado carpetas".into());
     }
-    let config = plan
-        .pasos
-        .iter()
-        .filter_map(|p| p.destino.parent())
-        .find(|dir| !es_destino_local_bin(dir))
-        .or_else(|| plan.pasos[0].destino.parent())
-        .ok_or("destino sin padre")?;
+    let config = raiz_de_plan(plan).ok_or("destino sin padre")?;
     if !config.exists() {
         fs::create_dir_all(config)
             .map_err(|e| format!("No se pudo crear {}: {e}", config.display()))?;
@@ -783,7 +792,7 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
     for p in &plan.pasos {
         let padre = p.destino.parent().ok_or("destino sin padre")?;
         let es_alt = padre != config;
-        if es_alt && !es_destino_local_bin(padre) {
+        if es_alt && !es_destino_alternativo(padre) {
             return Err(format!("Plan inválido: {}", p.destino.display()));
         }
         let n = p
@@ -795,7 +804,8 @@ pub fn aplicar(plan: &Plan, copia: &Path) -> Result<PathBuf, String> {
             && (plataforma::archivo_config(n) || es_destino_local_bin(padre));
         let dir_ok = tipo_real(&p.origen) == Some(true);
         if !nombre_seguro(n)
-            || !claves.insert((padre.to_path_buf(), n.to_string()))
+            // Lo alternativo comparte carpeta en la copia: dos iguales se pisarían.
+            || !claves.insert((es_alt, n.to_string()))
             || !(dir_ok || archivo_ok)
         {
             return Err(format!("Plan inválido: {}", p.destino.display()));
@@ -1041,7 +1051,7 @@ pub fn actualizar_hashes_instalados(copia: &Path, config: &Path) -> Result<(), S
         let destino = match &e.destino_dir {
             Some(d) => {
                 let dp = Path::new(d);
-                if !dp.is_absolute() || !es_destino_local_bin(dp) {
+                if !dp.is_absolute() || !es_destino_alternativo(dp) {
                     return Err("destino alternativo no válido en manifiesto".into());
                 }
                 dp.join(&e.nombre)
@@ -1063,11 +1073,7 @@ pub fn aplicar_con_hardware(
     copia: &Path,
     dir_hw: &Path,
 ) -> Result<(PathBuf, Option<crate::hardware::ResultadoInyeccion>), String> {
-    let config = plan
-        .pasos
-        .first()
-        .and_then(|p| p.destino.parent())
-        .ok_or("plan vacío o sin destino")?;
+    let config = raiz_de_plan(plan).ok_or("plan vacío o sin destino")?;
     let copia_creada = aplicar(plan, copia)?;
     if crate::hardware::detectar_compositor(config).is_none() {
         return Ok((copia_creada, None));
@@ -1116,7 +1122,7 @@ pub fn deshacer(copia: &Path, config: &Path) -> Result<(), String> {
                 let alt_dir = match &e.destino_dir {
                     Some(d) => {
                         let dp = PathBuf::from(d);
-                        if !dp.is_absolute() || !es_destino_local_bin(&dp) {
+                        if !dp.is_absolute() || !es_destino_alternativo(&dp) {
                             return Err("manifiesto no válido".into());
                         }
                         if existe(&dp) && !dir_real(&dp) {
@@ -1990,5 +1996,59 @@ mod pruebas {
         assert!(seleccionado_por_defecto("hypr", &faltantes));
         assert!(seleccionado_por_defecto("waybar", &faltantes));
         assert!(seleccionado_por_defecto("niri", &[]));
+    }
+
+    #[test]
+    fn instala_y_deshace_un_shell_junto_a_su_hyprland() {
+        let d = std::env::temp_dir().join(format!("gea-shell-hypr-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        let config = d.join(".config");
+        for (r, t) in [
+            (".config/hypr/hyprlock.conf", "viejo"),
+            (".config/quickshell/otro/shell.qml", "ajeno"),
+            ("repo/shell/shell.qml", "tema"),
+            ("repo/hypr/hyprlock.conf", "nuevo"),
+        ] {
+            fs::create_dir_all(d.join(r).parent().unwrap()).unwrap();
+            fs::write(d.join(r), t).unwrap();
+        }
+        let plan = Plan {
+            raiz_config: d.join("repo"),
+            pasos: vec![
+                Paso {
+                    origen: d.join("repo/shell"),
+                    destino: config.join("quickshell/tema"),
+                    reemplaza: false,
+                },
+                Paso {
+                    origen: d.join("repo/hypr"),
+                    destino: config.join("hypr"),
+                    reemplaza: true,
+                },
+            ],
+            plataformas: vec![],
+            sesiones_faltan: vec![],
+            dudosas: vec![],
+            de_sistema: vec![],
+            motores: vec![],
+            motores_faltan: vec![],
+        };
+        let copia = aplicar(&plan, &d.join("copias/c")).unwrap();
+        assert!(config.join("quickshell/tema/shell.qml").is_file());
+        assert_eq!(
+            fs::read_to_string(config.join("hypr/hyprlock.conf")).unwrap(),
+            "nuevo"
+        );
+        let destino = destino_copia(&copia).unwrap();
+        assert_eq!(destino, config);
+        actualizar_hashes_instalados(&copia, &destino).unwrap();
+        deshacer(&copia, &destino).unwrap();
+        assert!(!config.join("quickshell/tema").exists());
+        assert!(config.join("quickshell/otro/shell.qml").is_file());
+        assert_eq!(
+            fs::read_to_string(config.join("hypr/hyprlock.conf")).unwrap(),
+            "viejo"
+        );
+        fs::remove_dir_all(&d).unwrap();
     }
 }
