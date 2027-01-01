@@ -54,6 +54,7 @@ pub mod personalizacion;
 pub mod preview;
 pub mod previews;
 pub mod relevo;
+pub mod robot;
 pub mod rollback;
 pub mod rutas;
 pub mod servicios;

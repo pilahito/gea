@@ -691,8 +691,13 @@ pub fn aplicar(
     let config = plan
         .pasos
         .iter()
-        .filter_map(|p| p.destino.parent())
-        .find(|d| d.ends_with(".config"))
+        // También los que van más adentro, como `.config/quickshell/<tema>`.
+        .find_map(|p| {
+            p.destino
+                .ancestors()
+                .skip(1)
+                .find(|d| d.ends_with(".config"))
+        })
         .map(Path::to_path_buf);
     let tmp = match &config {
         Some(c) => base_para_panel(plan, c)?,

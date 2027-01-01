@@ -11,7 +11,7 @@ use crate::{
     importar, instalar, juego, paquetes,
     plataforma::{detectar_plataformas, sesion_instalada},
     proveedores::FUENTES,
-    rollback,
+    robot, rollback,
     rotar::{decidir, Decision},
     traductor, ventanas,
 };
@@ -44,6 +44,8 @@ pub enum AccionCli {
     Desktop(Vec<String>),
     /// Cursor del ratón: `list`, `use <nombre>`, `get <proyecto> <paquete>` o `undo`.
     Cursor(Vec<String>),
+    /// Charla con la mascota: mensajes en JSON, o `setup <motor> <modelo>`.
+    Robot(Vec<String>),
     Colors(Vec<String>),
     Shells(Vec<String>),
     Window(Vec<String>),
@@ -142,6 +144,7 @@ pub fn parsear_args(args: &[String]) -> Result<AccionCli, String> {
                 Ok(AccionCli::Save(nombre))
             }
         }
+        "robot" => Ok(AccionCli::Robot(resto)),
         "cursor" => Ok(AccionCli::Cursor(resto)),
         "desktop" | "escritorio" => Ok(AccionCli::Desktop(resto)),
         "colors" | "colores" => Ok(AccionCli::Colors(resto)),
@@ -179,6 +182,7 @@ SUBCOMANDOS:\n\
   demo <id|carpeta> [--monitor M] Prueba un proyecto en una ventana aislada\n\
   save <nombre>                   Guarda el escritorio actual y sus fondos (alias: guardar)\n\
   cursor <list|use|get|undo>      Cursores del ratón\n\
+  robot <json>                    Charla con la mascota (IA local)\n\
   desktop <on|off|list>           Iconos de la carpeta Escritorio (alias: escritorio)\n\
   pause                           Comprueba si hay un juego abierto (alias: pausa)\n\
   colors <dir> [color]            Analiza colores dominantes de fondos (alias: colores)\n\
@@ -207,6 +211,7 @@ SUBCOMMANDS:\n\
   demo <id|folder> [--monitor M]  Try a project in an isolated window\n\
   save <name>                     Save the current desktop and its wallpapers\n\
   cursor <list|use|get|undo>      Mouse cursors\n\
+  robot <json>                    Chat with the desktop pet (local AI)\n\
   desktop <on|off|list>           Desktop folder icons (alias: escritorio)\n\
   pause                           Check whether a game is currently running\n\
   colors <dir> [color]            Analyze dominant colors in wallpapers\n\
@@ -265,6 +270,11 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
         AccionCli::Translate(a) => cmd_translate(&a, es),
         AccionCli::Desktop(a) => cmd_desktop(&a),
         AccionCli::Cursor(a) => cmd_cursor(&a),
+        AccionCli::Robot(a) => match a.as_slice() {
+            [s, motor, modelo] if s == "setup" => robot::configurar(motor, modelo),
+            [json] => robot::hablar(json).map(|t| println!("{t}")),
+            _ => Err("gea robot '<JSON>' | gea robot setup <llama-server> <modelo.gguf>".into()),
+        },
     }
 }
 
@@ -324,7 +334,29 @@ fn cmd_desktop(a: &[String]) -> Result<(), String> {
             println!("{}", serde_json::to_string(&l).map_err(|e| e.to_string())?);
             Ok(())
         }
-        _ => Err("gea desktop <on|off|list>".into()),
+        Some("mkdir") if a.len() == 2 => escritorio::crear_carpeta(&escritorio::carpeta(), &a[1]),
+        Some("rename") if a.len() == 3 => escritorio::renombrar(
+            &escritorio::carpeta(),
+            Path::new(&a[1]),
+            &a[2],
+            idioma::idioma_interfaz().codigo(),
+        ),
+        Some("margin") if a.len() == 2 => {
+            let ruta = decoracion::ruta_ajustes();
+            let mut d = decoracion::cargar_ajustes(&ruta);
+            d.iconos_margen = a[1]
+                .parse()
+                .ok()
+                .filter(|m| *m <= 2000)
+                .ok_or("gea desktop margin <0-2000>")?;
+            decoracion::guardar_ajustes(&ruta, &d)?;
+            if d.iconos_escritorio {
+                escritorio::mostrar()
+            } else {
+                Ok(())
+            }
+        }
+        _ => Err("gea desktop <on|off|list|mkdir NOMBRE|rename RUTA NOMBRE|margin PÍXELES>".into()),
     }
 }
 

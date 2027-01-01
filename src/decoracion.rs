@@ -54,6 +54,8 @@ pub struct Ajustes {
     pub personales: bool,
     /// Mostrar la carpeta Escritorio sobre el fondo.
     pub iconos_escritorio: bool,
+    /// Hueco por encima de los iconos, para no tapar los widgets del tema.
+    pub iconos_margen: u32,
 }
 
 impl Default for Ajustes {
@@ -63,6 +65,7 @@ impl Default for Ajustes {
             dock: true,
             personales: true,
             iconos_escritorio: false,
+            iconos_margen: 16,
         }
     }
 }
@@ -754,6 +757,7 @@ mod pruebas {
                 dock: true,
                 personales: true,
                 iconos_escritorio: true,
+                iconos_margen: 200,
             },
         )
         .unwrap();
@@ -763,7 +767,8 @@ mod pruebas {
                 botones: false,
                 dock: true,
                 personales: true,
-                iconos_escritorio: true
+                iconos_escritorio: true,
+                iconos_margen: 200
             }
         );
         fs::write(&r, "no es json").unwrap();

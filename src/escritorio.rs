@@ -167,6 +167,13 @@ pub fn mostrar() -> Result<(), String> {
         "GEA_BINARIO",
         std::env::current_exe().map_err(|e| e.to_string())?,
     );
+    c.env(
+        "GEA_ICONOS_MARGEN",
+        decoracion::cargar_ajustes(&decoracion::ruta_ajustes())
+            .iconos_margen
+            .to_string(),
+    );
+    c.env("GEA_IDIOMA", crate::idioma::idioma_interfaz().codigo());
     if let Some(tema) = Command::new("gsettings")
         .args(["get", "org.gnome.desktop.interface", "icon-theme"])
         .output()
@@ -184,6 +191,61 @@ pub fn mostrar() -> Result<(), String> {
         .status()
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Nombre para un archivo nuevo o renombrado: nunca una ruta.
+fn nombre_valido(n: &str) -> Result<&str, String> {
+    let n = n.trim();
+    if n.is_empty() || n.len() > 200 || n.starts_with('.') || n.contains(['/', '\0', '\n']) {
+        return Err(dos("Ese nombre no vale.", "That name is not valid.").into());
+    }
+    Ok(n)
+}
+
+pub fn crear_carpeta(dir: &Path, nombre: &str) -> Result<(), String> {
+    fs::create_dir(dir.join(nombre_valido(nombre)?)).map_err(|e| e.to_string())
+}
+
+/// Cambia el nombre de un elemento del escritorio. En un acceso directo cambia el que se ve,
+/// no el del archivo, para que siga funcionando.
+pub fn renombrar(dir: &Path, ruta: &Path, nombre: &str, idioma: &str) -> Result<(), String> {
+    let nombre = nombre_valido(nombre)?;
+    if ruta.parent() != Some(dir) || fs::symlink_metadata(ruta).is_err() {
+        return Err(dos(
+            "Eso no está en el escritorio.",
+            "That is not on the desktop.",
+        )
+        .into());
+    }
+    if ruta.extension().is_some_and(|e| e == "desktop") {
+        let t = fs::read_to_string(ruta).map_err(|e| e.to_string())?;
+        return fs::write(ruta, con_nombre(&t, nombre, idioma)).map_err(|e| e.to_string());
+    }
+    let destino = dir.join(nombre);
+    if fs::symlink_metadata(&destino).is_ok() {
+        return Err(dos("Ya hay algo con ese nombre.", "That name is taken.").into());
+    }
+    fs::rename(ruta, destino).map_err(|e| e.to_string())
+}
+
+/// Ficha `.desktop` con otro nombre visible; las acciones de otras secciones no cambian.
+fn con_nombre(texto: &str, nombre: &str, idioma: &str) -> String {
+    let local = format!("Name[{idioma}]");
+    let mut dentro = false;
+    texto
+        .lines()
+        .map(|l| {
+            if l.trim_start().starts_with('[') {
+                dentro = l.trim() == "[Desktop Entry]";
+            }
+            match l.split_once('=') {
+                Some((k, _)) if dentro && (k.trim() == "Name" || k.trim() == local) => {
+                    format!("{k}={nombre}\n")
+                }
+                _ => format!("{l}\n"),
+            }
+        })
+        .collect()
 }
 
 /// `hyprland.lua` con (o sin) la línea que enciende los iconos al iniciar sesión.
@@ -256,6 +318,29 @@ mod tests {
         assert!(!l[1].lanzar, "sin permiso de ejecución no se lanza");
         fs::set_permissions(&app, fs::Permissions::from_mode(0o755)).unwrap();
         assert!(listar(&d, "en")[1].lanzar);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn renombra_sin_salir_de_la_carpeta_ni_pisar_nada() {
+        let d = std::env::temp_dir().join(format!("gea-renombra-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(&d).unwrap();
+        crear_carpeta(&d, "Uno").unwrap();
+        crear_carpeta(&d, "Dos").unwrap();
+        assert!(crear_carpeta(&d, "../fuera").is_err());
+        assert!(renombrar(&d, &d.join("Uno"), "Dos", "es").is_err());
+        assert!(renombrar(&d, Path::new("/etc/hosts"), "x", "es").is_err());
+        renombrar(&d, &d.join("Uno"), "Tres", "es").unwrap();
+        assert!(d.join("Tres").is_dir());
+        assert_eq!(
+            con_nombre(
+                "[Desktop Entry]\nName=A\nName[es]=B\n[Desktop Action x]\nName=C\n",
+                "Z",
+                "es"
+            ),
+            "[Desktop Entry]\nName=Z\nName[es]=Z\n[Desktop Action x]\nName=C\n"
+        );
         fs::remove_dir_all(&d).unwrap();
     }
 
