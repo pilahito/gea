@@ -62,6 +62,8 @@ pub struct Ajustes {
     pub fondo_del_tema: bool,
     /// La tecla Impr hace siempre la captura de Gea.
     pub captura: bool,
+    /// SUPER+W y SUPER+coma abren el panel de fondos y estilo de Gea.
+    pub panel: bool,
 }
 
 impl Default for Ajustes {
@@ -75,6 +77,7 @@ impl Default for Ajustes {
             dock_esconder: true,
             fondo_del_tema: true,
             captura: true,
+            panel: true,
         }
     }
 }
@@ -769,6 +772,7 @@ mod pruebas {
                 iconos_margen: 200,
                 dock_esconder: false,
                 fondo_del_tema: false,
+                panel: false,
                 captura: false,
             },
         )
@@ -783,6 +787,7 @@ mod pruebas {
                 iconos_margen: 200,
                 dock_esconder: false,
                 fondo_del_tema: false,
+                panel: false,
                 captura: false
             }
         );

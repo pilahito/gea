@@ -69,90 +69,18 @@ fn carpetas_completas(cfg: &ConfigFondos) -> Vec<PathBuf> {
     out
 }
 
-/// Dos cuadrículas piden a la vez la misma miniatura: se crean de una en una.
-static TURNO: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Miniatura ligera de una imagen: cargar los originales (4K) congelaría la ventana. Se hacen
-/// de una en una. Si no se puede crear, vale el original.
-fn thumb_imagen_cache(ruta: &std::path::Path) -> PathBuf {
-    let modificada = fs::metadata(ruta)
-        .and_then(|m| m.modified())
-        .ok()
-        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-        .map_or(0, |d| d.as_secs());
-    let clave = gea::sha256::sha256_bytes(format!("{}|{modificada}", ruta.display()).as_bytes());
-    let dir = rutas::dir_previews();
-    let dest = dir.join(format!("fondo-{}.jpg", &clave[..16.min(clave.len())]));
-    let _turno = TURNO.lock();
-    if fs::symlink_metadata(&dest).is_ok_and(|m| m.is_file()) {
-        return dest;
-    }
-    let _ = fs::create_dir_all(&dir);
-    let tmp = dest.with_extension("tmp");
-    let hecha = gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(ruta, 480, 270, true)
-        .and_then(|p| p.savev(&tmp, "jpeg", &[("quality", "85")]))
-        .is_ok();
-    if hecha && fs::rename(&tmp, &dest).is_ok() {
-        dest
-    } else {
-        ruta.to_path_buf()
-    }
-}
-
-fn thumb_video_cache(item: &ItemFondo) -> Option<PathBuf> {
-    let dir = rutas::dir_previews();
-    let _ = fs::create_dir_all(&dir);
-    let clave = gea::sha256::sha256_bytes(item.ruta.to_string_lossy().as_bytes());
-    let dest = dir.join(format!("video-{}.jpg", &clave[..16.min(clave.len())]));
-    if fs::symlink_metadata(&dest).is_ok_and(|m| m.file_type().is_symlink()) {
-        return None;
-    }
-    let _turno = TURNO.lock();
-    if dest.is_file() {
-        return Some(dest);
-    }
-    let tmp = dir.join(format!(".video-{}.tmp.jpg", &clave[..16.min(clave.len())]));
-    let ok = std::process::Command::new("ffmpeg")
-        .args([
-            "-y",
-            "-loglevel",
-            "error",
-            "-ss",
-            "1",
-            "-i",
-            &item.ruta.to_string_lossy(),
-            "-vframes",
-            "1",
-            "-vf",
-            "scale=480:-1",
-            &tmp.to_string_lossy(),
-        ])
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .is_ok_and(|s| s.success());
-    if ok && tmp.is_file() {
-        if fs::rename(&tmp, &dest).is_ok() {
-            return Some(dest);
-        }
-        let _ = fs::remove_file(&tmp);
-    }
-    None
-}
-
 fn crear_miniatura(item: &ItemFondo) -> gtk4::AspectFrame {
     let pic = Picture::new();
     pic.set_size_request(-1, 118);
     pic.set_can_shrink(true);
     pic.add_css_class("gea-preview-box");
     if item.tipo == TipoFondo::Imagen {
-        let ruta = item.ruta.clone();
+        let it = item.clone();
         let debil = pic.downgrade();
         fondo_bg(
-            move || thumb_imagen_cache(&ruta),
+            move || fondos::miniatura(&it),
             move |p| {
-                if let Some(pic) = debil.upgrade() {
+                if let (Some(pic), Some(p)) = (debil.upgrade(), p) {
                     pic.set_filename(Some(&p));
                 }
             },
@@ -161,7 +89,7 @@ fn crear_miniatura(item: &ItemFondo) -> gtk4::AspectFrame {
         let it_bg = item.clone();
         let pic_c = pic.clone();
         fondo_bg(
-            move || thumb_video_cache(&it_bg),
+            move || fondos::miniatura(&it_bg),
             move |opt| {
                 if let Some(p) = opt {
                     pic_c.set_filename(Some(&p));

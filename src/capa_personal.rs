@@ -253,6 +253,11 @@ pub fn escribir(
             lua.push_str(&lua_captura(&exe));
         }
     }
+    if ajustes.panel && !d.demo && crate::estilo::panel_disponible() {
+        if let Ok(exe) = std::env::current_exe() {
+            lua.push_str(&crate::estilo::lua_atajos(&exe));
+        }
+    }
     if botones {
         if let Some(so) = &plugin {
             let carga = if d.demo {
@@ -295,6 +300,7 @@ pub fn escribir(
     let sin_inicio = actual.strip_prefix(INICIO).unwrap_or(&actual);
     let nuevo = decoracion::poner_bloque(sin_inicio, &d.visible.join(CAPA))?;
     let nuevo = crate::escritorio::con_inicio(&nuevo, ajustes.iconos_escritorio && !d.demo);
+    let nuevo = crate::estilo::con_linea(&nuevo, !d.demo && crate::estilo::sigue_al_tema());
     fs::write(&principal, format!("{INICIO}{nuevo}")).map_err(|e| e.to_string())?;
     Ok(avisos)
 }
@@ -809,6 +815,7 @@ pub fn restaurar_shell(copia: &Path) {
 /// Arranca en vivo el tema recién instalado, sin cerrar la sesión.
 fn poner_en_marcha(repo: &Path, config: &Path, copia: &Path) -> Vec<String> {
     let mut avisos = Vec::new();
+    crate::estilo::olvidar_colores();
     if let Err(e) = relevo::apagar_y_anotar(config, copia) {
         avisos.push(e);
     }

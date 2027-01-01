@@ -585,6 +585,37 @@ fn panel_ajustes_visuales() -> GBox {
             }
         });
     }
+    let cb_panel = gtk4::CheckButton::with_label(gea::idioma::dos(
+        "SUPER + W abre los fondos y SUPER + coma el estilo, con todos los temas",
+        "SUPER + W opens wallpapers and SUPER + comma the style, with every theme",
+    ));
+    cb_panel.set_active(dec_rc.borrow().panel);
+    {
+        let d = dec_rc.clone();
+        let e = est_dec.clone();
+        cb_panel.connect_toggled(move |cb| {
+            d.borrow_mut().panel = cb.is_active();
+            match gea::decoracion::guardar_ajustes(&gea::decoracion::ruta_ajustes(), &d.borrow()) {
+                Ok(()) => e.set_label(gea::idioma::dos(
+                    "Preferencia guardada. Se usará al aplicar el próximo tema.",
+                    "Preference saved. It will be used for the next theme.",
+                )),
+                Err(err) => e.set_label(&err),
+            }
+        });
+    }
+    let btn_panel = Button::with_label(gea::idioma::dos(
+        "Abrir el panel de fondos y estilo",
+        "Open the wallpaper and style panel",
+    ));
+    {
+        let e = est_dec.clone();
+        btn_panel.connect_clicked(move |_| {
+            if let Err(err) = gea::estilo::panel("estilo") {
+                e.set_label(&err);
+            }
+        });
+    }
     let cb_iconos = gtk4::CheckButton::with_label(gea::idioma::dos(
         "Mostrar mis iconos y carpetas en el escritorio",
         "Show my icons and folders on the desktop",
@@ -644,6 +675,8 @@ fn panel_ajustes_visuales() -> GBox {
     card_dec.append(&cb_esconder);
     card_dec.append(&cb_fondo);
     card_dec.append(&cb_captura);
+    card_dec.append(&cb_panel);
+    card_dec.append(&btn_panel);
     card_dec.append(&cb_iconos);
     card_dec.append(&cb_dec_botones);
     card_dec.append(&cb_dec_dock);

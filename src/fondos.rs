@@ -287,6 +287,63 @@ fn nombre_proyecto_we(dir: &Path) -> Option<String> {
         .or_else(|| dir.file_name().map(|s| s.to_string_lossy().into_owned()))
 }
 
+/// Dos sitios piden a la vez la misma miniatura: se crean de una en una.
+static TURNO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Miniatura ligera (480 px) guardada en la caché: cargar los originales en 4K congelaría la
+/// ventana. Para una imagen que no se puede reducir vale el original.
+pub fn miniatura(item: &ItemFondo) -> Option<PathBuf> {
+    let imagen = item.tipo == TipoFondo::Imagen;
+    if item.tipo == TipoFondo::EscenaWallpaperEngine {
+        return None;
+    }
+    let modificada = fs::metadata(&item.ruta)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| d.as_secs());
+    let clave =
+        crate::sha256::sha256_bytes(format!("{}|{modificada}", item.ruta.display()).as_bytes());
+    let dir = rutas::dir_previews();
+    let _ = fs::create_dir_all(&dir);
+    let base = format!(
+        "{}-{}",
+        if imagen { "fondo" } else { "video" },
+        &clave[..16.min(clave.len())]
+    );
+    let dest = dir.join(format!("{base}.jpg"));
+    let _turno = TURNO.lock();
+    if fs::symlink_metadata(&dest).is_ok_and(|m| m.is_file()) {
+        return Some(dest);
+    }
+    // El nombre temporal lleva el proceso: el panel y la ventana pueden crearla a la vez.
+    let tmp = dir.join(format!(".{base}-{}.tmp.jpg", std::process::id()));
+    let hecha = if imagen {
+        gtk4::gdk_pixbuf::Pixbuf::from_file_at_scale(&item.ruta, 480, 270, true)
+            .and_then(|p| p.savev(&tmp, "jpeg", &[("quality", "85")]))
+            .is_ok()
+    } else {
+        ["1", "0"].iter().any(|segundo| {
+            Command::new("ffmpeg")
+                .args(["-y", "-loglevel", "error", "-ss", segundo, "-i"])
+                .arg(&item.ruta)
+                .args(["-vframes", "1", "-vf", "scale=480:-1"])
+                .arg(&tmp)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+                && tmp.is_file()
+        })
+    };
+    if hecha && fs::rename(&tmp, &dest).is_ok() {
+        return Some(dest);
+    }
+    let _ = fs::remove_file(&tmp);
+    imagen.then(|| item.ruta.clone())
+}
+
 /// Escanea carpetas locales (1 nivel de subcarpetas) ignorando symlinks y deduplicando rutas.
 pub fn escanear_fondos(carpetas: &[PathBuf]) -> Vec<ItemFondo> {
     let mut vistas = BTreeSet::new();

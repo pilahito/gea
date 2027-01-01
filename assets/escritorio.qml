@@ -58,6 +58,39 @@ ShellRoot {
             color: "transparent"
             WlrLayershell.layer: WlrLayer.Bottom
             WlrLayershell.namespace: "gea-escritorio"
+            // Algunos temas ponen después un adorno a pantalla completa que se queda con el ratón:
+            // los iconos se vuelven a colocar encima.
+            visible: !subiendo
+            property bool subiendo: false
+            Timer {
+                interval: 4000
+                running: true
+                repeat: true
+                triggeredOnStart: true
+                onTriggered: capas.running = true
+            }
+            Timer {
+                id: vuelve
+                interval: 60
+                onTriggered: ventana.subiendo = false
+            }
+            Process {
+                id: capas
+                command: ["/usr/bin/hyprctl", "layers", "-j"]
+                stdout: StdioCollector {
+                    onStreamFinished: {
+                        try {
+                            const l = JSON.parse(text)[ventana.screen.name].levels["1"];
+                            const yo = l.findIndex(c => c.namespace === "gea-escritorio");
+                            const tapa = c => c.namespace !== "gea-escritorio" && c.w * c.h > ventana.screen.width * ventana.screen.height / 2;
+                            if (yo >= 0 && l.slice(yo + 1).some(tapa)) {
+                                ventana.subiendo = true;
+                                vuelve.start();
+                            }
+                        } catch (e) {}
+                    }
+                }
+            }
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
             anchors {
                 top: true
