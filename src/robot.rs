@@ -25,6 +25,20 @@ pub struct Ajustes {
     pub motor: String,
     /// Ruta del modelo `.gguf`; vacía = el más ligero de los descargados en Gea.
     pub modelo: String,
+    /// `whisper-cli` y su modelo, para el micrófono. Vacíos = sin voz.
+    pub oido: String,
+    pub modelo_oido: String,
+    /// `piper` y una voz `.onnx`, para contestar en voz alta. Vacíos = solo texto.
+    pub voz: String,
+    pub modelo_voz: String,
+}
+
+/// Lo que se puede configurar: cada parte es un programa y su modelo.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Parte {
+    Cabeza,
+    Oido,
+    Voz,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,16 +59,20 @@ fn cargar() -> Ajustes {
 }
 
 /// Elige motor y modelo. Se comprueba que existan antes de guardarlos.
-pub fn configurar(motor: &str, modelo: &str) -> Result<(), String> {
+pub fn configurar(motor: &str, modelo: &str, parte: Parte) -> Result<(), String> {
     for r in [motor, modelo] {
         if !PathBuf::from(r).is_file() {
             return Err(format!("{r}?"));
         }
     }
-    let a = Ajustes {
-        motor: motor.into(),
-        modelo: modelo.into(),
+    let mut a = cargar();
+    let (p, m) = match parte {
+        Parte::Cabeza => (&mut a.motor, &mut a.modelo),
+        Parte::Oido => (&mut a.oido, &mut a.modelo_oido),
+        Parte::Voz => (&mut a.voz, &mut a.modelo_voz),
     };
+    *p = motor.into();
+    *m = modelo.into();
     crate::biblioteca::guardar_json(&ruta_ajustes(), &a)
 }
 
@@ -153,10 +171,93 @@ fn personalidad() -> String {
     format!(
         "{} {fecha}.",
         dos(
-            "Eres un robot pequeño y simpático que vive en el escritorio de un ordenador con Linux. Hablas siempre en español de España, en una o dos frases cortas, con humor amable. Lo único que sabes hacer es charlar: no puedes poner música, mirar el tiempo, buscar en internet, tocar archivos ni abrir programas, y nunca ofreces hacerlo. Si no sabes algo, dilo y no te lo inventes. Si te piden un chiste, cuéntalo. Ahora es",
-            "You are a small friendly robot living on the desktop of a Linux computer. Reply in one or two short sentences with gentle humour. All you can do is chat: you cannot play music, check the weather, search the internet, touch files or open programs, and you never offer to. If you do not know something, say so. It is now",
+            "Eres un robot pequeño y simpático que vive en el escritorio de un ordenador con Linux. Hablas siempre en español de España, en una o dos frases cortas, con humor amable. Si te piden algo concreto, recuérdales cómo pedírtelo: «abre Spotify», «pon en YouTube…», «añade pan a la lista de la compra» o «apunta…». No sabes mirar el tiempo ni tocar otros archivos, y no dices que has hecho algo que no has hecho. Si no sabes algo, dilo y no te lo inventes. Si te piden un chiste, cuéntalo. Ahora es",
+            "You are a small friendly robot living on the desktop of a Linux computer. Reply in one or two short sentences with gentle humour. If asked for something, remind them how: \"open Spotify\", \"play … on YouTube\" or \"add bread to the shopping list\". You cannot check the weather or touch other files, and never claim to have done something you have not. If you do not know something, say so. It is now",
         )
     )
+}
+
+/// Dice un texto en voz alta. Sin voz configurada no hace nada.
+pub fn decir(texto: &str) -> Result<(), String> {
+    let a = cargar();
+    if a.voz.is_empty() || a.modelo_voz.is_empty() {
+        return Ok(());
+    }
+    let wav = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .ok_or("XDG_RUNTIME_DIR")?
+        .join(format!("gea-robot-voz-{}.wav", std::process::id()));
+    let mut p = Command::new(&a.voz)
+        .arg("-m")
+        .arg(&a.modelo_voz)
+        .arg("-f")
+        .arg(&wav)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    if let Some(mut e) = p.stdin.take() {
+        // Una sola línea: Piper lee cada línea como un audio distinto.
+        let linea = texto.split_whitespace().collect::<Vec<_>>().join(" ");
+        let _ = writeln!(e, "{linea}");
+    }
+    let bien = p.wait().is_ok_and(|s| s.success());
+    if bien {
+        let _ = Command::new("pw-play").arg(&wav).status();
+    }
+    let _ = fs::remove_file(&wav);
+    Ok(())
+}
+
+/// Pasa a texto una grabación del micrófono y la borra. Todo ocurre en este equipo.
+pub fn escuchar(wav: &str) -> Result<String, String> {
+    let wav = PathBuf::from(wav);
+    let r = transcribir(&wav);
+    let _ = fs::remove_file(&wav);
+    r
+}
+
+fn transcribir(wav: &std::path::Path) -> Result<String, String> {
+    // Solo la grabación que hace la mascota, en la carpeta privada de la sesión.
+    let sesion = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+    if wav.parent() != sesion.as_deref() || wav.extension().is_none_or(|e| e != "wav") {
+        return Err("gea robot hear $XDG_RUNTIME_DIR/<x>.wav".into());
+    }
+    let a = cargar();
+    if a.oido.is_empty() || a.modelo_oido.is_empty() {
+        return Err(dos(
+            "Aún no tengo oído: falta whisper.cpp.",
+            "I can't hear yet: whisper.cpp is missing.",
+        )
+        .into());
+    }
+    let o = Command::new("nice")
+        .arg(&a.oido)
+        .arg("-m")
+        .arg(&a.modelo_oido)
+        .args(["-l", crate::idioma::idioma_interfaz().codigo()])
+        // Con ejemplos de lo que se le suele pedir, acierta mucho más.
+        .args([
+            "--prompt",
+            dos(
+                "Abre Spotify. Pon en YouTube un vídeo. Añade leche y pan a la lista de la compra. Apunta una nota.",
+                "Open Spotify. Play a video on YouTube. Add milk and bread to the shopping list.",
+            ),
+        ])
+        .args(["-t", "4", "-nt", "-np", "-f"])
+        .arg(wav)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|e| e.to_string())?;
+    let t = String::from_utf8_lossy(&o.stdout);
+    let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+    // Con silencio, Whisper escribe acotaciones como «[Música]» o «(Silencio)».
+    if t.is_empty() || t.starts_with(['[', '(', '*']) {
+        return Err(dos("No te he oído bien.", "I didn't catch that.").into());
+    }
+    Ok(t)
 }
 
 /// Conversación que se manda: la personalidad y los últimos mensajes válidos.
@@ -188,6 +289,12 @@ fn preparar(mensajes: Vec<Mensaje>) -> Result<Vec<Mensaje>, String> {
 pub fn hablar(json: &str) -> Result<String, String> {
     let mensajes: Vec<Mensaje> = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let mensajes = preparar(mensajes)?;
+    if let Some(orden) = mensajes
+        .last()
+        .and_then(|m| crate::robot_ordenes::entender(&m.content))
+    {
+        return crate::robot_ordenes::hacer(&orden);
+    }
     despertar()?;
     let cuerpo = serde_json::json!({
         "messages": mensajes, "max_tokens": 160, "temperature": 0.7, "stream": false

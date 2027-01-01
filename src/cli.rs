@@ -271,7 +271,17 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
         AccionCli::Desktop(a) => cmd_desktop(&a),
         AccionCli::Cursor(a) => cmd_cursor(&a),
         AccionCli::Robot(a) => match a.as_slice() {
-            [s, motor, modelo] if s == "setup" => robot::configurar(motor, modelo),
+            [s, programa, modelo] if s == "setup" => {
+                robot::configurar(programa, modelo, robot::Parte::Cabeza)
+            }
+            [s, programa, modelo] if s == "setup-hearing" => {
+                robot::configurar(programa, modelo, robot::Parte::Oido)
+            }
+            [s, programa, modelo] if s == "setup-voice" => {
+                robot::configurar(programa, modelo, robot::Parte::Voz)
+            }
+            [s, texto] if s == "speak" => robot::decir(texto),
+            [s, wav] if s == "hear" => robot::escuchar(wav).map(|t| println!("{t}")),
             [json] => robot::hablar(json).map(|t| println!("{t}")),
             _ => Err("gea robot '<JSON>' | gea robot setup <llama-server> <modelo.gguf>".into()),
         },

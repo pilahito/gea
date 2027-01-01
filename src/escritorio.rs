@@ -113,7 +113,7 @@ fn icono_de(ruta: &Path, idioma: &str) -> Option<(u8, Icono)> {
 }
 
 /// Valor de una clave en la sección `[Desktop Entry]`.
-fn campo(texto: &str, clave: &str) -> Option<String> {
+pub fn campo(texto: &str, clave: &str) -> Option<String> {
     texto
         .lines()
         .skip_while(|l| l.trim() != "[Desktop Entry]")
