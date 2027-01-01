@@ -142,12 +142,13 @@ fn nvidia() -> Option<(u32, u32, u64)> {
             "--format=csv,noheader,nounits",
         ],
     );
-    let mut v = t.lines().next()?.split(", ");
-    Some((
-        v.next()?.trim().parse().ok()?,
-        v.next()?.trim().parse().ok()?,
-        v.next()?.trim().parse().ok()?,
-    ))
+    // Algunos controladores dan decimales.
+    let mut v = t
+        .lines()
+        .next()?
+        .split(", ")
+        .map(|n| n.trim().parse::<f64>().ok());
+    Some((v.next()?? as u32, v.next()?? as u32, v.next()?? as u64))
 }
 
 fn grafica(hw: &ia_local::HardwareIa) -> String {
