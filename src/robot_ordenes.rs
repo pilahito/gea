@@ -20,6 +20,8 @@ pub enum Orden {
     ListaLeer,
     Nota(String),
     Hora,
+    /// Cambio del volumen de la voz; `None` = callarse.
+    Voz(Option<i16>),
 }
 
 fn llano(s: &str) -> String {
@@ -174,6 +176,18 @@ pub fn entender(texto: &str) -> Option<Orden> {
     let limpio = llano(texto);
     if limpio.contains("que hora") || limpio.contains("what time") {
         return Some(Orden::Hora);
+    }
+    if matches!(
+        limpio.trim_matches(|c: char| !c.is_alphanumeric()),
+        "callate" | "silencio" | "no hables" | "shut up"
+    ) {
+        return Some(Orden::Voz(None));
+    }
+    if limpio.contains("habla mas bajo") || limpio.contains("baja la voz") {
+        return Some(Orden::Voz(Some(-10)));
+    }
+    if limpio.contains("habla mas alto") || limpio.contains("sube la voz") {
+        return Some(Orden::Voz(Some(10)));
     }
     // El verbo manda solo si va al principio, quitando saludos y cortesías: «me gusta cuando
     // abres la ventana» es charla.
@@ -542,6 +556,17 @@ pub fn hacer(o: &Orden) -> Result<String, String> {
             fs::write(&r, format!("{antes}- {t}\n")).map_err(|e| e.to_string())?;
             format!("{} {t}", dos("Apuntado en Notas:", "Noted:"))
         }
+        Orden::Voz(cambio) => {
+            let ahora = i16::from(crate::robot::volumen(None)?);
+            // Bajar nunca lo deja mudo: para eso está «cállate».
+            let v = cambio.map_or(0, |c| (ahora + c).clamp(5, 100));
+            let v = crate::robot::volumen(Some(v as u8))?;
+            if v == 0 {
+                dos("Vale, me callo.", "OK, I'll be quiet.").into()
+            } else {
+                format!("{} {v} %.", dos("Ahora hablo al", "Now speaking at"))
+            }
+        }
         Orden::Hora => {
             let o = Command::new("date")
                 .arg("+%-I:%M")
@@ -611,6 +636,8 @@ mod tests {
                 Nota("llamar a mamá, mañana".into()),
             ),
             ("¿Qué hora es?", Hora),
+            ("¡Cállate!", Voz(None)),
+            ("habla más bajo", Voz(Some(-10))),
         ] {
             assert_eq!(entender(t), Some(o), "{t}");
         }

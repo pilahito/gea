@@ -297,6 +297,11 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
                 robot::configurar(programa, modelo, robot::Parte::Voz)
             }
             [s, texto] if s == "speak" => robot::decir(texto),
+            [s] if s == "volume" => robot::volumen(None).map(|v| println!("{v}")),
+            [s, v] if s == "volume" => {
+                let v = v.parse().map_err(|_| "gea robot volume <0-100>")?;
+                robot::volumen(Some(v)).map(|v| println!("{v}"))
+            }
             [s, wav] if s == "hear" => robot::escuchar(wav).map(|t| println!("{t}")),
             [json] => robot::hablar(json).map(|t| println!("{t}")),
             _ => Err("gea robot '<JSON>' | gea robot setup <llama-server> <modelo.gguf>".into()),

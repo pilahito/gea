@@ -18,7 +18,7 @@ const DORMIR: &str = "300";
 /// Mensajes que se recuerdan: un modelo pequeño se pierde con más.
 const MEMORIA: usize = 8;
 
-#[derive(Debug, Default, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ajustes {
     /// Ruta de `llama-server`; vacía = el que haya en el PATH.
@@ -31,6 +31,32 @@ pub struct Ajustes {
     /// `piper` y una voz `.onnx`, para contestar en voz alta. Vacíos = solo texto.
     pub voz: String,
     pub modelo_voz: String,
+    /// De 0 (callado) a 100.
+    pub volumen: u8,
+}
+
+impl Default for Ajustes {
+    fn default() -> Self {
+        Ajustes {
+            motor: String::new(),
+            modelo: String::new(),
+            oido: String::new(),
+            modelo_oido: String::new(),
+            voz: String::new(),
+            modelo_voz: String::new(),
+            volumen: 25,
+        }
+    }
+}
+
+/// Volumen de la voz; con un valor, lo cambia antes.
+pub fn volumen(nuevo: Option<u8>) -> Result<u8, String> {
+    let mut a = cargar();
+    if let Some(v) = nuevo {
+        a.volumen = v.min(100);
+        crate::biblioteca::guardar_json(&ruta_ajustes(), &a)?;
+    }
+    Ok(a.volumen)
 }
 
 /// Lo que se puede configurar: cada parte es un programa y su modelo.
@@ -180,7 +206,7 @@ fn personalidad() -> String {
 /// Dice un texto en voz alta. Sin voz configurada no hace nada.
 pub fn decir(texto: &str) -> Result<(), String> {
     let a = cargar();
-    if a.voz.is_empty() || a.modelo_voz.is_empty() {
+    if a.volumen == 0 || a.voz.is_empty() || a.modelo_voz.is_empty() {
         return Ok(());
     }
     let wav = std::env::var_os("XDG_RUNTIME_DIR")
@@ -204,7 +230,10 @@ pub fn decir(texto: &str) -> Result<(), String> {
     }
     let bien = p.wait().is_ok_and(|s| s.success());
     if bien {
-        let _ = Command::new("pw-play").arg(&wav).status();
+        let _ = Command::new("pw-play")
+            .arg(format!("--volume={:.2}", f32::from(a.volumen) / 100.0))
+            .arg(&wav)
+            .status();
     }
     let _ = fs::remove_file(&wav);
     Ok(())
