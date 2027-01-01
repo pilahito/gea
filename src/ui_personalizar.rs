@@ -528,6 +528,44 @@ fn panel_ajustes_visuales() -> GBox {
             }
         });
     }
+    let cb_esconder = gtk4::CheckButton::with_label(gea::idioma::dos(
+        "Esconder el dock hasta llevar el ratón al borde de abajo",
+        "Hide the dock until the mouse reaches the bottom edge",
+    ));
+    cb_esconder.set_active(dec_rc.borrow().dock_esconder);
+    {
+        let d = dec_rc.clone();
+        let e = est_dec.clone();
+        cb_esconder.connect_toggled(move |cb| {
+            d.borrow_mut().dock_esconder = cb.is_active();
+            match gea::decoracion::guardar_ajustes(&gea::decoracion::ruta_ajustes(), &d.borrow()) {
+                Ok(()) => e.set_label(gea::idioma::dos(
+                    "Preferencia guardada. Se usará al aplicar el próximo tema.",
+                    "Preference saved. It will be used for the next theme.",
+                )),
+                Err(err) => e.set_label(&err),
+            }
+        });
+    }
+    let cb_fondo = gtk4::CheckButton::with_label(gea::idioma::dos(
+        "Cambiar también el fondo de pantalla si el tema trae uno",
+        "Also change the wallpaper if the theme has one",
+    ));
+    cb_fondo.set_active(dec_rc.borrow().fondo_del_tema);
+    {
+        let d = dec_rc.clone();
+        let e = est_dec.clone();
+        cb_fondo.connect_toggled(move |cb| {
+            d.borrow_mut().fondo_del_tema = cb.is_active();
+            match gea::decoracion::guardar_ajustes(&gea::decoracion::ruta_ajustes(), &d.borrow()) {
+                Ok(()) => e.set_label(gea::idioma::dos(
+                    "Preferencia guardada. Se usará al aplicar el próximo tema.",
+                    "Preference saved. It will be used for the next theme.",
+                )),
+                Err(err) => e.set_label(&err),
+            }
+        });
+    }
     let cb_iconos = gtk4::CheckButton::with_label(gea::idioma::dos(
         "Mostrar mis iconos y carpetas en el escritorio",
         "Show my icons and folders on the desktop",
@@ -584,6 +622,8 @@ fn panel_ajustes_visuales() -> GBox {
         });
     }
     card_dec.append(&cb_dec_pers);
+    card_dec.append(&cb_esconder);
+    card_dec.append(&cb_fondo);
     card_dec.append(&cb_iconos);
     card_dec.append(&cb_dec_botones);
     card_dec.append(&cb_dec_dock);

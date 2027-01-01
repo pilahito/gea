@@ -263,7 +263,7 @@ pub fn escribir(
     escribir_paneles(d.repo_visible, plan, d)?;
     lua.push_str(&al_iniciar(&guion(PANELES)));
     if dock {
-        escribir_dock(d, &dec.paleta)?;
+        escribir_dock(d, &dec.paleta, ajustes.dock_esconder)?;
         lua.push_str(&LUA_ICONOS.replace(
             "@GUION@",
             &cadena(&format!("sh '{}' ", d.visible.join(ICONOS).display())),
@@ -430,7 +430,7 @@ fn ejecutable(ruta: &Path, texto: &str) -> Result<(), String> {
     fs::set_permissions(ruta, fs::Permissions::from_mode(0o755)).map_err(|e| e.to_string())
 }
 
-fn escribir_dock(d: &Destino, p: &Paleta) -> Result<(), String> {
+fn escribir_dock(d: &Destino, p: &Paleta, esconder: bool) -> Result<(), String> {
     for (n, t) in [
         ("gea-dock.css", decoracion::css_dock(p)),
         ("gea-dock.svg", decoracion::svg_lanzador(&p.acento)),
@@ -440,7 +440,10 @@ fn escribir_dock(d: &Destino, p: &Paleta) -> Result<(), String> {
     ejecutable(&d.hypr.join(ICONOS), GUION_ICONOS)?;
     ejecutable(
         &d.hypr.join(DOCK_GUION),
-        &GUION_DOCK.replace("@V@", &d.visible.to_string_lossy()),
+        &GUION_DOCK
+            .replace("@V@", &d.visible.to_string_lossy())
+            // El borde sensible va en «top»: un juego a pantalla completa lo tapa.
+            .replace("@ESCONDER@", if esconder { "-d -hl top" } else { "-x" }),
     )
 }
 
@@ -486,7 +489,7 @@ sleep 1
 sh '@V@/gea-iconos.sh' 9>&-
 pkill -x -u "$(id -u)" nwg-dock-hyprla && sleep 0.6
 for m in $(hyprctl monitors | awk '/^Monitor/ { print $2 }'); do
-  setsid -f nwg-dock-hyprland -m -o "$m" -p bottom -a center -l top -i 40 -mb 10 \
+  setsid -f nwg-dock-hyprland -m -o "$m" -p bottom -a center -l top -i 40 -mb 10 @ESCONDER@ \
     -s ../hypr/gea-dock.css -ico '@V@/gea-dock.svg' -c 'sh @V@/gea-lanzador.sh' >/dev/null 2>&1 9>&-
 done
 "#;
@@ -803,7 +806,8 @@ fn poner_en_marcha(repo: &Path, config: &Path, copia: &Path) -> Vec<String> {
             )
         ));
     }
-    if let Some(f) = crate::vista_aislada::fondo_del_tema(repo) {
+    let quiere = decoracion::cargar_ajustes(&decoracion::ruta_ajustes()).fondo_del_tema;
+    if let Some(f) = crate::vista_aislada::fondo_del_tema(repo).filter(|_| quiere) {
         let todos = std::collections::BTreeMap::from([("*".to_string(), f)]);
         avisos.extend(fondos_perfil::aplicar(&todos));
     }

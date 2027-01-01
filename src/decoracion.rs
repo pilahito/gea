@@ -56,6 +56,10 @@ pub struct Ajustes {
     pub iconos_escritorio: bool,
     /// Hueco por encima de los iconos, para no tapar los widgets del tema.
     pub iconos_margen: u32,
+    /// El dock se esconde y sale al llevar el ratón al borde: así no tapa las ventanas.
+    pub dock_esconder: bool,
+    /// Poner el fondo de pantalla del tema cuando lo trae.
+    pub fondo_del_tema: bool,
 }
 
 impl Default for Ajustes {
@@ -66,6 +70,8 @@ impl Default for Ajustes {
             personales: true,
             iconos_escritorio: false,
             iconos_margen: 16,
+            dock_esconder: true,
+            fondo_del_tema: true,
         }
     }
 }
@@ -758,6 +764,8 @@ mod pruebas {
                 personales: true,
                 iconos_escritorio: true,
                 iconos_margen: 200,
+                dock_esconder: false,
+                fondo_del_tema: false,
             },
         )
         .unwrap();
@@ -768,7 +776,9 @@ mod pruebas {
                 dock: true,
                 personales: true,
                 iconos_escritorio: true,
-                iconos_margen: 200
+                iconos_margen: 200,
+                dock_esconder: false,
+                fondo_del_tema: false
             }
         );
         fs::write(&r, "no es json").unwrap();
