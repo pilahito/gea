@@ -65,6 +65,9 @@ pub struct Shell {
     /// El instalador pide contraseña (paquetes del sistema).
     #[serde(default)]
     pub pide_contrasena: bool,
+    /// Escritorio con instalador propio y piezas compiladas: copiar su repositorio no sirve.
+    #[serde(default)]
+    pub completo: bool,
     /// Novedades o avisos sobre la versión comprobada. Vacío = sin notas.
     #[serde(default)]
     pub notas: String,
@@ -247,6 +250,15 @@ pub fn buscar(entradas: &[Shell], id: &str) -> Option<Shell> {
     entradas.iter().find(|s| s.id == id).cloned()
 }
 
+/// Ficha de un escritorio completo a partir de la dirección de su repositorio.
+pub fn completo_de_url(entradas: &[Shell], url: &str) -> Option<Shell> {
+    let pedido = repo_slug(url)?.trim_end_matches(".git").to_lowercase();
+    entradas
+        .iter()
+        .find(|s| s.completo && repo_slug(&s.repo).is_some_and(|r| r.to_lowercase() == pedido))
+        .cloned()
+}
+
 /// ¿Está instalado el motor que necesita?
 pub fn motor_listo(s: &Shell) -> bool {
     motor::motor_instalado(&s.motor)
@@ -255,6 +267,15 @@ pub fn motor_listo(s: &Shell) -> bool {
 #[cfg(test)]
 mod pruebas {
     use super::*;
+
+    #[test]
+    fn distingue_los_escritorios_completos() {
+        let c = parsear_catalogo(CATALOGO_EMBEBIDO).unwrap();
+        let r = completo_de_url(&c, "https://github.com/ryoku-dev/Ryoku/").unwrap();
+        assert!(r.probar.unwrap().ends_with("--dry-run"));
+        assert!(completo_de_url(&c, "https://github.com/natepayn3/Vitreus").is_none());
+        assert!(completo_de_url(&c, "https://example.org/x").is_none());
+    }
 
     #[test]
     fn catalogo_embebido_es_valido_y_contiene_ryoku() {

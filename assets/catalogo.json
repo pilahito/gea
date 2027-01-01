@@ -6,7 +6,12 @@
       "nombre": "Vitreus",
       "repo": "natepayn3/Vitreus",
       "motor": "pleamar",
-      "compositores": ["Hyprland", "Niri", "pleamar-wm", "Umbriel"],
+      "compositores": [
+        "Hyprland",
+        "Niri",
+        "pleamar-wm",
+        "Umbriel"
+      ],
       "instalar": "curl -fsSL https://raw.githubusercontent.com/natepayn3/Vitreus/main/install.sh | sh",
       "probar": "sh install.sh --dry-run   (o --test para probarlo junto a tu shell actual)",
       "quitar": "sh install.sh --uninstall",
@@ -18,7 +23,9 @@
       "nombre": "illogical-impulse (end-4)",
       "repo": "end-4/dots-hyprland",
       "motor": "Quickshell",
-      "compositores": ["Hyprland"],
+      "compositores": [
+        "Hyprland"
+      ],
       "instalar": "git clone https://github.com/end-4/dots-hyprland && cd dots-hyprland && ./setup install",
       "probar": null,
       "quitar": "./setup uninstall",
@@ -30,7 +37,9 @@
       "nombre": "Caelestia",
       "repo": "caelestia-dots/shell",
       "motor": "Quickshell",
-      "compositores": ["Hyprland"],
+      "compositores": [
+        "Hyprland"
+      ],
       "instalar": "paru -S caelestia-shell   (Arch, desde AUR)",
       "probar": "nix run github:caelestia-dots/shell#with-cli   (solo con Nix)",
       "quitar": "paru -R caelestia-shell",
@@ -42,7 +51,15 @@
       "nombre": "Dux Modular Shell (DMS)",
       "repo": "duxlabs-dev/dux-shell",
       "motor": "Quickshell",
-      "compositores": ["Niri", "Hyprland", "MangoWC", "Sway", "labwc", "Scroll", "Miracle WM"],
+      "compositores": [
+        "Niri",
+        "Hyprland",
+        "MangoWC",
+        "Sway",
+        "labwc",
+        "Scroll",
+        "Miracle WM"
+      ],
       "instalar": "curl -fsSL https://install.duxlabs.dev | sh",
       "probar": null,
       "quitar": null,
@@ -54,7 +71,13 @@
       "nombre": "Serpantinum",
       "repo": "ilyamiro/serpantinum",
       "motor": "Quickshell",
-      "compositores": ["Hyprland", "Niri", "Sway", "Mango", "Umbriel"],
+      "compositores": [
+        "Hyprland",
+        "Niri",
+        "Sway",
+        "Mango",
+        "Umbriel"
+      ],
       "instalar": "curl -fsSL https://install.serpantinum.dev | bash",
       "probar": null,
       "quitar": "serpantinum update rollback   (vuelve a la versión anterior)",
@@ -66,12 +89,17 @@
       "nombre": "Ryoku",
       "repo": "Ryoku-dev/ryoku",
       "motor": "Quickshell",
-      "compositores": ["Hyprland", "Niri", "Umbriel"],
-      "instalar": "curl -fsSL https://shell.ryoku.dev/install.sh | bash",
-      "probar": null,
-      "quitar": null,
+      "compositores": [
+        "Hyprland",
+        "Niri",
+        "Umbriel"
+      ],
+      "instalar": "curl -fsSL https://raw.githubusercontent.com/Ryoku-dev/ryoku/main/ryoku-shell-installer/install.sh | bash",
+      "probar": "curl -fsSL https://raw.githubusercontent.com/Ryoku-dev/ryoku/main/ryoku-shell-installer/install.sh | bash -s -- --dry-run",
+      "quitar": "restore.sh, en la carpeta de copia que crea su instalador",
       "pide_contrasena": true,
-      "notas": "Entorno completo basado en Quickshell con adaptadores para Hyprland, Niri y Umbriel (Arch, CachyOS, Void y NixOS vía Ryoku-dev/Ryoku-on-NixOS). Verifica el comando oficial en el README antes de ejecutarlo."
+      "notas": "Escritorio completo con su propio instalador: añade su repositorio de paquetes y cambia la pantalla de inicio de sesión. Versión 2.1 «Hyperion» (diciembre de 2026). En NixOS, Ryoku-dev/Ryoku-on-NixOS.",
+      "completo": true
     },
     {
       "id": "caparazon-shell",
@@ -80,8 +108,17 @@
       "repo": "https://github.com/ezku100/caparazon-shell",
       "tipo": "shell",
       "motor": "Quickshell",
-      "compositores": ["kde-plasma", "niri"],
-      "etiquetas": ["quickshell", "kde-plasma", "dock", "barra", "widgets"],
+      "compositores": [
+        "kde-plasma",
+        "niri"
+      ],
+      "etiquetas": [
+        "quickshell",
+        "kde-plasma",
+        "dock",
+        "barra",
+        "widgets"
+      ],
       "nota_compatibilidad": "Requiere KDE Plasma 6.7+. Soporte en Arch/CachyOS y derivadas Debian/Ubuntu; Niri en fase alfa experimental; sin soporte en Fedora.",
       "captura": null,
       "instalar": "git clone https://github.com/ezku100/caparazon-shell",
@@ -97,8 +134,21 @@
       "repo": "theHamdiz/mandara",
       "tipo": "shell",
       "motor": "Mandara",
-      "compositores": ["Umbriel", "Hyprland", "Niri", "Sway", "MangoWM"],
-      "etiquetas": ["mandara", "gpui", "umbriel", "dock", "barra", "launcher"],
+      "compositores": [
+        "Umbriel",
+        "Hyprland",
+        "Niri",
+        "Sway",
+        "MangoWM"
+      ],
+      "etiquetas": [
+        "mandara",
+        "gpui",
+        "umbriel",
+        "dock",
+        "barra",
+        "launcher"
+      ],
       "instalar": "paru -S mandara-bin   (Arch/CachyOS, desde AUR)",
       "probar": "mandara studio",
       "quitar": "mandara uninstall",

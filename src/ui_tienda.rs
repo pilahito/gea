@@ -1211,7 +1211,103 @@ fn mostrar_cuenta_atras_rollback(padre: Option<gtk4::Window>, copia: PathBuf, se
     d.present();
 }
 
+/// Cómo probar, instalar y quitar un escritorio con instalador propio. Gea nunca lo ejecuta:
+/// pide contraseña y cambia el sistema, así que lo lanza quien usa el equipo.
+fn escritorio_completo_dialog(boton_padre: &Button, s: &gea::catalogo::Shell) {
+    let dos = gea::idioma::dos;
+    let d = gtk4::Window::builder()
+        .title(&s.nombre)
+        .modal(true)
+        .default_width(620)
+        .build();
+    d.add_css_class("gea-modal");
+    if let Some(w) = boton_padre
+        .root()
+        .and_then(|r| r.downcast::<gtk4::Window>().ok())
+    {
+        d.set_transient_for(Some(&w));
+    }
+    let c = GBox::new(Orientation::Vertical, 10);
+    c.set_margin_top(18);
+    c.set_margin_bottom(18);
+    c.set_margin_start(20);
+    c.set_margin_end(20);
+    c.append(&texto(&format!(
+        "{} {}",
+        s.nombre,
+        dos(
+            "es un escritorio completo, no un tema: se instala con su propio programa, en una terminal. Gea no puede enseñarlo en una ventana ni deshacerlo con «Revertir».",
+            "is a full desktop, not a theme: it is installed by its own program, in a terminal. Gea cannot preview it in a window or undo it with «Revert».",
+        )
+    )));
+    if !s.notas.is_empty() {
+        let n = texto(&s.notas);
+        n.add_css_class("dim-label");
+        c.append(&n);
+    }
+    let orden = |titulo: &str, o: &str| {
+        c.append(&texto(titulo));
+        let f = GBox::new(Orientation::Horizontal, 6);
+        let e = gtk4::Entry::builder()
+            .text(o)
+            .editable(false)
+            .hexpand(true)
+            .build();
+        let b = boton(dos("Copiar", "Copy"));
+        let o = o.to_string();
+        b.connect_clicked(move |b| {
+            b.clipboard().set_text(&o);
+            b.set_label(dos("Copiado", "Copied"));
+        });
+        f.append(&e);
+        f.append(&b);
+        c.append(&f);
+    };
+    if let Some(p) = &s.probar {
+        orden(
+            dos(
+                "1. Mirar qué cambiaría, sin tocar nada",
+                "1. See what it would change, touching nothing",
+            ),
+            p,
+        );
+    }
+    orden(
+        dos(
+            "2. Instalar (pide tu contraseña)",
+            "2. Install (asks for your password)",
+        ),
+        &s.instalar,
+    );
+    if let Some(q) = &s.quitar {
+        c.append(&texto(&format!(
+            "{} {q}",
+            dos("Para quitarlo:", "To remove it:")
+        )));
+    }
+    let f = GBox::new(Orientation::Horizontal, 6);
+    let abrir = boton(dos("Abrir proyecto", "Open project"));
+    let url = gea::catalogo::a_candidato(s).url;
+    abrir.connect_clicked(move |_| {
+        let _ =
+            gtk4::gio::AppInfo::launch_default_for_uri(&url, None::<&gtk4::gio::AppLaunchContext>);
+    });
+    let cerrar = boton(gea::idioma::tr("comun.cerrar"));
+    let d2 = d.clone();
+    cerrar.connect_clicked(move |_| d2.close());
+    f.append(&abrir);
+    f.append(&cerrar);
+    c.append(&f);
+    d.set_child(Some(&c));
+    d.present();
+}
+
 fn descargar_en(b: &Button, url: String, estado: Label, fin: Rc<dyn Fn()>) {
+    // Su instalador es la única vía: clonar el repositorio solo gastaría disco.
+    if let Some(c) = gea::catalogo::completo_de_url(&gea::catalogo::cargar(), &url) {
+        escritorio_completo_dialog(b, &c);
+        return;
+    }
     b.set_sensitive(false);
     estado.set_label("Descargando repositorio (sin ejecutar archivos)…");
     let b = b.clone();
