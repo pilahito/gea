@@ -60,6 +60,8 @@ pub struct Ajustes {
     pub dock_esconder: bool,
     /// Poner el fondo de pantalla del tema cuando lo trae.
     pub fondo_del_tema: bool,
+    /// La tecla Impr hace siempre la captura de Gea.
+    pub captura: bool,
 }
 
 impl Default for Ajustes {
@@ -72,6 +74,7 @@ impl Default for Ajustes {
             iconos_margen: 16,
             dock_esconder: true,
             fondo_del_tema: true,
+            captura: true,
         }
     }
 }
@@ -766,6 +769,7 @@ mod pruebas {
                 iconos_margen: 200,
                 dock_esconder: false,
                 fondo_del_tema: false,
+                captura: false,
             },
         )
         .unwrap();
@@ -778,7 +782,8 @@ mod pruebas {
                 iconos_escritorio: true,
                 iconos_margen: 200,
                 dock_esconder: false,
-                fondo_del_tema: false
+                fondo_del_tema: false,
+                captura: false
             }
         );
         fs::write(&r, "no es json").unwrap();

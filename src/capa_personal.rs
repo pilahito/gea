@@ -247,6 +247,12 @@ pub fn escribir(
             ));
         }
     }
+    // Después de los atajos del tema y de los propios, para mandar sobre ellos.
+    if ajustes.captura && !d.demo && crate::captura::disponible() {
+        if let Ok(exe) = std::env::current_exe() {
+            lua.push_str(&lua_captura(&exe));
+        }
+    }
     if botones {
         if let Some(so) = &plugin {
             let carga = if d.demo {
@@ -291,6 +297,22 @@ pub fn escribir(
     let nuevo = crate::escritorio::con_inicio(&nuevo, ajustes.iconos_escritorio && !d.demo);
     fs::write(&principal, format!("{INICIO}{nuevo}")).map_err(|e| e.to_string())?;
     Ok(avisos)
+}
+
+fn lua_captura(gea: &Path) -> String {
+    [
+        ("Print", "area"),
+        ("SHIFT + Print", "screen"),
+        ("SUPER + SHIFT + S", "area"),
+    ]
+    .iter()
+    .map(|(tecla, modo)| {
+        format!(
+            "pcall(hl.unbind, \"{tecla}\")\nhl.bind(\"{tecla}\", hl.dsp.exec_cmd({}))\n",
+            cadena(&format!("'{}' shot {modo}", gea.display()))
+        )
+    })
+    .collect()
 }
 
 fn al_iniciar(orden: &str) -> String {

@@ -4,6 +4,7 @@ pub mod buscar;
 pub mod busqueda;
 pub mod capa_personal;
 pub mod capas;
+pub mod captura;
 pub mod catalogo;
 pub mod cli;
 pub mod color;

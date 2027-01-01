@@ -322,7 +322,7 @@ pub fn evaluar_watchdog_en(
         return Ok(None);
     }
     let copia = copias.join(&pend.copia_id);
-    let destino = PathBuf::from(&pend.destino);
+    let destino = instalar::destino_copia(&copia).unwrap_or_else(|| PathBuf::from(&pend.destino));
     instalar::deshacer(&copia, &destino)?;
     if recargar {
         crate::fondos_perfil::restaurar_previos(&copia);
@@ -395,7 +395,8 @@ pub fn revertir_ahora_en(
 ) -> Result<ResultadoRescate, String> {
     if let Some(pend) = leer_pendiente(ruta)? {
         let copia = copias.join(&pend.copia_id);
-        let destino = PathBuf::from(&pend.destino);
+        let destino =
+            instalar::destino_copia(&copia).unwrap_or_else(|| PathBuf::from(&pend.destino));
         instalar::deshacer(&copia, &destino)?;
         eliminar_pendiente(ruta);
         let aviso_recarga = if recargar {

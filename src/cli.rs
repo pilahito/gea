@@ -4,7 +4,7 @@
 //! en TTY y entornos headless. Sin crates externos (`std::env::args`).
 
 use crate::{
-    biblioteca, catalogo,
+    biblioteca, captura, catalogo,
     color::{de_imagen, Color},
     componentes, cursores, decoracion, escritorio, explorador, hardware,
     idioma::{self, Idioma},
@@ -46,6 +46,8 @@ pub enum AccionCli {
     Cursor(Vec<String>),
     /// Charla con la mascota: mensajes en JSON, o `setup <motor> <modelo>`.
     Robot(Vec<String>),
+    /// Captura de pantalla: `area` o `screen`.
+    Shot(Vec<String>),
     Colors(Vec<String>),
     Shells(Vec<String>),
     Window(Vec<String>),
@@ -144,6 +146,7 @@ pub fn parsear_args(args: &[String]) -> Result<AccionCli, String> {
                 Ok(AccionCli::Save(nombre))
             }
         }
+        "shot" | "captura" => Ok(AccionCli::Shot(resto)),
         "robot" => Ok(AccionCli::Robot(resto)),
         "cursor" => Ok(AccionCli::Cursor(resto)),
         "desktop" | "escritorio" => Ok(AccionCli::Desktop(resto)),
@@ -182,6 +185,7 @@ SUBCOMANDOS:\n\
   demo <id|carpeta> [--monitor M] Prueba un proyecto en una ventana aislada\n\
   save <nombre>                   Guarda el escritorio actual y sus fondos (alias: guardar)\n\
   cursor <list|use|get|undo>      Cursores del ratón\n\
+  shot <area|screen>              Captura de pantalla (alias: captura)\n\
   robot <json>                    Charla con la mascota (IA local)\n\
   desktop <on|off|list>           Iconos de la carpeta Escritorio (alias: escritorio)\n\
   pause                           Comprueba si hay un juego abierto (alias: pausa)\n\
@@ -211,6 +215,7 @@ SUBCOMMANDS:\n\
   demo <id|folder> [--monitor M]  Try a project in an isolated window\n\
   save <name>                     Save the current desktop and its wallpapers\n\
   cursor <list|use|get|undo>      Mouse cursors\n\
+  shot <area|screen>              Take a screenshot\n\
   robot <json>                    Chat with the desktop pet (local AI)\n\
   desktop <on|off|list>           Desktop folder icons (alias: escritorio)\n\
   pause                           Check whether a game is currently running\n\
@@ -270,6 +275,17 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
         AccionCli::Translate(a) => cmd_translate(&a, es),
         AccionCli::Desktop(a) => cmd_desktop(&a),
         AccionCli::Cursor(a) => cmd_cursor(&a),
+        AccionCli::Shot(a) => {
+            let modo = match a.first().map(String::as_str) {
+                None | Some("area" | "zona") => captura::Modo::Zona,
+                Some("screen" | "pantalla") => captura::Modo::Todo,
+                _ => return Err("gea shot <area|screen>".into()),
+            };
+            if let Some(f) = captura::hacer(modo)? {
+                println!("{}", f.display());
+            }
+            Ok(())
+        }
         AccionCli::Robot(a) => match a.as_slice() {
             [s, programa, modelo] if s == "setup" => {
                 robot::configurar(programa, modelo, robot::Parte::Cabeza)
