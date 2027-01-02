@@ -20,6 +20,9 @@ pub enum Orden {
     ListaLeer,
     Nota(String),
     Hora,
+    Actualizar,
+    CrearCarpeta(String),
+    CrearDocumento(String),
     /// Cambio del volumen de la voz; `None` = callarse.
     Voz(Option<i16>),
     /// «velocidad», «tono» o «hablante» (0 = la siguiente voz; 1, 2… = esa).
@@ -184,6 +187,26 @@ fn orden(texto: &str) -> Option<Orden> {
     if limpio.contains("que hora") || limpio.contains("what time") {
         return Some(Orden::Hora);
     }
+    // «¿Puedes actualizar el sistema?» sí; «¿cómo se actualiza…?» o «se actualizó ayer» es charla.
+    if todas.iter().any(|p| {
+        matches!(
+            p.1.as_str(),
+            "actualiza" | "actualizame" | "actualizar" | "actualices" | "update"
+        )
+    }) && tiene(&[
+        "sistema",
+        "system",
+        "pc",
+        "ordenador",
+        "cachyos",
+        "linux",
+        "todo",
+        "programas",
+        "paquetes",
+    ]) && !tiene(&["como", "cuando", "how", "when", "no"])
+    {
+        return Some(Orden::Actualizar);
+    }
     if matches!(
         limpio.trim_matches(|c: char| !c.is_alphanumeric()),
         "callate" | "silencio" | "no hables" | "shut up"
@@ -286,6 +309,54 @@ fn orden(texto: &str) -> Option<Orden> {
             return Some(Orden::ListaLeer);
         }
         return None;
+    }
+    if es(verbo, PREPARAR) {
+        let que = |p: &Palabra| {
+            matches!(
+                p.1.as_str(),
+                "carpeta" | "folder" | "archivo" | "documento" | "fichero" | "file"
+            )
+        };
+        if let Some(i) = resto.iter().position(que) {
+            let mut n = &resto[i + 1..];
+            while n.first().is_some_and(|p| {
+                matches!(
+                    p.1.as_str(),
+                    "llamada"
+                        | "llamado"
+                        | "que"
+                        | "se"
+                        | "llame"
+                        | "nueva"
+                        | "nuevo"
+                        | "con"
+                        | "el"
+                        | "nombre"
+                        | "de"
+                        | "texto"
+                        | "named"
+                        | "called"
+                        | ":"
+                        | ","
+                )
+            }) {
+                n = &n[1..];
+            }
+            let fin = n
+                .windows(3)
+                .position(|w| w[0].1 == "en" && w[1].1 == "el" && w[2].1 == "escritorio")
+                .unwrap_or(n.len());
+            let nombre = n[..fin]
+                .iter()
+                .map(|p| p.0.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            return Some(if matches!(resto[i].1.as_str(), "carpeta" | "folder") {
+                Orden::CrearCarpeta(nombre)
+            } else {
+                Orden::CrearDocumento(nombre)
+            });
+        }
     }
     if tiene(&["youtube"]) && (es(verbo, ABRIR) || es(verbo, PONER) || es(verbo, BUSCAR)) {
         let q: Vec<Palabra> = resto
@@ -605,6 +676,35 @@ pub fn hacer(o: &Orden) -> Result<String, String> {
                 format!("{} {v} %.", dos("Ahora hablo al", "Now speaking at"))
             }
         }
+        Orden::Actualizar => {
+            crate::actualizaciones::sistema()?;
+            dos(
+                "Te abro la actualización. Revisa la lista, acepta y escribe tu contraseña allí.",
+                "Opening the update. Check the list, accept it and type your password there.",
+            )
+            .into()
+        }
+        Orden::CrearCarpeta(n) => {
+            let n = if n.is_empty() {
+                dos("Carpeta nueva", "New folder")
+            } else {
+                n
+            };
+            escritorio::crear_carpeta(&escritorio::carpeta(), n)?;
+            format!(
+                "{} «{n}».",
+                dos("He creado la carpeta", "Created the folder")
+            )
+        }
+        Orden::CrearDocumento(n) => {
+            let n = if n.is_empty() {
+                dos("Documento nuevo", "New document")
+            } else {
+                n
+            };
+            let n = escritorio::crear_documento(&escritorio::carpeta(), n)?;
+            format!("{} «{n}».", dos("He creado", "Created"))
+        }
         Orden::Hora => {
             let o = Command::new("date")
                 .arg("+%-I:%M")
@@ -682,6 +782,17 @@ mod tests {
                 Equipo(crate::robot_equipo::Tema::Memoria),
             ),
             ("habla más bajo", Voz(Some(-10))),
+            ("puede actualizar el sistema operativo?", Actualizar),
+            ("actualiza el PC", Actualizar),
+            (
+                "crea una carpeta llamada Fotos de verano en el escritorio",
+                CrearCarpeta("Fotos de verano".into()),
+            ),
+            (
+                "créame un documento de texto: ideas",
+                CrearDocumento("ideas".into()),
+            ),
+            ("crea una carpeta", CrearCarpeta("".into())),
         ] {
             assert_eq!(entender(t), Some(o), "{t}");
         }
@@ -694,11 +805,22 @@ mod tests {
             "¿Qué tal estás?",
             "me gusta cuando abres la ventana",
             "ayer fui a la compra",
+            "no quiero actualizar el sistema",
             "abre",
             "¿Te gusta YouTube?",
             "",
         ] {
             assert_eq!(entender(t), None, "{t}");
+        }
+    }
+
+    #[test]
+    fn preguntar_por_las_actualizaciones_no_las_lanza() {
+        for t in [
+            "¿cómo se actualiza el sistema?",
+            "¿cuándo actualizar el PC?",
+        ] {
+            assert_ne!(entender(t), Some(Orden::Actualizar), "{t}");
         }
     }
 

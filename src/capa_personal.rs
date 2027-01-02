@@ -686,6 +686,12 @@ if [ -n "$F" ] && ! corre hyprpaper && ! corre mpvpaper; then
     break
   done
 fi
+# Sin fondo propio del tema, vuelve el último que había: awww lo recuerda.
+if ! corre awww-daemon && ! corre swww-daemon && ! corre hyprpaper && ! corre mpvpaper && ! corre swaybg; then
+  for b in awww swww; do
+    command -v $b-daemon >/dev/null 2>&1 && { $b-daemon >/dev/null 2>&1 & break; }
+  done
+fi
 panel() { pgrep -a -u "$(id -u)" -x 'qs|quickshell' 2>/dev/null | grep -qv '/gea/escritorio$'; }
 if usa Quickshell quickshell && ! panel; then
   # Algunos shells solo funcionan con su propio lanzador (`bin/mi-shell run`).

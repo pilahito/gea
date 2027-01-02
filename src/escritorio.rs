@@ -20,6 +20,7 @@ pub struct Icono {
     /// Icono genérico si el anterior no existe.
     pub reserva: &'static str,
     pub ruta: String,
+    pub carpeta: bool,
     /// Es una aplicación que se lanza, no un archivo que se abre.
     pub lanzar: bool,
 }
@@ -78,6 +79,7 @@ fn icono_de(ruta: &Path, idioma: &str) -> Option<(u8, Icono)> {
         icono,
         reserva,
         ruta: texto_ruta.clone(),
+        carpeta: meta.as_ref().is_ok_and(|m| m.is_dir()),
         lanzar,
     };
     if meta.as_ref().is_ok_and(|m| m.is_dir()) {
@@ -85,7 +87,9 @@ fn icono_de(ruta: &Path, idioma: &str) -> Option<(u8, Icono)> {
     }
     if ext == "desktop" {
         // Igual que en otros escritorios: sin permiso de ejecución no se lanza nada.
-        let fiable = meta.is_ok_and(|m| m.permissions().mode() & 0o100 != 0);
+        let fiable = meta
+            .as_ref()
+            .is_ok_and(|m| m.permissions().mode() & 0o100 != 0);
         let t = fs::read_to_string(ruta).unwrap_or_default();
         let nombre = campo(&t, &format!("Name[{idioma}]")).or_else(|| campo(&t, "Name"));
         return Some((
@@ -208,6 +212,77 @@ pub fn crear_carpeta(dir: &Path, nombre: &str) -> Result<(), String> {
     fs::create_dir(dir.join(nombre_valido(nombre)?)).map_err(|e| e.to_string())
 }
 
+fn ocupado(p: &Path) -> Result<(), String> {
+    if fs::symlink_metadata(p).is_ok() {
+        return Err(dos("Ya hay algo con ese nombre.", "That name is taken.").into());
+    }
+    Ok(())
+}
+
+/// Documento vacío; sin extensión se le pone `.txt`. Devuelve el nombre final.
+pub fn crear_documento(dir: &Path, nombre: &str) -> Result<String, String> {
+    let mut n = nombre_valido(nombre)?.to_string();
+    if Path::new(&n).extension().is_none() {
+        n.push_str(".txt");
+    }
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(dir.join(&n))
+        .map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => {
+                dos("Ya hay algo con ese nombre.", "That name is taken.").to_string()
+            }
+            _ => e.to_string(),
+        })?;
+    Ok(n)
+}
+
+/// Mete un elemento del escritorio en una de sus carpetas, sin pisar nada.
+pub fn meter(dir: &Path, ruta: &Path, carpeta: &Path) -> Result<(), String> {
+    let aqui = |p: &Path| p.parent() == Some(dir) && fs::symlink_metadata(p).is_ok();
+    if !aqui(ruta) || !aqui(carpeta) || !carpeta.is_dir() || ruta == carpeta {
+        return Err(dos(
+            "Eso no está en el escritorio.",
+            "That is not on the desktop.",
+        )
+        .into());
+    }
+    let destino = carpeta.join(ruta.file_name().ok_or("?")?);
+    ocupado(&destino)?;
+    // `mv` también sabe pasar de un disco a otro; `-n` no sobrescribe.
+    let o = Command::new("mv")
+        .args(["-n", "-T", "--"])
+        .arg(ruta)
+        .arg(&destino)
+        .output()
+        .map_err(|e| e.to_string())?;
+    if o.status.success() {
+        Ok(())
+    } else {
+        Err(String::from_utf8_lossy(&o.stderr).trim().to_string())
+    }
+}
+
+fn ruta_sitios() -> PathBuf {
+    rutas::dir_config().join("escritorio-sitios.json")
+}
+
+/// Dónde ha dejado el usuario cada icono: pantalla → nombre de archivo → [columna, fila].
+pub fn sitios() -> String {
+    fs::read_to_string(ruta_sitios())
+        .ok()
+        .filter(|t| serde_json::from_str::<Sitios>(t).is_ok())
+        .unwrap_or_else(|| "{}".into())
+}
+
+type Sitios = std::collections::BTreeMap<String, std::collections::BTreeMap<String, (u16, u16)>>;
+
+pub fn guardar_sitios(json: &str) -> Result<(), String> {
+    let s: Sitios = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    crate::biblioteca::guardar_json(&ruta_sitios(), &s)
+}
+
 /// Cambia el nombre de un elemento del escritorio. En un acceso directo cambia el que se ve,
 /// no el del archivo, para que siga funcionando.
 pub fn renombrar(dir: &Path, ruta: &Path, nombre: &str, idioma: &str) -> Result<(), String> {
@@ -224,9 +299,7 @@ pub fn renombrar(dir: &Path, ruta: &Path, nombre: &str, idioma: &str) -> Result<
         return fs::write(ruta, con_nombre(&t, nombre, idioma)).map_err(|e| e.to_string());
     }
     let destino = dir.join(nombre);
-    if fs::symlink_metadata(&destino).is_ok() {
-        return Err(dos("Ya hay algo con ese nombre.", "That name is taken.").into());
-    }
+    ocupado(&destino)?;
     fs::rename(ruta, destino).map_err(|e| e.to_string())
 }
 
@@ -343,6 +416,27 @@ mod tests {
             ),
             "[Desktop Entry]\nName=Z\nName[es]=Z\n[Desktop Action x]\nName=C\n"
         );
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn crea_y_mete_en_carpetas_sin_pisar_nada() {
+        let d = std::env::temp_dir().join(format!("gea-mete-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&d);
+        fs::create_dir_all(d.join("C")).unwrap();
+        assert_eq!(crear_documento(&d, "ideas").unwrap(), "ideas.txt");
+        assert!(crear_documento(&d, "ideas.txt").is_err());
+        assert!(crear_documento(&d, "../x").is_err());
+        let f = d.join("ideas.txt");
+        fs::write(&f, "a").unwrap();
+        fs::write(d.join("C/ideas.txt"), "otro").unwrap();
+        assert!(meter(&d, &f, &d.join("C")).is_err());
+        assert_eq!(fs::read_to_string(&f).unwrap(), "a");
+        fs::remove_file(d.join("C/ideas.txt")).unwrap();
+        meter(&d, &f, &d.join("C")).unwrap();
+        assert!(!f.exists() && d.join("C/ideas.txt").is_file());
+        assert!(meter(&d, Path::new("/etc/hosts"), &d.join("C")).is_err());
+        assert!(meter(&d, &d.join("C"), &d.join("C")).is_err());
         fs::remove_dir_all(&d).unwrap();
     }
 

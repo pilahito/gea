@@ -103,21 +103,64 @@ pub fn reparar() -> Result<(), String> {
         dos("Listo. Pulsa Intro para cerrar.", "Done. Press Enter to close."),
         dos("No se ha podido. Copia este texto para pedir ayuda y pulsa Intro.", "It failed. Copy this text to ask for help, then press Enter."),
     );
+    en_terminal(&guion)
+}
+
+/// Abre una terminal con una orden que necesita la contraseña del usuario.
+fn en_terminal(guion: &str) -> Result<(), String> {
     let terminal = ["kitty", "ghostty", "alacritty", "foot", "konsole", "xterm"]
         .into_iter()
         .find(|t| en_path(t))
         .ok_or(dos(
-            "Abre una terminal y escribe: hyprpm update",
-            "Open a terminal and run: hyprpm update",
+            "No encuentro ninguna terminal.",
+            "I can't find a terminal.",
         ))?;
     Command::new("setsid")
-        .args(["-f", terminal, "-e", "sh", "-c", &guion])
+        .args(["-f", terminal, "-e", "sh", "-c", guion])
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+/// Orden que actualiza esta distribución, sin confirmar nada por el usuario.
+fn orden_sistema() -> Option<&'static str> {
+    [
+        ("paru", "paru -Syu"),
+        ("yay", "yay -Syu"),
+        ("pacman", "sudo pacman -Syu"),
+        ("dnf", "sudo dnf upgrade"),
+        ("zypper", "sudo zypper dup"),
+        ("apt", "sudo apt update && sudo apt full-upgrade"),
+    ]
+    .into_iter()
+    .find(|(b, _)| en_path(b))
+    .map(|(_, o)| o)
+}
+
+/// Actualiza el sistema en una terminal: el usuario ve los cambios, acepta y pone su contraseña.
+pub fn sistema() -> Result<(), String> {
+    let orden = orden_sistema().ok_or(dos(
+        "No sé actualizar esta distribución.",
+        "I can't update this distribution.",
+    ))?;
+    en_terminal(&format!(
+        "echo '{}'; echo; if {orden}; then echo; echo '{}'; else echo; echo '{}'; fi; read -r _",
+        dos(
+            "Actualizar el sistema. Revisa la lista y acepta tú.",
+            "System update. Check the list and accept it yourself."
+        ),
+        dos(
+            "Listo. Si ha cambiado Hyprland o el kernel, reinicia el PC. Pulsa Intro para cerrar.",
+            "Done. If Hyprland or the kernel changed, restart the PC. Press Enter to close."
+        ),
+        dos(
+            "No ha terminado. Pulsa Intro para cerrar.",
+            "It did not finish. Press Enter to close."
+        ),
+    ))
 }
 
 fn ruta_version() -> PathBuf {
@@ -184,6 +227,7 @@ pub fn orden(a: &[String]) -> Result<(), String> {
     match a.first().map(String::as_str) {
         Some("start") => al_entrar(),
         Some("repair" | "reparar") => reparar(),
+        Some("system" | "sistema") => sistema(),
         None | Some("status" | "estado") => {
             println!(
                 "{}",
@@ -198,7 +242,7 @@ pub fn orden(a: &[String]) -> Result<(), String> {
             );
             Ok(())
         }
-        _ => Err("gea updates [status|repair|start]".into()),
+        _ => Err("gea updates [status|repair|system|start]".into()),
     }
 }
 

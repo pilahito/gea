@@ -380,6 +380,29 @@ fn cmd_desktop(a: &[String]) -> Result<(), String> {
             Ok(())
         }
         Some("mkdir") if a.len() == 2 => escritorio::crear_carpeta(&escritorio::carpeta(), &a[1]),
+        Some("open") => std::process::Command::new("gio")
+            .arg("open")
+            .arg(escritorio::carpeta())
+            .status()
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        Some("touch") if a.len() == 2 => {
+            println!(
+                "{}",
+                escritorio::crear_documento(&escritorio::carpeta(), &a[1])?
+            );
+            Ok(())
+        }
+        Some("move") if a.len() == 3 => escritorio::meter(
+            &escritorio::carpeta(),
+            Path::new(&a[1]),
+            Path::new(&a[2]),
+        ),
+        Some("places") if a.len() == 1 => {
+            println!("{}", escritorio::sitios());
+            Ok(())
+        }
+        Some("places") if a.len() == 2 => escritorio::guardar_sitios(&a[1]),
         Some("rename") if a.len() == 3 => escritorio::renombrar(
             &escritorio::carpeta(),
             Path::new(&a[1]),
@@ -401,7 +424,7 @@ fn cmd_desktop(a: &[String]) -> Result<(), String> {
                 Ok(())
             }
         }
-        _ => Err("gea desktop <on|off|list|mkdir NOMBRE|rename RUTA NOMBRE|margin PÍXELES>".into()),
+        _ => Err("gea desktop <on|off|list|mkdir NOMBRE|touch NOMBRE|move RUTA CARPETA|places [JSON]|rename RUTA NOMBRE|margin PÍXELES>".into()),
     }
 }
 
