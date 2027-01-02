@@ -1,6 +1,6 @@
 # Maintainer: pilahito <https://pilahito.org>
 pkgname=gea
-pkgver=1.4.1
+pkgver=1.4.2
 pkgrel=1
 pkgdesc='Visual and reversible Linux desktop and dotfiles manager'
 arch=('x86_64' 'aarch64')
