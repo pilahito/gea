@@ -13,7 +13,8 @@ pub fn es_clase_de_juego(clase: &str, extras: &[String]) -> bool {
     let c = clase.to_lowercase();
     c.starts_with("steam_app_")
         || c == "gamescope"
-        || c.ends_with(".exe")
+        // Un lanzador de Wine (Mia Launcher, Epic…) abierto no es estar jugando.
+        || (c.ends_with(".exe") && !c.contains("launcher") && c != "explorer.exe")
         || extras.iter().any(|x| c == x.to_lowercase())
 }
 
@@ -60,6 +61,13 @@ mod pruebas {
     fn fortnite_en_ventana_pausa() {
         let c = json!([{"class":"fortniteclient-win64-shipping.exe","fullscreen":0,"contentType":"none","visible":true}]);
         assert!(debe_pausar(&c, &[]));
+    }
+
+    #[test]
+    fn un_lanzador_no_es_un_juego() {
+        assert!(!es_clase_de_juego("mia-launcher.exe", &[]));
+        assert!(!es_clase_de_juego("EpicGamesLauncher.exe", &[]));
+        assert!(es_clase_de_juego("rocketleague.exe", &[]));
     }
 
     #[test]

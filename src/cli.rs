@@ -302,6 +302,7 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
             [s, programa, modelo] if s == "setup-voice" => {
                 robot::configurar(programa, modelo, robot::Parte::Voz)
             }
+            [s, modelo] if s == "setup-big" => robot::elegir_grande(modelo),
             [s, texto] if s == "speak" => robot::decir(texto),
             [s] if s == "settings" => {
                 println!("{}", robot::ajustes_json());

@@ -25,6 +25,17 @@ pub fn tema(llano: &str) -> Option<Tema> {
         .filter(|p| !p.is_empty())
         .collect();
     let hay = |l: &[&str]| palabras.iter().any(|p| l.contains(p));
+    // «¿Qué es un kernel?» pide una explicación, no los datos de este equipo.
+    if palabras.windows(2).any(|w| {
+        matches!(
+            w,
+            ["que", "es" | "son" | "significa"] | ["por", "que"] | ["what", "is" | "are"]
+        )
+    }) && !hay(&["mi", "tu", "tienes", "tengo", "my", "your"])
+        || hay(&["explica", "explicame", "explain", "sirve", "why"])
+    {
+        return None;
+    }
     if !hay(&[
         "que", "cual", "cuales", "cuanta", "cuanto", "cuantos", "cuantas", "como", "dime",
         "ensename", "what", "which", "how", "tell",

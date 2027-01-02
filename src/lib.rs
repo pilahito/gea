@@ -59,6 +59,7 @@ pub mod previews;
 pub mod relevo;
 pub mod robot;
 pub mod robot_equipo;
+pub mod robot_extras;
 pub mod robot_ordenes;
 pub mod rollback;
 pub mod rutas;

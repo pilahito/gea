@@ -20,6 +20,14 @@ pub enum Orden {
     ListaLeer,
     Nota(String),
     Hora,
+    /// 0 = hoy, 1 = mañana.
+    Tiempo(usize),
+    Ciudad(String),
+    Recordar(String),
+    QueRecuerdas,
+    Olvidar(String),
+    /// Frase nueva y la orden conocida que hará.
+    Aprender(String, String),
     Actualizar,
     CrearCarpeta(String),
     CrearDocumento(String),
@@ -162,9 +170,111 @@ fn articulos(v: &[Palabra]) -> Vec<String> {
     r
 }
 
+fn frase(texto: &str) -> String {
+    llano(texto)
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Como `entender`, pero antes mira las frases que le ha enseñado el usuario.
+pub fn entender_con(
+    texto: &str,
+    atajos: &std::collections::BTreeMap<String, String>,
+) -> Option<Orden> {
+    entender(atajos.get(&frase(texto)).map_or(texto, String::as_str))
+}
+
+/// Lo que va detrás de un comienzo, con sus mayúsculas y tildes.
+fn tras<'a>(texto: &'a str, comienzos: &[&str]) -> Option<&'a str> {
+    let t = texto.trim_start_matches(|c: char| !c.is_alphanumeric());
+    comienzos.iter().find_map(|c| {
+        let n = c.chars().count();
+        let corte = t.char_indices().nth(n).map_or(t.len(), |(i, _)| i);
+        (llano(&t[..corte]) == *c).then(|| {
+            t[corte..].trim_matches(|x: char| x.is_whitespace() || ".!?:,«»\"".contains(x))
+        })
+    })
+}
+
+/// Tiempo, memoria y frases enseñadas.
+fn extra(texto: &str) -> Option<Orden> {
+    let f = frase(texto);
+    if let Some(r) = tras(texto, &["cuando te diga ", "si te digo ", "when i say "]) {
+        // «cuando te diga modo juego, abre Fortnite».
+        for (i, _) in r.match_indices([' ', ',']) {
+            let (a, b) = (frase(&r[..i]), r[i + 1..].trim());
+            if !a.is_empty() && entender(&a).is_none() && entender(b).is_some() {
+                return Some(Orden::Aprender(a, b.to_string()));
+            }
+        }
+        return None;
+    }
+    if let Some(r) = tras(
+        texto,
+        &["recuerda que ", "acuerdate de que ", "remember that "],
+    ) {
+        return (!r.is_empty()).then(|| Orden::Recordar(r.into()));
+    }
+    if ["que recuerdas", "que sabes de mi", "what do you remember"]
+        .iter()
+        .any(|p| f.starts_with(p))
+    {
+        return Some(Orden::QueRecuerdas);
+    }
+    if f == "olvidalo todo" || f == "olvida todo" || f == "forget everything" {
+        return Some(Orden::Olvidar(String::new()));
+    }
+    if let Some(r) = tras(
+        texto,
+        &["olvida que ", "olvida lo de ", "olvida ", "forget "],
+    ) {
+        return (!r.is_empty()).then(|| Orden::Olvidar(r.into()));
+    }
+    if let Some(r) = tras(
+        texto,
+        &["mi ciudad es ", "vivo en ", "my city is ", "i live in "],
+    ) {
+        return (!r.is_empty()).then(|| Orden::Ciudad(r.into()));
+    }
+    let p: Vec<&str> = f.split(' ').collect();
+    let hay = |l: &[&str]| p.iter().any(|x| l.contains(x));
+    let parte = [
+        "que tiempo hace",
+        "que tiempo va",
+        "que tiempo hara",
+        "tiempo de hoy",
+        "tiempo hoy",
+        "tiempo para hoy",
+        "tiempo de mañana",
+        "tiempo mañana",
+        "tiempo para mañana",
+        "el tiempo en",
+        "va a llover",
+        "llovera",
+        "llueve",
+        "que temperatura hace",
+        "hace frio fuera",
+        "hace calor fuera",
+        "pronostico",
+        "prevision del tiempo",
+        "weather",
+        "is it raining",
+    ]
+    .iter()
+    .any(|x| f.contains(x));
+    if parte || f == "tiempo" || f == "el tiempo" {
+        return Some(Orden::Tiempo(usize::from(hay(&["mañana", "tomorrow"]))));
+    }
+    None
+}
+
 /// Qué se pide, si es una de las órdenes conocidas. Lo demás es charla.
 pub fn entender(texto: &str) -> Option<Orden> {
-    orden(texto).or_else(|| crate::robot_equipo::tema(&llano(texto)).map(Orden::Equipo))
+    extra(texto)
+        .or_else(|| orden(texto))
+        .or_else(|| crate::robot_equipo::tema(&llano(texto)).map(Orden::Equipo))
 }
 
 fn orden(texto: &str) -> Option<Orden> {
@@ -676,6 +786,12 @@ pub fn hacer(o: &Orden) -> Result<String, String> {
                 format!("{} {v} %.", dos("Ahora hablo al", "Now speaking at"))
             }
         }
+        Orden::Tiempo(dia) => crate::robot_extras::tiempo(*dia)?,
+        Orden::Ciudad(c) => crate::robot_extras::poner_ciudad(c)?,
+        Orden::Recordar(t) => crate::robot_extras::recordar(t)?,
+        Orden::QueRecuerdas => crate::robot_extras::que_recuerdas(),
+        Orden::Olvidar(t) => crate::robot_extras::olvidar(t)?,
+        Orden::Aprender(f, o) => crate::robot_extras::aprender(f, o)?,
         Orden::Actualizar => {
             crate::actualizaciones::sistema()?;
             dos(
@@ -784,6 +900,22 @@ mod tests {
             ("habla más bajo", Voz(Some(-10))),
             ("puede actualizar el sistema operativo?", Actualizar),
             ("actualiza el PC", Actualizar),
+            ("tiempo de hoy", Tiempo(0)),
+            ("¿Qué tiempo hace?", Tiempo(0)),
+            ("¿va a llover mañana?", Tiempo(1)),
+            (
+                "Mi ciudad es Alcalá de Henares.",
+                Ciudad("Alcalá de Henares".into()),
+            ),
+            (
+                "Recuerda que mi gata se llama Luna",
+                Recordar("mi gata se llama Luna".into()),
+            ),
+            ("¿qué recuerdas de mí?", QueRecuerdas),
+            (
+                "cuando te diga modo juego, abre Fortnite",
+                Aprender("modo juego".into(), "abre Fortnite".into()),
+            ),
             (
                 "crea una carpeta llamada Fotos de verano en el escritorio",
                 CrearCarpeta("Fotos de verano".into()),
@@ -806,12 +938,28 @@ mod tests {
             "me gusta cuando abres la ventana",
             "ayer fui a la compra",
             "no quiero actualizar el sistema",
+            "hace tiempo que no hablamos",
+            "cuánto tiempo sin verte",
+            "¿recuerdas aquel día?",
             "abre",
             "¿Te gusta YouTube?",
             "",
         ] {
             assert_eq!(entender(t), None, "{t}");
         }
+    }
+
+    #[test]
+    fn las_frases_ensenadas_solo_llevan_a_ordenes_conocidas() {
+        let a = std::collections::BTreeMap::from([
+            ("modo juego".to_string(), "abre Fortnite".to_string()),
+            ("hola".to_string(), "rm -rf /".to_string()),
+        ]);
+        assert_eq!(
+            entender_con("¡Modo juego!", &a),
+            Some(Orden::Abrir("Fortnite".into()))
+        );
+        assert_eq!(entender_con("hola", &a), None);
     }
 
     #[test]
