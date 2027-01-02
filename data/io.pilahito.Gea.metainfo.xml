@@ -40,6 +40,12 @@
   </provides>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="1.4.1" date="2027-01-02">
+      <description>
+        <p>Desktop pets: leaving the pet no longer moves the pointer to the center of a window.</p>
+        <p xml:lang="es">Mascotas: al salir de ellas, el ratón ya no salta al centro de una ventana.</p>
+      </description>
+    </release>
     <release version="1.4.0" date="2027-01-02">
       <description>
         <p>
