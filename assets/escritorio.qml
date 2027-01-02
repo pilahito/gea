@@ -323,6 +323,37 @@ ShellRoot {
                     raiz.error = "";
                     visible = true;
                 }
+                // Vive aquí y no en el botón: al cambiar las opciones, el botón pulsado desaparece a mitad.
+                function elegir(id: string): void {
+                    const i = icono;
+                    if (id === "desinstalar") {
+                        menu.aviso = "";
+                        menu.modo = "quitar";
+                        origen.command = [raiz.gea, "apps", "origin", i.ruta];
+                        origen.running = true;
+                        return;
+                    }
+                    if (id === "si") {
+                        Quickshell.execDetached([raiz.gea, "apps", "uninstall", i.ruta]);
+                        menu.visible = false;
+                        return;
+                    }
+                    if (id === "no") { menu.visible = false; return; }
+                    if (id === "nombre" || id === "nueva" || id === "texto") {
+                        menu.modo = id;
+                        campo.text = id === "nombre" ? i.nombre : id === "nueva" ? raiz.dos("Carpeta nueva", "New folder") : raiz.dos("Documento nuevo", "New document");
+                        campo.selectAll();
+                        campo.forceActiveFocus();
+                        return;
+                    }
+                    if (id === "abrir") Quickshell.execDetached(["gio", i.lanzar ? "launch" : "open", i.ruta]);
+                    else if (id === "carpeta") Quickshell.execDetached([raiz.gea, "desktop", "open"]);
+                    else if (id === "ubicacion") Quickshell.execDetached([raiz.gea, "apps", "where", i.ruta]);
+                    else if (id === "estilo") Quickshell.execDetached([raiz.gea, "style", "panel", "fondos"]);
+                    else if (id === "ordenar") { const s = Object.assign({}, raiz.sitios); delete s[ventana.modelData.name]; raiz.guardar(s); }
+                    else raiz.cambiar(["gio", "trash", i.ruta]);
+                    menu.visible = false;
+                }
                 function aceptar(): void {
                     const n = campo.text.trim();
                     if (!n) return;
@@ -420,36 +451,7 @@ ShellRoot {
                                     id: sobre
                                     anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: {
-                                        const i = menu.icono, id = parent.modelData.id;
-                                        if (id === "desinstalar") {
-                                            menu.aviso = "";
-                                            menu.modo = "quitar";
-                                            origen.command = [raiz.gea, "apps", "origin", i.ruta];
-                                            origen.running = true;
-                                            return;
-                                        }
-                                        if (id === "si") {
-                                            Quickshell.execDetached([raiz.gea, "apps", "uninstall", i.ruta]);
-                                            menu.visible = false;
-                                            return;
-                                        }
-                                        if (id === "no") { menu.visible = false; return; }
-                                        if (id === "nombre" || id === "nueva" || id === "texto") {
-                                            menu.modo = id;
-                                            campo.text = id === "nombre" ? i.nombre : id === "nueva" ? raiz.dos("Carpeta nueva", "New folder") : raiz.dos("Documento nuevo", "New document");
-                                            campo.selectAll();
-                                            campo.forceActiveFocus();
-                                            return;
-                                        }
-                                        if (id === "abrir") Quickshell.execDetached(["gio", i.lanzar ? "launch" : "open", i.ruta]);
-                                        else if (id === "carpeta") Quickshell.execDetached([raiz.gea, "desktop", "open"]);
-                                        else if (id === "ubicacion") Quickshell.execDetached([raiz.gea, "apps", "where", i.ruta]);
-                                        else if (id === "estilo") Quickshell.execDetached([raiz.gea, "style", "panel", "fondos"]);
-                                        else if (id === "ordenar") { const s = Object.assign({}, raiz.sitios); delete s[ventana.modelData.name]; raiz.guardar(s); }
-                                        else raiz.cambiar(["gio", "trash", i.ruta]);
-                                        menu.visible = false;
-                                    }
+                                    onClicked: menu.elegir(parent.modelData.id)
                                 }
                             }
                         }

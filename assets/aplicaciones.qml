@@ -252,6 +252,22 @@ ShellRoot {
                 x = Math.max(8, Math.min(px, ventana.width - width - 8));
                 y = Math.max(8, Math.min(py, ventana.height - 330));
             }
+            // Vive aquí y no en el botón: al cambiar las opciones, el botón pulsado desaparece a mitad.
+            function elegir(id: string): void {
+                const a = app;
+                if (id === "quitar") {
+                    menu.aviso = "";
+                    menu.quitar = true;
+                    origen.command = [raiz.gea, "apps", "origin", a.ruta];
+                    origen.running = true;
+                    return;
+                }
+                menu.app = null;
+                if (id === "no") return;
+                if (id === "si") raiz.hacer("uninstall", a, true);
+                else raiz.hacer(id, a, id === "open" || id === "where");
+                busca.forceActiveFocus();
+            }
             Process {
                 id: origen
                 stdout: StdioCollector { onStreamFinished: menu.aviso = text.trim() }
@@ -305,21 +321,7 @@ ShellRoot {
                             anchors.fill: parent
                             hoverEnabled: true
                             enabled: linea.lista
-                            onClicked: {
-                                const id = linea.modelData.id, app = menu.app;
-                                if (id === "quitar") {
-                                    menu.aviso = "";
-                                    menu.quitar = true;
-                                    origen.command = [raiz.gea, "apps", "origin", app.ruta];
-                                    origen.running = true;
-                                    return;
-                                }
-                                menu.app = null;
-                                if (id === "no") return;
-                                if (id === "si") raiz.hacer("uninstall", app, true);
-                                else raiz.hacer(id, app, id === "open" || id === "where");
-                                busca.forceActiveFocus();
-                            }
+                            onClicked: menu.elegir(linea.modelData.id)
                         }
                     }
                 }
