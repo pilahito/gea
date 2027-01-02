@@ -194,7 +194,7 @@ fn gea() -> PathBuf {
 }
 
 /// Al recargar Hyprland se pierde lo que el shell del tema había puesto en marcha.
-fn tras_recargar() {
+pub fn tras_recargar() {
     std::thread::sleep(std::time::Duration::from_millis(600));
     if let Some(bin) = alpora() {
         let _ = Command::new(bin).arg("init").stdin(Stdio::null()).output();

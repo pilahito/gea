@@ -22,6 +22,7 @@ pub mod idioma;
 pub mod importar;
 pub mod instalar;
 pub mod juego;
+pub mod mascotas;
 pub mod modelos;
 pub mod motor;
 pub mod pausa;

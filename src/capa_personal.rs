@@ -304,6 +304,11 @@ pub fn escribir(
     let sin_inicio = actual.strip_prefix(INICIO).unwrap_or(&actual);
     let nuevo = decoracion::poner_bloque(sin_inicio, &d.visible.join(CAPA))?;
     let nuevo = crate::escritorio::con_inicio(&nuevo, ajustes.iconos_escritorio && !d.demo);
+    let nuevo = if d.demo || crate::mascotas::escribir().is_err() {
+        nuevo
+    } else {
+        crate::mascotas::con_linea(&nuevo)
+    };
     let nuevo = crate::estilo::con_linea(&nuevo, !d.demo && crate::estilo::sigue_al_tema());
     fs::write(&principal, format!("{INICIO}{nuevo}")).map_err(|e| e.to_string())?;
     Ok(avisos)

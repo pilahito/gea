@@ -11,7 +11,8 @@ use std::process::Command;
 /// (p. ej. Fortnite corre como `fortniteclient-win64-shipping.exe` en ventana).
 pub fn es_clase_de_juego(clase: &str, extras: &[String]) -> bool {
     let c = clase.to_lowercase();
-    c.starts_with("steam_app_")
+    // Bongo Cat es una mascota: se deja abierta todo el día.
+    (c.starts_with("steam_app_") && c != "steam_app_3419430")
         || c == "gamescope"
         // Un lanzador de Wine (Mia Launcher, Epic…) abierto no es estar jugando.
         || (c.ends_with(".exe") && !c.contains("launcher") && c != "explorer.exe")
