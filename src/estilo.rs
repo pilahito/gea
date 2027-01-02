@@ -426,6 +426,85 @@ fn paleta(img: &Path) -> Option<Colores> {
     })
 }
 
+fn tema_de_iconos() -> Option<String> {
+    let o = Command::new("gsettings")
+        .args(["get", "org.gnome.desktop.interface", "icon-theme"])
+        .output()
+        .ok()?;
+    let t = String::from_utf8_lossy(&o.stdout)
+        .trim()
+        .trim_matches('\'')
+        .to_string();
+    (!t.is_empty()).then_some(t)
+}
+
+fn iconos_instalados(tema: &str) -> bool {
+    let casa = PathBuf::from(std::env::var_os("HOME").unwrap_or_default());
+    !tema.contains('/')
+        && [
+            casa.join(".local/share/icons"),
+            casa.join(".icons"),
+            "/usr/share/icons".into(),
+            "/usr/local/share/icons".into(),
+        ]
+        .iter()
+        .any(|d| d.join(tema).join("index.theme").is_file())
+}
+
+/// Un tema puede pedir iconos que no están: saldrían cuadros vacíos. Vuelven los del usuario.
+fn conservar_iconos(antes: &str) {
+    let Some(ahora) = tema_de_iconos() else {
+        return;
+    };
+    if ahora == antes || iconos_instalados(&ahora) || !iconos_instalados(antes) {
+        return;
+    }
+    let _ = Command::new("gsettings")
+        .args(["set", "org.gnome.desktop.interface", "icon-theme", antes])
+        .status();
+    for v in ["gtk-3.0", "gtk-4.0"] {
+        let p = rutas::dir_config().with_file_name(v).join("settings.ini");
+        if let Ok(t) = fs::read_to_string(&p) {
+            let _ = fs::write(&p, con_iconos(&t, antes));
+        }
+    }
+}
+
+fn con_iconos(ini: &str, tema: &str) -> String {
+    ini.lines()
+        .map(|l| match l.split_once('=') {
+            Some((k, _)) if k.trim() == "gtk-icon-theme-name" => {
+                format!("gtk-icon-theme-name={tema}\n")
+            }
+            _ => format!("{l}\n"),
+        })
+        .collect()
+}
+
+fn colores_de_alpora() -> Option<Colores> {
+    let t = fs::read_to_string(
+        rutas::dir_config()
+            .with_file_name("poly-shell")
+            .join("appearance.json"),
+    )
+    .ok()?;
+    colores_de(&serde_json::from_str(&t).ok()?)
+}
+
+fn colores_de(v: &serde_json::Value) -> Option<Colores> {
+    let c = |k: &str| {
+        let t = v["palette"][k].as_str()?;
+        let hex = t.strip_prefix('#')?;
+        (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| t.to_string())
+    };
+    Some(Colores {
+        fondo: c("background")?,
+        panel: c("surface")?,
+        acento: c("accent")?,
+        texto: c("text")?,
+    })
+}
+
 /// Lanzador de Alpora en marcha: sabe recolorear toda su interfaz desde una imagen.
 fn alpora() -> Option<PathBuf> {
     fs::read_dir("/proc")
@@ -499,7 +578,11 @@ pub fn poner_fondo(ruta: &Path) -> Result<(), String> {
         })?;
     let mut e = cargar();
     let imagen = item.tipo == fondos::TipoFondo::Imagen;
+    let iconos = tema_de_iconos();
     let puesto = imagen && por_el_tema(&item.ruta, e.colores_del_fondo);
+    if let Some(i) = iconos {
+        conservar_iconos(&i);
+    }
     if puesto {
         fondos::detener_animados();
         cfg.fondo_activo = Some(item.ruta.clone());
@@ -508,7 +591,9 @@ pub fn poner_fondo(ruta: &Path) -> Result<(), String> {
     }
     fondos::guardar_en(&cfg_ruta, &cfg)?;
     if e.colores_del_fondo {
-        if let Some(c) = fondos::miniatura(&item).and_then(|m| paleta(&m)) {
+        // Si el tema ha elegido sus colores, los mismos: nada de dos tonos en la pantalla.
+        let del_tema = puesto.then(colores_de_alpora).flatten();
+        if let Some(c) = del_tema.or_else(|| fondos::miniatura(&item).and_then(|m| paleta(&m))) {
             e.colores = Some(c);
             guardar(&e)?;
         }
@@ -646,6 +731,25 @@ mod tests {
         assert!(c.0 > c.2 && c.2 > c.1, "{c:?}");
         let gris = image::RgbImage::from_pixel(9, 9, image::Rgb([90, 90, 90]));
         assert!(tono_vivo(&gris).is_none());
+    }
+
+    #[test]
+    fn los_colores_del_tema_se_comprueban() {
+        let v = |a: &str| serde_json::json!({"palette": {"background": "#101010", "surface": "#202020", "accent": a, "text": "#ffffff"}});
+        assert_eq!(colores_de(&v("#e6b8c0")).unwrap().acento, "#e6b8c0");
+        assert!(colores_de(&v("#x\") os.exit()")).is_none());
+    }
+
+    #[test]
+    fn solo_cambia_la_linea_de_los_iconos() {
+        assert_eq!(
+            con_iconos(
+                "[Settings]\ngtk-icon-theme-name=X\ngtk-theme-name=Y\n",
+                "Tela"
+            ),
+            "[Settings]\ngtk-icon-theme-name=Tela\ngtk-theme-name=Y\n"
+        );
+        assert!(!iconos_instalados("../../etc") && !iconos_instalados("no-existe-este"));
     }
 
     #[test]

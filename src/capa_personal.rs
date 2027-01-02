@@ -576,6 +576,10 @@ fn escribir_lanzador(d: &Destino, p: &Paleta, propio: Option<&str>) -> Result<()
         Some(o) => o.to_string(),
         None => GUION_LANZADOR
             .replace("@V@", &d.visible.to_string_lossy())
+            .replace(
+                "@GEA@",
+                &std::env::current_exe().map_or_else(|_| "gea".into(), |p| p.display().to_string()),
+            )
             .replace("@APPS@", dos("Aplicaciones", "Applications")),
     };
     ejecutable(
@@ -587,7 +591,8 @@ fn escribir_lanzador(d: &Destino, p: &Paleta, propio: Option<&str>) -> Result<()
     )
 }
 
-const GUION_LANZADOR: &str = r#"pkill -x -u "$(id -u)" rofi && exit 0
+const GUION_LANZADOR: &str = r#"'@GEA@' apps 2>/dev/null && exit 0
+pkill -x -u "$(id -u)" rofi && exit 0
 if command -v rofi >/dev/null 2>&1; then
   exec rofi -no-config -modi drun -show drun -show-icons -display-drun '@APPS@' -drun-display-format '{name}' -theme '@V@/gea-lanzador.rasi'
 fi

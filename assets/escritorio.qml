@@ -310,6 +310,11 @@ ShellRoot {
                 property real px: 0
                 property real py: 0
                 property string modo: ""
+                property string aviso: ""
+                Process {
+                    id: origen
+                    stdout: StdioCollector { onStreamFinished: menu.aviso = text.trim() }
+                }
                 function abrir(i: var, x: real, y: real): void {
                     icono = i;
                     px = x;
@@ -372,16 +377,24 @@ ShellRoot {
                             leftPadding: 10
                             topPadding: 4
                             bottomPadding: 6
-                            text: menu.modo === "nueva" ? raiz.dos("Nombre de la carpeta", "Folder name") : menu.modo === "texto" ? raiz.dos("Nombre del documento", "Document name") : menu.modo === "nombre" ? raiz.dos("Nuevo nombre", "New name") : menu.icono ? menu.icono.nombre : raiz.dos("Escritorio", "Desktop")
+                            wrapMode: menu.modo === "quitar" ? Text.Wrap : Text.NoWrap
+                            text: menu.modo === "quitar" ? menu.aviso || raiz.dos("Mirando cómo se instaló…", "Checking how it was installed…") : menu.modo === "nueva" ? raiz.dos("Nombre de la carpeta", "Folder name") : menu.modo === "texto" ? raiz.dos("Nombre del documento", "Document name") : menu.modo === "nombre" ? raiz.dos("Nuevo nombre", "New name") : menu.icono ? menu.icono.nombre : raiz.dos("Escritorio", "Desktop")
                             textFormat: Text.PlainText
                             elide: Text.ElideRight
                             color: "#b0ffffff"
                             font.pixelSize: 12
                         }
                         Repeater {
-                            model: menu.modo ? [] : (menu.icono ? [
+                            model: menu.modo === "quitar" ? [
+                                {id: "no", t: raiz.dos("Cancelar", "Cancel")}
+                            ].concat(menu.aviso ? [{id: "si", t: raiz.dos("Sí, continuar", "Yes, continue")}] : []) : menu.modo ? [] : (menu.icono ? [
                                 {id: "abrir", t: raiz.dos("Abrir", "Open")},
                                 {id: "nombre", t: raiz.dos("Cambiar nombre", "Rename")},
+                            ] : []).concat(menu.icono && menu.icono.lanzar ? [
+                                {id: "ubicacion", t: raiz.dos("Abrir ubicación", "Open location")},
+                                {id: "papelera", t: raiz.dos("Quitar del escritorio", "Remove from desktop")},
+                                {id: "desinstalar", t: raiz.dos("Desinstalar…", "Uninstall…")}
+                            ] : menu.icono ? [
                                 {id: "papelera", t: raiz.dos("Mover a la papelera", "Move to trash")}
                             ] : []).concat([
                                 {id: "nueva", t: raiz.dos("Nueva carpeta", "New folder")},
@@ -400,7 +413,7 @@ ShellRoot {
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: 10
                                     text: parent.modelData.t
-                                    color: parent.modelData.id === "papelera" ? "#ff8a80" : "white"
+                                    color: ["papelera", "desinstalar"].includes(parent.modelData.id) ? "#ff8a80" : "white"
                                     font.pixelSize: 13
                                 }
                                 MouseArea {
@@ -409,6 +422,19 @@ ShellRoot {
                                     hoverEnabled: true
                                     onClicked: {
                                         const i = menu.icono, id = parent.modelData.id;
+                                        if (id === "desinstalar") {
+                                            menu.aviso = "";
+                                            menu.modo = "quitar";
+                                            origen.command = [raiz.gea, "apps", "origin", i.ruta];
+                                            origen.running = true;
+                                            return;
+                                        }
+                                        if (id === "si") {
+                                            Quickshell.execDetached([raiz.gea, "apps", "uninstall", i.ruta]);
+                                            menu.visible = false;
+                                            return;
+                                        }
+                                        if (id === "no") { menu.visible = false; return; }
                                         if (id === "nombre" || id === "nueva" || id === "texto") {
                                             menu.modo = id;
                                             campo.text = id === "nombre" ? i.nombre : id === "nueva" ? raiz.dos("Carpeta nueva", "New folder") : raiz.dos("Documento nuevo", "New document");
@@ -418,6 +444,7 @@ ShellRoot {
                                         }
                                         if (id === "abrir") Quickshell.execDetached(["gio", i.lanzar ? "launch" : "open", i.ruta]);
                                         else if (id === "carpeta") Quickshell.execDetached([raiz.gea, "desktop", "open"]);
+                                        else if (id === "ubicacion") Quickshell.execDetached([raiz.gea, "apps", "where", i.ruta]);
                                         else if (id === "estilo") Quickshell.execDetached([raiz.gea, "style", "panel", "fondos"]);
                                         else if (id === "ordenar") { const s = Object.assign({}, raiz.sitios); delete s[ventana.modelData.name]; raiz.guardar(s); }
                                         else raiz.cambiar(["gio", "trash", i.ruta]);
@@ -427,7 +454,7 @@ ShellRoot {
                             }
                         }
                         Rectangle {
-                            visible: menu.modo !== ""
+                            visible: menu.modo !== "" && menu.modo !== "quitar"
                             width: lista.width
                             height: 36
                             radius: 8

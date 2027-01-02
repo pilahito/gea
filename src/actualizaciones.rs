@@ -107,7 +107,7 @@ pub fn reparar() -> Result<(), String> {
 }
 
 /// Abre una terminal con una orden que necesita la contraseña del usuario.
-fn en_terminal(guion: &str) -> Result<(), String> {
+pub fn en_terminal(guion: &str) -> Result<(), String> {
     let terminal = ["kitty", "ghostty", "alacritty", "foot", "konsole", "xterm"]
         .into_iter()
         .find(|t| en_path(t))

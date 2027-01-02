@@ -1,5 +1,6 @@
 pub mod actualizaciones;
 pub mod actualizar;
+pub mod aplicaciones;
 pub mod arranque;
 pub mod biblioteca;
 pub mod buscar;

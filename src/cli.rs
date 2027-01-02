@@ -49,6 +49,7 @@ pub enum AccionCli {
     /// Captura de pantalla: `area` o `screen`.
     Shot(Vec<String>),
     Style(Vec<String>),
+    Apps(Vec<String>),
     Pet(Vec<String>),
     Updates(Vec<String>),
     Update(Vec<String>),
@@ -153,6 +154,7 @@ pub fn parsear_args(args: &[String]) -> Result<AccionCli, String> {
         "update" | "actualizar" => Ok(AccionCli::Update(resto)),
         "updates" | "actualizaciones" => Ok(AccionCli::Updates(resto)),
         "pet" | "mascota" => Ok(AccionCli::Pet(resto)),
+        "apps" | "aplicaciones" => Ok(AccionCli::Apps(resto)),
         "style" | "estilo" => Ok(AccionCli::Style(resto)),
         "shot" | "captura" => Ok(AccionCli::Shot(resto)),
         "robot" => Ok(AccionCli::Robot(resto)),
@@ -198,6 +200,7 @@ SUBCOMANDOS:\n\
   desktop <on|off|list>           Iconos de la carpeta Escritorio (alias: escritorio)\n\
   update [install|back]           Pone la última Gea publicada, o vuelve a la anterior (alias: actualizar)\n\
   updates [repair|system]         Repara tras actualizar Hyprland o actualiza el sistema (alias: actualizaciones)\n\
+  apps                            Menú de aplicaciones (alias: aplicaciones)\n\
   style [panel]                   Fondos, colores y estilo sobre cualquier tema (alias: estilo)\n\
   pet <on|add|monitor>            Mascotas de escritorio como Bongo Cat (alias: mascota)\n\
   pause                           Comprueba si hay un juego abierto (alias: pausa)\n\
@@ -232,6 +235,7 @@ SUBCOMMANDS:\n\
   desktop <on|off|list>           Desktop folder icons (alias: escritorio)\n\
   update [install|back]           Install the latest Gea release, or go back\n\
   updates [repair|system]         Repair after a Hyprland update, or update the system\n\
+  apps                            Application menu\n\
   style [panel]                   Wallpapers, colors and style over any theme\n\
   pet <on|add|monitor>            Desktop pets such as Bongo Cat\n\
   pause                           Check whether a game is currently running\n\
@@ -294,6 +298,7 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
         AccionCli::Update(a) => crate::actualizar::orden(&a),
         AccionCli::Updates(a) => crate::actualizaciones::orden(&a),
         AccionCli::Pet(a) => crate::mascotas::orden(&a),
+        AccionCli::Apps(a) => crate::aplicaciones::orden(&a),
         AccionCli::Style(a) => crate::estilo::orden(&a),
         AccionCli::Shot(a) => {
             let modo = match a.first().map(String::as_str) {
