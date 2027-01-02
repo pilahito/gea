@@ -51,6 +51,7 @@ pub enum AccionCli {
     Style(Vec<String>),
     Pet(Vec<String>),
     Updates(Vec<String>),
+    Update(Vec<String>),
     Colors(Vec<String>),
     Shells(Vec<String>),
     Window(Vec<String>),
@@ -149,6 +150,7 @@ pub fn parsear_args(args: &[String]) -> Result<AccionCli, String> {
                 Ok(AccionCli::Save(nombre))
             }
         }
+        "update" | "actualizar" => Ok(AccionCli::Update(resto)),
         "updates" | "actualizaciones" => Ok(AccionCli::Updates(resto)),
         "pet" | "mascota" => Ok(AccionCli::Pet(resto)),
         "style" | "estilo" => Ok(AccionCli::Style(resto)),
@@ -194,6 +196,10 @@ SUBCOMANDOS:\n\
   shot <area|screen>              Captura de pantalla (alias: captura)\n\
   robot <json>                    Charla con la mascota (IA local)\n\
   desktop <on|off|list>           Iconos de la carpeta Escritorio (alias: escritorio)\n\
+  update [install|back]           Pone la última Gea publicada, o vuelve a la anterior (alias: actualizar)\n\
+  updates [repair|system]         Repara tras actualizar Hyprland o actualiza el sistema (alias: actualizaciones)\n\
+  style [panel]                   Fondos, colores y estilo sobre cualquier tema (alias: estilo)\n\
+  pet <on|add|monitor>            Mascotas de escritorio como Bongo Cat (alias: mascota)\n\
   pause                           Comprueba si hay un juego abierto (alias: pausa)\n\
   colors <dir> [color]            Analiza colores dominantes de fondos (alias: colores)\n\
   shells [--todos | <id>]         Lista e inspecciona shells completos\n\
@@ -224,6 +230,10 @@ SUBCOMMANDS:\n\
   shot <area|screen>              Take a screenshot\n\
   robot <json>                    Chat with the desktop pet (local AI)\n\
   desktop <on|off|list>           Desktop folder icons (alias: escritorio)\n\
+  update [install|back]           Install the latest Gea release, or go back\n\
+  updates [repair|system]         Repair after a Hyprland update, or update the system\n\
+  style [panel]                   Wallpapers, colors and style over any theme\n\
+  pet <on|add|monitor>            Desktop pets such as Bongo Cat\n\
   pause                           Check whether a game is currently running\n\
   colors <dir> [color]            Analyze dominant colors in wallpapers\n\
   shells [--all | <id>]           List and inspect full shells\n\
@@ -281,6 +291,7 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
         AccionCli::Translate(a) => cmd_translate(&a, es),
         AccionCli::Desktop(a) => cmd_desktop(&a),
         AccionCli::Cursor(a) => cmd_cursor(&a),
+        AccionCli::Update(a) => crate::actualizar::orden(&a),
         AccionCli::Updates(a) => crate::actualizaciones::orden(&a),
         AccionCli::Pet(a) => crate::mascotas::orden(&a),
         AccionCli::Style(a) => crate::estilo::orden(&a),

@@ -223,9 +223,28 @@ pub fn al_entrar() -> Result<(), String> {
     Ok(())
 }
 
+/// Avisa de una versión nueva de Gea y la pone si se acepta.
+fn version_de_gea() -> Result<(), String> {
+    let Some(v) = crate::actualizar::novedad_del_dia() else {
+        return Ok(());
+    };
+    if !preguntar(
+        &format!("{} {v}", dos("Hay una Gea nueva:", "New Gea version:")),
+        dos(
+            "Se descarga de GitHub, se comprueba y se guarda la que tienes por si quieres volver.",
+            "It is downloaded from GitHub and verified, and your current one is kept in case you want to go back.",
+        ),
+        dos("Actualizar", "Update"),
+        dos("Luego", "Later"),
+    ) {
+        return Ok(());
+    }
+    crate::actualizar::orden(&["install".to_string()])
+}
+
 pub fn orden(a: &[String]) -> Result<(), String> {
     match a.first().map(String::as_str) {
-        Some("start") => al_entrar(),
+        Some("start") => al_entrar().and(version_de_gea()),
         Some("repair" | "reparar") => reparar(),
         Some("system" | "sistema") => sistema(),
         None | Some("status" | "estado") => {
