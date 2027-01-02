@@ -322,7 +322,31 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
                 robot::configurar(programa, modelo, robot::Parte::Voz)
             }
             [s, modelo] if s == "setup-big" => robot::elegir_grande(modelo),
+            [s, id] if s == "reminder-fire" => crate::robot_recordatorios::disparar(id),
             [s, texto] if s == "speak" => robot::decir(texto),
+            [s, nombre] if s == "name" => robot::cambiar_nombre(nombre),
+            [s] if s == "name" => {
+                println!("{}", robot::nombre());
+                Ok(())
+            }
+            [s, nombre] if s == "voice" => robot::seleccionar_voz(nombre).map(|t| println!("{t}")),
+            [s, nombre] if s == "voice-model" => {
+                robot::seleccionar_modelo_voz(nombre).map(|t| println!("{t}"))
+            }
+            [s] if s == "voices" => {
+                println!("{}", robot::listar_voces());
+                Ok(())
+            }
+            [s, perfil] if s == "voice-style" => {
+                let p = match perfil.as_str() {
+                    "natural" => robot::PerfilVoz::Natural,
+                    "dulce" => robot::PerfilVoz::Dulce,
+                    "serena" => robot::PerfilVoz::Serena,
+                    "animada" => robot::PerfilVoz::Animada,
+                    _ => return Err("natural | dulce | serena | animada".into()),
+                };
+                robot::perfil_voz(p).map(|t| println!("{t}"))
+            }
             [s] if s == "settings" => {
                 println!("{}", robot::ajustes_json());
                 Ok(())
