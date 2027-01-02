@@ -1,3 +1,4 @@
+pub mod actualizaciones;
 pub mod arranque;
 pub mod biblioteca;
 pub mod buscar;

@@ -49,6 +49,7 @@ pub enum AccionCli {
     /// Captura de pantalla: `area` o `screen`.
     Shot(Vec<String>),
     Style(Vec<String>),
+    Updates(Vec<String>),
     Colors(Vec<String>),
     Shells(Vec<String>),
     Window(Vec<String>),
@@ -147,6 +148,7 @@ pub fn parsear_args(args: &[String]) -> Result<AccionCli, String> {
                 Ok(AccionCli::Save(nombre))
             }
         }
+        "updates" | "actualizaciones" => Ok(AccionCli::Updates(resto)),
         "style" | "estilo" => Ok(AccionCli::Style(resto)),
         "shot" | "captura" => Ok(AccionCli::Shot(resto)),
         "robot" => Ok(AccionCli::Robot(resto)),
@@ -277,6 +279,7 @@ pub fn ejecutar(accion: AccionCli) -> Result<(), String> {
         AccionCli::Translate(a) => cmd_translate(&a, es),
         AccionCli::Desktop(a) => cmd_desktop(&a),
         AccionCli::Cursor(a) => cmd_cursor(&a),
+        AccionCli::Updates(a) => crate::actualizaciones::orden(&a),
         AccionCli::Style(a) => crate::estilo::orden(&a),
         AccionCli::Shot(a) => {
             let modo = match a.first().map(String::as_str) {

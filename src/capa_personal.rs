@@ -241,7 +241,7 @@ pub fn escribir(
             fs::copy(&p, d.hypr.join(PERSONAL)).map_err(|e| e.to_string())?;
             lua.push_str(&lua_personal(
                 &d.visible.join(PERSONAL),
-                &ordenes_ajenas(plan, dock),
+                &ordenes_ajenas(plan, dock, botones),
                 botones,
                 d.demo,
             ));
@@ -263,7 +263,11 @@ pub fn escribir(
             let carga = if d.demo {
                 format!("hyprctl plugin load {}", so.display())
             } else {
-                "hyprpm reload -n".to_string()
+                // Gea los carga y, si una actualización los dejó atrás, ofrece recompilarlos.
+                match std::env::current_exe() {
+                    Ok(gea) => format!("'{}' updates start", gea.display()),
+                    Err(_) => "hyprpm reload".to_string(),
+                }
             };
             lua.push_str(&al_iniciar(&cadena(&carga)));
         }
@@ -348,7 +352,7 @@ fn buscar_hyprbars() -> Option<PathBuf> {
 }
 
 /// Trozos de orden que delatan que un atajo era del shell que se sustituye.
-fn ordenes_ajenas(plan: &Plan, dock: bool) -> Vec<String> {
+fn ordenes_ajenas(plan: &Plan, dock: bool, botones: bool) -> Vec<String> {
     let mut v: Vec<String> = motor::MOTORES
         .iter()
         .filter(|m| !plan.motores.iter().any(|d| d.nombre == m.nombre))
@@ -358,6 +362,10 @@ fn ordenes_ajenas(plan: &Plan, dock: bool) -> Vec<String> {
         .collect();
     if dock {
         v.push(PROGRAMA_DOCK.into());
+    }
+    if botones {
+        // Ya los carga Gea: dos veces a la vez repetía los avisos.
+        v.push("hyprpm reload".into());
     }
     v
 }
