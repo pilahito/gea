@@ -297,8 +297,8 @@ fn explicar(o: &Origen) -> String {
             "{} «{n}». {}",
             dos("Se desinstala el paquete", "This uninstalls the package"),
             dos(
-                "Verás la lista en una terminal y lo confirmas allí con tu contraseña.",
-                "A terminal shows the list and you confirm there with your password."
+                "Se abre una terminal y lo confirmas allí.",
+                "A terminal opens and you confirm there."
             )
         ),
         Origen::Steam(_) => dos(
@@ -332,14 +332,25 @@ fn a_la_papelera(p: &Path) -> Result<(), String> {
     }
 }
 
+/// La terminal puede abrirse mientras se escribe en otra ventana, y los gestores de paquetes dan
+/// Intro por un sí: antes hay que escribir una palabra.
+fn guion_quitar(orden: &str, n: &str) -> String {
+    let palabra = dos("quitar", "remove");
+    format!(
+        "echo '{} {n}'; echo; printf '%s' '{}'; read -r r; if [ \"$r\" = {palabra} ] && {orden}; then echo; echo '{}'; else echo; echo '{}'; fi; read -r _",
+        dos("Desinstalar", "Uninstall"),
+        dos(
+            "Escribe quitar y pulsa Intro para seguir (solo Intro cancela): ",
+            "Type remove and press Enter to go on (Enter alone cancels): "
+        ),
+        dos("Desinstalado. Pulsa Intro para cerrar.", "Uninstalled. Press Enter to close."),
+        dos("No se ha desinstalado nada. Pulsa Intro para cerrar.", "Nothing was uninstalled. Press Enter to close."),
+    )
+}
+
 fn desinstalar(p: &Path) -> Result<(), String> {
     match origen(p) {
-        Origen::Paquete(orden, n) => actualizaciones::en_terminal(&format!(
-            "echo '{} {n}'; echo; if {orden}; then echo; echo '{}'; else echo; echo '{}'; fi; read -r _",
-            dos("Desinstalar", "Uninstall"),
-            dos("Desinstalado. Pulsa Intro para cerrar.", "Uninstalled. Press Enter to close."),
-            dos("No se ha desinstalado. Pulsa Intro para cerrar.", "Not uninstalled. Press Enter to close."),
-        )),
+        Origen::Paquete(orden, n) => actualizaciones::en_terminal(&guion_quitar(&orden, &n)),
         Origen::Steam(n) => lanzar("xdg-open", &[&format!("steam://uninstall/{n}")]),
         Origen::Epic | Origen::Acceso => a_la_papelera(p),
     }
@@ -513,6 +524,25 @@ pub fn orden(a: &[String]) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn desinstalar_pide_una_palabra() {
+        let prueba = |escrito: &str| {
+            let g = guion_quitar("echo BORRADO", "x");
+            let o = Command::new("sh")
+                .args([
+                    "-c",
+                    &format!("printf '{escrito}\\n\\n' | sh -c \"$1\""),
+                    "sh",
+                    &g,
+                ])
+                .output()
+                .unwrap();
+            String::from_utf8_lossy(&o.stdout).contains("BORRADO")
+        };
+        assert!(!prueba("") && !prueba("s") && !prueba("i"));
+        assert!(prueba(dos("quitar", "remove")));
+    }
 
     #[test]
     fn la_ficha_del_usuario_manda_y_las_ocultas_no_salen() {

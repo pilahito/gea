@@ -249,6 +249,7 @@ ShellRoot {
                 quitar = false;
                 aviso = "";
                 app = a;
+                mirar();
                 x = Math.max(8, Math.min(px, ventana.width - width - 8));
                 y = Math.max(8, Math.min(py, ventana.height - 330));
             }
@@ -256,10 +257,8 @@ ShellRoot {
             function elegir(id: string): void {
                 const a = app;
                 if (id === "quitar") {
-                    menu.aviso = "";
                     menu.quitar = true;
-                    origen.command = [raiz.gea, "apps", "origin", a.ruta];
-                    origen.running = true;
+                    if (!menu.aviso) menu.mirar();
                     return;
                 }
                 menu.app = null;
@@ -268,9 +267,18 @@ ShellRoot {
                 else raiz.hacer(id, a, id === "open" || id === "where");
                 busca.forceActiveFocus();
             }
+            // Se averigua al abrir el menú, para que al pulsar Desinstalar ya se sepa.
+            function mirar(): void {
+                if (!app || origen.running) return;
+                origen.para = app.ruta;
+                origen.command = [raiz.gea, "apps", "origin", app.ruta];
+                origen.running = true;
+            }
             Process {
                 id: origen
-                stdout: StdioCollector { onStreamFinished: menu.aviso = text.trim() }
+                property string para: ""
+                stdout: StdioCollector { onStreamFinished: if (menu.app && origen.para === menu.app.ruta) menu.aviso = text.trim() }
+                onExited: if (menu.app && origen.para !== menu.app.ruta) menu.mirar()
             }
             visible: app !== null
             width: 290; height: opciones.implicitHeight + 16
@@ -296,9 +304,8 @@ ShellRoot {
                 }
                 Repeater {
                     model: !menu.app ? [] : menu.quitar ? [
-                        {id: "si", t: raiz.dos("Sí, continuar", "Yes, continue"), rojo: true},
                         {id: "no", t: raiz.dos("Cancelar", "Cancel")}
-                    ] : [
+                    ].concat(menu.aviso ? [{id: "si", t: raiz.dos("Sí, continuar", "Yes, continue"), rojo: true}] : []) : [
                         {id: "open", t: raiz.dos("Abrir", "Open")},
                         {id: menu.app.anclada ? "unpin" : "pin", t: menu.app.anclada ? raiz.dos("Quitar del escritorio", "Remove from desktop") : raiz.dos("Anclar al escritorio", "Pin to desktop")},
                         {id: "favorite", t: menu.app.favorita ? raiz.dos("Quitar de favoritas", "Remove from favorites") : raiz.dos("Poner la primera (favorita)", "Keep first (favorite)")},
@@ -309,10 +316,8 @@ ShellRoot {
                     Rectangle {
                         id: linea
                         required property var modelData
-                        readonly property bool lista: modelData.id !== "si" || menu.aviso !== ""
                         width: opciones.width; height: 36; radius: 10
                         color: encima.containsMouse ? Qt.alpha(raiz.c.acento, 0.2) : "transparent"
-                        opacity: lista ? 1 : 0.4
                         Accessible.role: Accessible.MenuItem
                         Accessible.name: modelData.t
                         Text { x: 12; anchors.verticalCenter: parent.verticalCenter; text: linea.modelData.t; color: linea.modelData.rojo ? "#ff8a80" : raiz.c.texto; font.pixelSize: 14 }
@@ -320,7 +325,6 @@ ShellRoot {
                             id: encima
                             anchors.fill: parent
                             hoverEnabled: true
-                            enabled: linea.lista
                             onClicked: menu.elegir(linea.modelData.id)
                         }
                     }
