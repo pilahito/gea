@@ -229,7 +229,11 @@ ShellRoot {
                     highlightMoveDuration: 160
                     preferredHighlightBegin: width / 2 - 150; preferredHighlightEnd: width / 2 + 150
                     highlightRangeMode: ListView.ApplyRange
-                    WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: e => tira.flick((e.angleDelta.y || e.angleDelta.x) * 12, 0) }
+                    WheelHandler { acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad; onWheel: e => {
+                        tira.cancelFlick();
+                        const paso = e.pixelDelta.y || e.pixelDelta.x || (e.angleDelta.y || e.angleDelta.x) / 120 * 302;
+                        tira.contentX = Math.max(0, Math.min(Math.max(0, tira.contentWidth - tira.width), tira.contentX - paso));
+                    } }
                     delegate: Rectangle {
                         id: carta
                         required property var modelData

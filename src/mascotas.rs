@@ -6,6 +6,9 @@ use crate::{biblioteca, hyprlang::cadena, idioma::dos, preview, rutas};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
+use x11rb::connection::Connection;
+use x11rb::protocol::shape::{self, ConnectionExt as _};
+use x11rb::protocol::xproto::{AtomEnum, ConnectionExt as _};
 
 const MARCA: &str = "-- gea-mascotas";
 /// Bongo Cat en Linux y con Proton.
@@ -69,18 +72,8 @@ fn lua(clases: &[String], gea: &Path) -> String {
             &cadena(&format!("'{}' pet monitor", gea.display())),
         )
         .replace(
-            "@TOCAR@",
-            &cadena(dos(
-                "Mascota: ya puedes pulsarla y moverla. Repite Super + Ctrl + B al terminar.",
-                "Pet: you can click and move it now. Press Super + Ctrl + B again when done.",
-            )),
-        )
-        .replace(
-            "@PASAR@",
-            &cadena(dos(
-                "Mascota: los clics vuelven a pasar a través de ella.",
-                "Pet: clicks go through it again.",
-            )),
+            "@VIGILA@",
+            &cadena(&format!("'{}' pet watch", gea.display())),
         )
 }
 
@@ -97,23 +90,17 @@ hl.window_rule({
     no_shadow = true,
     no_blur = true,
     no_anim = true,
+    -- Pasar el ratón por encima no le da el teclado: se sigue escribiendo donde se estaba.
+    no_follow_mouse = true,
 })
 if hl.plugin and hl.plugin.hyprbars then
     hl.window_rule({ match = { class = @CLASES@ }, ["hyprbars:no_bar"] = true })
 end
--- Sin foco, los clics llegan a lo que hay debajo.
-local pasar = hl.window_rule({
-    name = "gea-mascotas-pasar",
-    match = { class = @CLASES@ },
-    no_focus = true,
-    no_follow_mouse = true,
-})
-pcall(hl.unbind, "SUPER + CTRL + B")
-hl.bind("SUPER + CTRL + B", function()
-    local si = not pasar:is_enabled()
-    pasar:set_enabled(si)
-    hl.notification.create({ text = si and @PASAR@ or @TOCAR@, timeout = 5000 })
-end)
+-- Hyprland da por suyo todo el rectángulo de una ventana fijada, aunque solo pida el trozo del
+-- dibujo: sin esto taparía la pantalla entera. `gea pet watch` lo quita mientras el ratón está
+-- encima de la mascota.
+hl.window_rule({ match = { class = @CLASES@ }, no_focus = true })
+hl.on("hyprland.start", function() hl.exec_cmd(@VIGILA@) end)
 pcall(hl.unbind, "SUPER + SHIFT + B")
 hl.bind("SUPER + SHIFT + B", hl.dsp.exec_cmd(@PANTALLA@))
 "#;
@@ -134,6 +121,9 @@ pub fn con_linea(lua: &str) -> String {
 
 /// Escribe las reglas. Se hace también al poner cualquier tema.
 pub fn escribir() -> Result<(), String> {
+    if cfg!(test) {
+        return Ok(()); // Las pruebas no tocan los ajustes de quien las ejecuta.
+    }
     let gea = std::env::current_exe().map_err(|e| e.to_string())?;
     fs::create_dir_all(rutas::dir_config()).map_err(|e| e.to_string())?;
     fs::write(ruta_lua(), lua(&clases(), &gea)).map_err(|e| e.to_string())
@@ -153,6 +143,210 @@ pub fn activar() -> Result<(), String> {
     }
     crate::estilo::tras_recargar();
     Ok(())
+}
+
+/// Trozos de la mascota que quieren el ratón, en coordenadas de la pantalla.
+type Zona = Vec<(i32, i32, i32, i32)>;
+
+fn dentro(z: &Zona, (x, y): (i32, i32), margen: i32) -> bool {
+    z.iter().any(|(zx, zy, an, al)| {
+        x >= zx - margen && x < zx + an + margen && y >= zy - margen && y < zy + al + margen
+    })
+}
+
+/// Ventanas X11 por su clase, para leer la zona de clic que pide cada una.
+struct Equis {
+    con: x11rb::rust_connection::RustConnection,
+    raiz: u32,
+}
+
+impl Equis {
+    fn abrir() -> Option<Self> {
+        let (con, n) = x11rb::connect(None).ok()?;
+        let raiz = con.setup().roots.get(n)?.root;
+        Some(Equis { con, raiz })
+    }
+
+    fn buscar(&self, clase: &str) -> Option<u32> {
+        let mut cola = vec![(self.raiz, 0)];
+        while let Some((w, nivel)) = cola.pop() {
+            let c = self
+                .con
+                .get_property(false, w, AtomEnum::WM_CLASS, AtomEnum::STRING, 0, 256)
+                .ok()
+                .and_then(|r| r.reply().ok())
+                .map(|r| r.value)
+                .unwrap_or_default();
+            if c.split(|b| *b == 0).nth(1) == Some(clase.as_bytes()) {
+                return Some(w);
+            }
+            if nivel < 2 {
+                if let Some(t) = self.con.query_tree(w).ok().and_then(|r| r.reply().ok()) {
+                    cola.extend(t.children.into_iter().map(|h| (h, nivel + 1)));
+                }
+            }
+        }
+        None
+    }
+
+    fn zona(&self, w: u32, (ox, oy): (i32, i32)) -> Option<Zona> {
+        let r = self
+            .con
+            .shape_get_rectangles(w, shape::SK::INPUT)
+            .ok()?
+            .reply()
+            .ok()?;
+        Some(
+            r.rectangles
+                .iter()
+                .map(|q| {
+                    (
+                        ox + i32::from(q.x),
+                        oy + i32::from(q.y),
+                        i32::from(q.width),
+                        i32::from(q.height),
+                    )
+                })
+                .collect(),
+        )
+    }
+}
+
+fn no_focus(dir: &str, si: bool) {
+    let _ = ventana(
+        "set_prop",
+        dir,
+        &format!("prop = \"no_focus\", value = \"{}\"", u8::from(si)),
+    );
+}
+
+fn raton() -> Option<(i32, i32)> {
+    let t = preview::hyprland_enviar("cursorpos").ok()?;
+    let (x, y) = t.trim().split_once(',')?;
+    Some((x.trim().parse().ok()?, y.trim().parse().ok()?))
+}
+
+struct Vista {
+    dir: String,
+    x11: u32,
+    origen: (i32, i32),
+    tocable: bool,
+    fuera: u8,
+}
+
+/// Vigila las mascotas mientras dure la sesión: cada una se puede tocar solo donde se ve.
+fn vigilar() -> Result<(), String> {
+    use std::time::Duration;
+    // Uno solo por sesión.
+    let cerrojo =
+        fs::File::create(rutas::dir_cache().join("mascotas.lock")).map_err(|e| e.to_string())?;
+    if cerrojo.try_lock().is_err() {
+        return Ok(());
+    }
+    let (mut vistas, mut vuelta): (Vec<Vista>, u32) = (Vec::new(), 0);
+    let mut x: Option<Equis> = None;
+    let mut antes: Option<String> = None;
+    loop {
+        if preview::ruta_socket_hyprland().is_none() {
+            return Ok(());
+        }
+        // Cada tres segundos se mira si hay mascotas nuevas o si se han movido de pantalla.
+        if vistas.is_empty() || vuelta % 40 == 0 {
+            let clases = clases();
+            let lista = json("clients").unwrap_or_default();
+            let mut nuevas = Vec::new();
+            for w in lista.as_array().into_iter().flatten() {
+                let (Some(c), Some(dir)) = (w["class"].as_str(), w["address"].as_str()) else {
+                    continue;
+                };
+                if w["xwayland"] != true || !clases.iter().any(|k| k == c) {
+                    continue;
+                }
+                let origen = (
+                    w["at"][0].as_i64().unwrap_or(0) as i32,
+                    w["at"][1].as_i64().unwrap_or(0) as i32,
+                );
+                if let Some(mut v) = vistas
+                    .iter()
+                    .position(|v| v.dir == dir)
+                    .map(|i| vistas.swap_remove(i))
+                {
+                    v.origen = origen;
+                    nuevas.push(v);
+                    continue;
+                }
+                if x.is_none() {
+                    x = Equis::abrir();
+                }
+                if let Some(id) = x.as_ref().and_then(|x| x.buscar(c)) {
+                    no_focus(dir, true);
+                    nuevas.push(Vista {
+                        dir: dir.into(),
+                        x11: id,
+                        origen,
+                        tocable: false,
+                        fuera: 0,
+                    });
+                }
+            }
+            vistas = nuevas;
+        }
+        vuelta = vuelta.wrapping_add(1);
+        if vistas.is_empty() {
+            x = None;
+            std::thread::sleep(Duration::from_secs(3));
+            continue;
+        }
+        if let (Some(p), Some(con)) = (raton(), x.as_ref()) {
+            for v in &mut vistas {
+                // Al arrastrarla va un poco por detrás del ratón: margen y calma antes de soltarla.
+                let z = con.zona(v.x11, v.origen).unwrap_or_default();
+                if dentro(&z, p, if v.tocable { 30 } else { 0 }) {
+                    v.fuera = 0;
+                    if !v.tocable {
+                        v.tocable = true;
+                        antes = json("activewindow")
+                            .ok()
+                            .and_then(|a| a["address"].as_str().map(str::to_string))
+                            .filter(|a| *a != v.dir);
+                        no_focus(&v.dir, false);
+                    }
+                } else if v.tocable {
+                    v.fuera += 1;
+                    if v.fuera >= 4 {
+                        v.tocable = false;
+                        v.fuera = 0;
+                        // Lo que se escriba vuelve a donde se estaba escribiendo.
+                        let activa = json("activewindow").unwrap_or_default();
+                        no_focus(&v.dir, true);
+                        if activa["address"].as_str() == Some(v.dir.as_str()) {
+                            if let Some(a) = &antes {
+                                let _ = preview::hyprland_enviar(&format!(
+                                    "dispatch hl.dsp.focus({{ window = {} }})",
+                                    cadena(&format!("address:{a}"))
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(75));
+    }
+}
+
+/// Lo arranca aparte; si ya había uno, el nuevo se va solo.
+fn lanzar_vigilante() {
+    if let Ok(gea) = std::env::current_exe() {
+        let _ = std::process::Command::new("setsid")
+            .arg("-f")
+            .arg(gea)
+            .args(["pet", "watch"])
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
 }
 
 fn json(orden: &str) -> Result<serde_json::Value, String> {
@@ -236,9 +430,12 @@ pub fn orden(a: &[String]) -> Result<(), String> {
     match a.as_slice() {
         ["on"] => {
             activar()?;
-            colocar(false)
+            colocar(false)?;
+            lanzar_vigilante();
+            Ok(())
         }
         ["monitor"] => colocar(true),
+        ["watch"] => vigilar(),
         [] | ["list"] => {
             for c in clases() {
                 println!("{c}");
@@ -287,6 +484,18 @@ mod tests {
         assert!(l.contains("Bongo[.]x86|a["), "{l}");
         assert!(!l.contains("b|.*"));
         assert!(!l.contains('@'));
+    }
+
+    #[test]
+    fn solo_se_toca_donde_esta_el_dibujo() {
+        let z = vec![(1799, 840, 129, 129)];
+        assert!(dentro(&z, (1850, 900), 0));
+        assert!(
+            !dentro(&z, (1843, 84), 0),
+            "el botón de otra ventana queda libre"
+        );
+        assert!(!dentro(&z, (1780, 900), 0) && dentro(&z, (1780, 900), 30));
+        assert!(!dentro(&Vec::new(), (0, 0), 30));
     }
 
     #[test]

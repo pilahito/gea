@@ -157,6 +157,17 @@ ShellRoot {
             clip: true
             model: raiz.vistas
             boundsBehavior: Flickable.StopAtBounds
+            // Cada paso mueve lo suyo en el acto: las ruedas de giro libre mandan cientos de pasos
+            // pequeños por segundo y el desplazamiento animado de Qt se ahoga con ellos.
+            WheelHandler {
+                acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+                onWheel: e => {
+                    rejilla.cancelFlick();
+                    const paso = e.pixelDelta.y || e.angleDelta.y / 120 * rejilla.cellHeight;
+                    const tope = Math.max(0, rejilla.contentHeight - rejilla.height);
+                    rejilla.contentY = Math.max(0, Math.min(tope, rejilla.contentY - paso));
+                }
+            }
             ScrollBar.vertical: ScrollBar { policy: rejilla.contentHeight > rejilla.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
             delegate: Item {
                 id: hueco
