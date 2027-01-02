@@ -234,6 +234,35 @@ struct Vista {
     fuera: u8,
 }
 
+/// Hyprland lleva el ratón al centro de la ventana que recibe el teclado: se deja donde estaba.
+fn devolver_teclado(dir: &str) -> String {
+    format!(
+        "eval local p = hl.get_cursor_pos(); hl.dispatch(hl.dsp.focus({{ window = {} }})); if p then hl.dispatch(hl.dsp.cursor.move({{ x = p.x, y = p.y }})) end",
+        cadena(&format!("address:{dir}"))
+    )
+}
+
+/// Si la ventana sigue en un escritorio visible; si no, darle el teclado cambiaría de escritorio.
+fn a_la_vista(dir: &str) -> bool {
+    let (Ok(v), Ok(m)) = (json("clients"), json("monitors")) else {
+        return false;
+    };
+    let Some(ws) = v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|w| w["address"] == dir)
+        .map(|w| w["workspace"].clone())
+    else {
+        return false;
+    };
+    m.as_array().into_iter().flatten().any(|m| {
+        [&m["activeWorkspace"], &m["specialWorkspace"]]
+            .iter()
+            .any(|a| a["name"] == ws["name"])
+    })
+}
+
 /// Vigila las mascotas mientras dure la sesión: cada una se puede tocar solo donde se ve.
 fn vigilar() -> Result<(), String> {
     use std::time::Duration;
@@ -320,11 +349,8 @@ fn vigilar() -> Result<(), String> {
                         let activa = json("activewindow").unwrap_or_default();
                         no_focus(&v.dir, true);
                         if activa["address"].as_str() == Some(v.dir.as_str()) {
-                            if let Some(a) = &antes {
-                                let _ = preview::hyprland_enviar(&format!(
-                                    "dispatch hl.dsp.focus({{ window = {} }})",
-                                    cadena(&format!("address:{a}"))
-                                ));
+                            if let Some(a) = antes.as_deref().filter(|a| a_la_vista(a)) {
+                                let _ = preview::hyprland_enviar(&devolver_teclado(a));
                             }
                         }
                     }
@@ -496,6 +522,17 @@ mod tests {
         );
         assert!(!dentro(&z, (1780, 900), 0) && dentro(&z, (1780, 900), 30));
         assert!(!dentro(&Vec::new(), (0, 0), 30));
+    }
+
+    #[test]
+    fn el_raton_no_salta_al_devolver_el_teclado() {
+        let o = devolver_teclado("0x1");
+        let (lee, foco, mueve) = (
+            o.find("get_cursor_pos").unwrap(),
+            o.find("address:0x1").unwrap(),
+            o.find("cursor.move").unwrap(),
+        );
+        assert!(lee < foco && foco < mueve);
     }
 
     #[test]
