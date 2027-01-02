@@ -36,6 +36,17 @@ pub enum Orden {
     /// «velocidad», «tono» o «hablante» (0 = la siguiente voz; 1, 2… = esa).
     Estilo(&'static str, i16),
     Equipo(crate::robot_equipo::Tema),
+    Vigilia(crate::robot_vigilia::Vigilia),
+    Nombre(String),
+    NombreActual,
+    PerfilVoz(crate::robot::PerfilVoz),
+    Voces,
+    SeleccionarVoz(String),
+    ModeloVoz(String),
+    Ayuda,
+    Recordatorio(crate::robot_recordatorios::Recordatorio),
+    Fecha,
+    Encendido,
 }
 
 fn llano(s: &str) -> String {
@@ -272,9 +283,177 @@ fn extra(texto: &str) -> Option<Orden> {
 
 /// Qué se pide, si es una de las órdenes conocidas. Lo demás es charla.
 pub fn entender(texto: &str) -> Option<Orden> {
-    extra(texto)
+    recordatorios(texto)
+        .or_else(|| personalizacion(texto))
+        .or_else(|| extra(texto))
         .or_else(|| orden(texto))
         .or_else(|| crate::robot_equipo::tema(&llano(texto)).map(Orden::Equipo))
+}
+
+/// Las frases de agenda son directas, con unidades explícitas. No se
+/// transforma el contenido del aviso en otra orden del robot.
+fn recordatorios(texto: &str) -> Option<Orden> {
+    use crate::robot_recordatorios::Recordatorio as R;
+    let f = frase(texto);
+    let r = match f.as_str() {
+        "mis recordatorios"
+        | "que recordatorios tengo"
+        | "lista de recordatorios"
+        | "mis temporizadores"
+        | "muestra recordatorios" => R::Listar,
+        "pomodoro" | "inicia pomodoro" | "pon un pomodoro" => R::Crear {
+            segundos: 25 * 60,
+            texto: dos(
+                "Pomodoro terminado. Descansa un poco.",
+                "Pomodoro complete. Take a break.",
+            )
+            .into(),
+        },
+        "descanso de pomodoro" | "inicia descanso de pomodoro" => R::Crear {
+            segundos: 5 * 60,
+            texto: dos("Descanso terminado.", "Break complete.").into(),
+        },
+        "ayuda recordatorios" | "como pongo un recordatorio" | "como creo un recordatorio" => {
+            R::Uso
+        }
+        "que fecha es" | "que dia es hoy" | "dime la fecha" => return Some(Orden::Fecha),
+        "cuanto tiempo lleva encendido el pc"
+        | "cuanto lleva encendido el ordenador"
+        | "tiempo encendido del pc" => return Some(Orden::Encendido),
+        _ => {
+            if let Some(id) = tras(
+                texto,
+                &[
+                    "cancela recordatorio ",
+                    "cancela el recordatorio ",
+                    "cancela temporizador ",
+                ],
+            ) {
+                if id.len() != 6 || !id.bytes().all(|b| b.is_ascii_digit()) {
+                    return Some(Orden::Recordatorio(R::Uso));
+                }
+                return Some(Orden::Recordatorio(R::Cancelar(id.into())));
+            }
+            let (resto, es_timer) = if let Some(r) = tras(
+                texto,
+                &["recuerdame en ", "avisame en ", "pon un recordatorio en "],
+            ) {
+                (r, false)
+            } else {
+                let r = tras(
+                    texto,
+                    &[
+                        "pon un temporizador de ",
+                        "temporizador de ",
+                        "temporizador ",
+                    ],
+                )?;
+                (r, true)
+            };
+            let (n, resto) = resto.split_once(char::is_whitespace).unwrap_or((resto, ""));
+            let resto = resto.trim_start();
+            let (u, mensaje) = resto.split_once(char::is_whitespace).unwrap_or((resto, ""));
+            let cantidad = n.parse::<u64>().ok();
+            let unidad = Some(llano(u));
+            let mult = match unidad.as_deref() {
+                Some("segundo" | "segundos" | "s") => 1,
+                Some("minuto" | "minutos" | "min") => 60,
+                Some("hora" | "horas" | "h") => 3600,
+                Some("dia" | "dias") => 86400,
+                _ => return Some(Orden::Recordatorio(R::Uso)),
+            };
+            let Some(segundos) = cantidad
+                .and_then(|n| n.checked_mul(mult))
+                .filter(|n| (10..=604800).contains(n))
+            else {
+                return Some(Orden::Recordatorio(R::Uso));
+            };
+            let mensaje = mensaje.trim();
+            let mensaje = mensaje.strip_prefix("para ").unwrap_or(mensaje);
+            if mensaje.is_empty() && !es_timer {
+                return Some(Orden::Recordatorio(R::Uso));
+            }
+            R::Crear {
+                segundos,
+                texto: if mensaje.is_empty() {
+                    dos("El temporizador ha terminado.", "Timer finished.").into()
+                } else {
+                    mensaje.into()
+                },
+            }
+        }
+    };
+    Some(Orden::Recordatorio(r))
+}
+
+/// Las acciones nuevas solo se activan con frases directas, no por una
+/// mención dentro de una pregunta, una negación o una respuesta del modelo.
+fn personalizacion(texto: &str) -> Option<Orden> {
+    use crate::robot::PerfilVoz;
+    use crate::robot_vigilia::Vigilia;
+    let f = frase(texto);
+    let f = f.strip_prefix("oye robot ").unwrap_or(&f);
+    let f = f.strip_prefix("por favor ").unwrap_or(f);
+    let f = f.strip_suffix(" por favor").unwrap_or(f);
+    match f {
+        "desactiva modo ahorro o suspension"
+        | "desactiva la suspension"
+        | "desactiva suspension"
+        | "evita que el pc se suspenda"
+        | "manten el ordenador despierto"
+        | "manten el pc despierto"
+        | "activa modo vigilia"
+        | "keep the computer awake" => Some(Orden::Vigilia(Vigilia::Activar)),
+        "vuelve a activar la suspension"
+        | "activa la suspension"
+        | "desactiva modo vigilia"
+        | "quita modo vigilia"
+        | "resume sleep" => Some(Orden::Vigilia(Vigilia::Desactivar)),
+        "estado de la suspension" | "estado de vigilia" | "sleep status" => {
+            Some(Orden::Vigilia(Vigilia::Estado))
+        }
+        "como te llamas" | "cual es tu nombre" | "what is your name" => Some(Orden::NombreActual),
+        "pon una voz dulce"
+        | "pon voz dulce"
+        | "voz mas mona"
+        | "pon una voz mas mona"
+        | "pon voz mona"
+        | "voz dulce" => Some(Orden::PerfilVoz(PerfilVoz::Dulce)),
+        "pon voz tranquila" | "pon una voz tranquila" | "voz serena" => {
+            Some(Orden::PerfilVoz(PerfilVoz::Serena))
+        }
+        "pon voz animada" | "pon una voz animada" => Some(Orden::PerfilVoz(PerfilVoz::Animada)),
+        "pon voz natural" | "restaura voz natural" => Some(Orden::PerfilVoz(PerfilVoz::Natural)),
+        "que voces tienes" | "lista de voces" | "muestra tus voces" => Some(Orden::Voces),
+        "que puedes hacer" | "que ordenes entiendes" | "ayuda robot" | "what can you do" => {
+            Some(Orden::Ayuda)
+        }
+        _ => tras(texto, &["usa el modelo de voz ", "elige el modelo de voz "])
+            .filter(|s| !s.is_empty())
+            .map(|s| Orden::ModeloVoz(s.into()))
+            .or_else(|| {
+                tras(
+                    texto,
+                    &["elige la voz ", "usa la voz ", "selecciona la voz "],
+                )
+                .filter(|s| !s.is_empty())
+                .map(|s| Orden::SeleccionarVoz(s.into()))
+                .or_else(|| {
+                    tras(
+                        texto,
+                        &[
+                            "llamate ",
+                            "quiero que te llames ",
+                            "cambia tu nombre a ",
+                            "tu nombre sera ",
+                            "call yourself ",
+                        ],
+                    )
+                    .filter(|s| !s.is_empty())
+                    .map(|s| Orden::Nombre(s.into()))
+                })
+            }),
+    }
 }
 
 fn orden(texto: &str) -> Option<Orden> {
@@ -766,6 +945,31 @@ pub fn hacer(o: &Orden) -> Result<String, String> {
             format!("{} {t}", dos("Apuntado en Notas:", "Noted:"))
         }
         Orden::Equipo(t) => crate::robot_equipo::responder(*t)?,
+        Orden::Vigilia(v) => crate::robot_vigilia::hacer(*v)?,
+        Orden::Nombre(n) => {
+            crate::robot::cambiar_nombre(n)?;
+            format!("{} «{n}».", dos("A partir de ahora me llamo", "My name is now"))
+        }
+        Orden::NombreActual => format!("{} {}.", dos("Me llamo", "My name is"), crate::robot::nombre()),
+        Orden::PerfilVoz(p) => crate::robot::perfil_voz(*p)?,
+        Orden::Voces => crate::robot::listar_voces(),
+        Orden::SeleccionarVoz(n) => crate::robot::seleccionar_voz(n)?,
+        Orden::ModeloVoz(n) => crate::robot::seleccionar_modelo_voz(n)?,
+        Orden::Recordatorio(r) => crate::robot_recordatorios::hacer(r)?,
+        Orden::Fecha => {
+            let o = Command::new("date").arg("+%A %d/%m/%Y").output().map_err(|e|e.to_string())?;
+            if !o.status.success() { return Err(dos("No pude leer la fecha.", "Cannot read date.").into()); }
+            String::from_utf8_lossy(&o.stdout).trim().to_string()
+        },
+        Orden::Encendido => {
+            let u = fs::read_to_string("/proc/uptime").map_err(|e|e.to_string())?;
+            let s = u.split_whitespace().next().and_then(|x|x.split('.').next()).and_then(|x|x.parse::<u64>().ok()).ok_or("uptime")?;
+            format!("{} {} h {} min.", dos("El PC lleva encendido", "The PC has been on for"), s/3600, s/60%60)
+        },
+        Orden::Ayuda => dos(
+            "Puedo abrir apps, buscar música, leer datos de hardware, tomar notas, programar recordatorios, temporizadores y pomodoros, evitar temporalmente la suspensión, cambiar mi nombre y ajustar mi voz. Prueba «estado de vigilia», «llámate Gea» o «pon voz dulce».",
+            "I can open apps, find music, read hardware data, take notes, schedule reminders, timers and pomodoros, temporarily inhibit sleep, change my name and adjust my voice."
+        ).into(),
         Orden::Estilo(clave, cambio) => {
             let v = crate::robot::variar(clave, *cambio)?;
             let que = match *clave {
@@ -927,6 +1131,114 @@ mod tests {
             ("crea una carpeta", CrearCarpeta("".into())),
         ] {
             assert_eq!(entender(t), Some(o), "{t}");
+        }
+    }
+
+    #[test]
+    fn agenda_no_interpreta_el_texto_del_aviso_como_orden() {
+        use crate::robot_recordatorios::Recordatorio as R;
+        assert_eq!(
+            entender("Recuérdame en 10 minutos apagar el PC"),
+            Some(Orden::Recordatorio(R::Crear {
+                segundos: 600,
+                texto: "apagar el PC".into()
+            }))
+        );
+        assert_eq!(
+            entender("avísame en  2   horas llamar a mamá"),
+            Some(Orden::Recordatorio(R::Crear {
+                segundos: 7200,
+                texto: "llamar a mamá".into()
+            }))
+        );
+        assert!(matches!(
+            entender("temporizador de 5 minutos"),
+            Some(Orden::Recordatorio(R::Crear { segundos: 300, .. }))
+        ));
+        assert!(matches!(
+            entender("pomodoro"),
+            Some(Orden::Recordatorio(R::Crear { segundos: 1500, .. }))
+        ));
+        assert!(matches!(
+            entender("descanso de pomodoro"),
+            Some(Orden::Recordatorio(R::Crear { segundos: 300, .. }))
+        ));
+        assert_eq!(
+            entender("mis recordatorios"),
+            Some(Orden::Recordatorio(R::Listar))
+        );
+        assert_eq!(
+            entender("cancela el recordatorio 123456"),
+            Some(Orden::Recordatorio(R::Cancelar("123456".into())))
+        );
+        for mal in [
+            "recuérdame en 10 minutos",
+            "temporizador 0 segundos",
+            "temporizador 999999999 horas",
+            "cancela recordatorio ../../x",
+        ] {
+            assert_eq!(entender(mal), Some(Orden::Recordatorio(R::Uso)), "{mal}");
+        }
+        for charla in [
+            "no me recuerdes en 10 minutos",
+            "ayer dije temporizador de 5 minutos",
+            "¿es útil un pomodoro?",
+        ] {
+            assert!(
+                !matches!(entender(charla), Some(Orden::Recordatorio(R::Crear { .. }))),
+                "{charla}"
+            );
+        }
+        assert_eq!(entender("qué fecha es"), Some(Orden::Fecha));
+        assert_eq!(entender("tiempo encendido del PC"), Some(Orden::Encendido));
+    }
+
+    #[test]
+    fn entiende_vigilia_nombre_y_voces() {
+        use crate::robot::PerfilVoz::*;
+        use crate::robot_vigilia::Vigilia::*;
+        for (t, o) in [
+            (
+                "desactiva modo ahorro o suspensión",
+                Orden::Vigilia(Activar),
+            ),
+            (
+                "Oye robot, mantén el PC despierto por favor",
+                Orden::Vigilia(Activar),
+            ),
+            ("vuelve a activar la suspensión", Orden::Vigilia(Desactivar)),
+            ("estado de vigilia", Orden::Vigilia(Estado)),
+            ("Llámate Canela", Orden::Nombre("Canela".into())),
+            ("¿Cómo te llamas?", Orden::NombreActual),
+            ("Pon una voz más mona", Orden::PerfilVoz(Dulce)),
+            ("Pon voz tranquila", Orden::PerfilVoz(Serena)),
+            ("Pon voz animada", Orden::PerfilVoz(Animada)),
+            ("Pon voz natural", Orden::PerfilVoz(Natural)),
+            ("¿Qué voces tienes?", Orden::Voces),
+            ("Elige la voz Luna", Orden::SeleccionarVoz("Luna".into())),
+            (
+                "Usa el modelo de voz Canela",
+                Orden::ModeloVoz("Canela".into()),
+            ),
+            ("¿Qué puedes hacer?", Orden::Ayuda),
+        ] {
+            assert_eq!(entender(t), Some(o), "{t}");
+        }
+        for t in [
+            "no desactives la suspensión",
+            "¿cómo desactivo la suspensión?",
+            "dijo desactiva la suspensión",
+            "desactiva la suspensión y apaga el PC",
+            "ayer dije llámate Canela",
+            "no cambies tu nombre a Canela",
+        ] {
+            assert!(
+                !matches!(
+                    entender(t),
+                    Some(Orden::Vigilia(_) | Orden::Nombre(_) | Orden::PerfilVoz(_))
+                ),
+                "{t}"
+            );
         }
     }
 

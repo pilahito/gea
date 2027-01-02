@@ -19,6 +19,16 @@ Gestor visual y reversible de escritorios y dotfiles para Linux, escrito en Rust
 - **Personalización visual reversible:** Gaps, borde, redondeo, opacidad, blur, animaciones, colores sincronizados (compositor / GTK / Kitty), alternancia automática Día/Noche, escala preferida y monitor objetivo — inyectados siempre **antes** del bloque de hardware.
 - **Conciencia de juegos:** Pospone cambios cuando hay un juego abierto e incluye modo rendimiento temporal opcional para Hyprland (`hyprctl --batch` en memoria, restaurado con `hyprctl reload`).
 
+## Robot local: personalización y vigilia
+Desde su chat, sin un modelo de IA para las acciones conocidas:
+- «Llámate Canela», «¿Cómo te llamas?», «¿Qué puedes hacer?».
+- «Pon voz dulce», «pon voz tranquila», «pon voz animada» o «pon voz natural». Se ajustan tono y velocidad, manteniendo el volumen y el modelo Piper instalado. El resultado depende de la voz instalada.
+- «¿Qué voces tienes?», «elige la voz Luna» (si existe), «usa el modelo de voz nombre-exacto» (pares ONNX/JSON locales; no se descargan ni se verifica la calidad acústica).
+- «Desactiva la suspensión» o «mantén el PC despierto»: Gea solicita un inhibidor de suspensión de logind durante hasta una hora. «Estado de vigilia» lo consulta y «vuelve a activar la suspensión» lo libera. No altera el perfil de energía, el bloqueo de pantalla, el apagado del monitor ni otros inhibidores. Solo confirma el bloqueo tras verificarlo; la prueba en la sesión física es necesaria.
+- Agenda ligera: «recuérdame en 10 minutos beber agua», «temporizador de 5 minutos», «pomodoro» (25 min), «descanso de pomodoro» (5 min), «mis recordatorios», «cancela recordatorio 123456». Los temporizadores transitorios de systemd llaman a Gea solo al vencer; no se mantiene una IA ni un demonio de Gea en ejecución. No despiertan el equipo. Funcionan en la sesión actual, no se reprograman automáticamente al reiniciar. Los textos se conservan en archivos privados locales; al mostrar el aviso se eliminan. «Qué fecha es» y «tiempo encendido del PC» son lecturas locales.
+- Los ajustes de nombre y voz se guardan localmente, sin cambiar la configuración de los otros programas.
+- Integración de paneles: `gea robot settings` incluye `nombre` y `perfiles_voz`; `gea robot name <nombre>`, `gea robot voices`, `gea robot voice-style <natural|dulce|serena|animada>`, `gea robot voice <nombre>` y `gea robot voice-model <nombre>`. La ventana instalada del robot debe consumir estos campos para personalizar su título.
+
 ## Seguridad por diseño
 
 - **Cero `sudo`:** Gea nunca eleva privilegios, no ejecuta instaladores de terceros ni modifica gestores de inicio de sesión.

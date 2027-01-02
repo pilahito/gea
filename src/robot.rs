@@ -26,6 +26,8 @@ const MEMORIA: usize = 8;
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Ajustes {
+    /// Nombre elegido localmente, compatible con los ajustes anteriores.
+    pub nombre: String,
     /// Ruta de `llama-server`; vacía = el que haya en el PATH.
     pub motor: String,
     /// Ruta del modelo `.gguf`; vacía = el más ligero de los descargados en Gea.
@@ -53,6 +55,7 @@ pub struct Ajustes {
 impl Default for Ajustes {
     fn default() -> Self {
         Ajustes {
+            nombre: "Gea".into(),
             motor: String::new(),
             modelo: String::new(),
             oido: String::new(),
@@ -73,6 +76,7 @@ impl Default for Ajustes {
 /// Lo que se sabe de la voz instalada, de su ficha `.onnx.json`.
 struct FichaVoz {
     nombres: Vec<String>,
+    ids: Vec<i64>,
     muestras: u32,
 }
 
@@ -91,16 +95,19 @@ fn ficha_voz(a: &Ajustes) -> FichaVoz {
                 "F" => dos("Mujer", "Woman").to_string(),
                 otro => otro.to_string(),
             };
-            Some((i.as_i64()?, nombre))
+            let id = i.as_i64()?;
+            (id >= 0).then_some((id, nombre))
         })
         .collect();
     voces.sort();
-    let mut nombres: Vec<String> = voces.into_iter().map(|(_, n)| n).take(200).collect();
+    let (mut ids, mut nombres): (Vec<i64>, Vec<String>) = voces.into_iter().take(200).unzip();
     if nombres.is_empty() {
         nombres.push(dos("Única", "Only one").into());
+        ids.push(0);
     }
     FichaVoz {
         nombres,
+        ids,
         muestras: v["audio"]["sample_rate"].as_u64().unwrap_or(22050) as u32,
     }
 }
@@ -228,6 +235,7 @@ pub fn ajustes_json() -> String {
     serde_json::json!({
         "volumen": a.volumen, "velocidad": a.velocidad, "tono": a.tono,
         "hablante": a.hablante, "voces": f.nombres,
+        "nombre": a.nombre, "perfiles_voz": ["natural", "dulce", "serena", "animada"],
         "potente": u8::from(a.potente), "hay_grande": !a.modelo_grande.is_empty(),
         "tiempo": u8::from(a.extras.tiempo), "memoria": u8::from(a.extras.memoria),
         "wikipedia": u8::from(a.extras.wikipedia), "ciudad": a.extras.ciudad,
@@ -235,6 +243,192 @@ pub fn ajustes_json() -> String {
         "modelo": nombre_modelo(), "equipo": crate::robot_equipo::resumen()
     })
     .to_string()
+}
+
+/// El nombre es texto, nunca una orden o un fragmento de código.
+fn validar_nombre(n: &str) -> Result<String, String> {
+    let n = n.trim();
+    if n.is_empty()
+        || n.chars().count() > 32
+        || !n
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '\''))
+        || !n.chars().any(char::is_alphanumeric)
+    {
+        return Err(dos(
+            "Elige un nombre de 1 a 32 caracteres, sin símbolos de control.",
+            "Choose a name of 1–32 characters, without control symbols.",
+        )
+        .into());
+    }
+    Ok(n.into())
+}
+
+pub fn nombre() -> String {
+    validar_nombre(&cargar().nombre).unwrap_or_else(|_| "Gea".into())
+}
+
+pub fn cambiar_nombre(n: &str) -> Result<(), String> {
+    let mut a = cargar();
+    a.nombre = validar_nombre(n)?;
+    crate::biblioteca::guardar_json(&ruta_ajustes(), &a)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PerfilVoz {
+    Natural,
+    Dulce,
+    Serena,
+    Animada,
+}
+
+impl PerfilVoz {
+    fn valores(self) -> (u8, u8) {
+        match self {
+            Self::Natural => (100, 100),
+            Self::Dulce => (93, 110),
+            Self::Serena => (88, 98),
+            Self::Animada => (110, 108),
+        }
+    }
+}
+
+pub fn perfil_voz(p: PerfilVoz) -> Result<String, String> {
+    let mut a = cargar();
+    if a.voz.is_empty() || a.modelo_voz.is_empty() {
+        return Err(dos(
+            "Primero configura una voz Piper local en Ajustes.",
+            "First configure a local Piper voice in Settings.",
+        )
+        .into());
+    }
+    (a.velocidad, a.tono) = p.valores();
+    crate::biblioteca::guardar_json(&ruta_ajustes(), &a)?;
+    Ok(format!(
+        "{} {} %, {} {} %. {}",
+        dos("Velocidad", "Speed"),
+        a.velocidad,
+        dos("tono", "pitch"),
+        a.tono,
+        dos(
+            "Conservo tu voz instalada y el volumen.",
+            "Your installed voice and volume are unchanged."
+        )
+    ))
+}
+
+pub fn seleccionar_voz(nombre: &str) -> Result<String, String> {
+    let a = cargar();
+    if a.voz.is_empty() || a.modelo_voz.is_empty() {
+        return Err(dos(
+            "No hay una voz Piper configurada.",
+            "No Piper voice is configured.",
+        )
+        .into());
+    }
+    let f = ficha_voz(&a);
+    let indice = f
+        .nombres
+        .iter()
+        .position(|n| n.to_lowercase() == nombre.trim().to_lowercase())
+        .ok_or_else(|| {
+            format!(
+                "{} {}",
+                dos("Voces disponibles:", "Available voices:"),
+                f.nombres.join(", ")
+            )
+        })?;
+    ajustar("hablante", indice as u8)?;
+    Ok(format!(
+        "{} {}.",
+        dos("He seleccionado la voz", "Selected voice"),
+        f.nombres[indice]
+    ))
+}
+
+/// Modelos de voz locales: solo pares ONNX + ficha encontrados en las
+/// carpetas de modelos de Gea y de la voz ya configurada. No descarga nada.
+fn modelos_voz(a: &Ajustes) -> Vec<PathBuf> {
+    let mut dirs = vec![rutas::dir_modelos()];
+    if !a.modelo_voz.is_empty() {
+        if let Some(p) = std::path::Path::new(&a.modelo_voz).parent() {
+            if p.is_absolute() && !dirs.iter().any(|d| d == p) {
+                dirs.push(p.into());
+            }
+        }
+    }
+    let mut modelos: Vec<PathBuf> = dirs
+        .into_iter()
+        .filter_map(|dir| fs::read_dir(dir).ok())
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|p| {
+            p.extension().is_some_and(|e| e == "onnx")
+                && p.is_file()
+                && PathBuf::from(format!("{}.json", p.display())).is_file()
+        })
+        .collect();
+    modelos.sort();
+    modelos.dedup();
+    modelos
+}
+
+pub fn seleccionar_modelo_voz(nombre: &str) -> Result<String, String> {
+    let mut a = cargar();
+    if a.voz.is_empty() {
+        return Err(dos("Primero configura Piper.", "Configure Piper first.").into());
+    }
+    let candidatos: Vec<_> = modelos_voz(&a)
+        .into_iter()
+        .filter(|p| {
+            p.file_name()
+                .is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(nombre.trim()))
+                || p.file_stem()
+                    .is_some_and(|f| f.to_string_lossy().eq_ignore_ascii_case(nombre.trim()))
+        })
+        .collect();
+    let [p] = candidatos.as_slice() else {
+        return Err(dos("No hay un modelo de voz local con ese nombre exacto, o hay varios. Di «qué voces tienes».",
+                       "No unique local voice model matches. Ask for the voice list.").into());
+    };
+    a.modelo_voz = p.to_string_lossy().into_owned();
+    a.hablante = 0;
+    crate::biblioteca::guardar_json(&ruta_ajustes(), &a)?;
+    Ok(format!(
+        "{} {}.",
+        dos("Modelo de voz seleccionado:", "Selected voice model:"),
+        nombre.trim()
+    ))
+}
+
+pub fn listar_voces() -> String {
+    let a = cargar();
+    if a.voz.is_empty() || a.modelo_voz.is_empty() {
+        return dos(
+            "No hay una voz Piper configurada.",
+            "No Piper voice is configured.",
+        )
+        .into();
+    }
+    let f = ficha_voz(&a);
+    let modelos = modelos_voz(&a)
+        .iter()
+        .filter_map(|p| p.file_name())
+        .map(|n| n.to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "{} {}. {} {}. {}",
+        dos("Voces del modelo instalado:", "Installed model voices:"),
+        f.nombres.join(", "),
+        dos("Modelos locales:", "Local models:"),
+        if modelos.is_empty() { "—" } else { &modelos },
+        dos(
+            "Puedes decir «cambia la voz» o elegir un perfil dulce, sereno, animado o natural.",
+            "Say 'change voice' or select a voice style."
+        )
+    )
 }
 
 /// Cambia un ajuste de la voz; fuera de rango se queda en el límite.
@@ -467,12 +661,20 @@ fn personalidad(a: &Ajustes, dato: Option<&str>) -> String {
     let mut t = format!(
         "{} {fecha}. {} {}.",
         dos(
-            "Eres un robot pequeño y simpático que vive en el escritorio de un ordenador con Linux. Reglas: 1) Habla siempre en español de España, claro y natural, en una a tres frases. 2) Contesta justo a lo que te preguntan, teniendo en cuenta lo que se ha dicho antes; si el mensaje es muy corto o ambiguo, relaciónalo con lo anterior. 3) Si no sabes algo, dilo; no inventes datos, fechas ni enlaces. 4) Nunca digas que has hecho algo en el ordenador: las acciones las hace otro programa. Si te piden una, recuérdales la frase: «abre Spotify», «pon en YouTube…», «añade pan a la lista de la compra», «crea una carpeta llamada…», «actualiza el sistema», «qué tiempo hace» o «recuerda que…». 5) Cuenta chistes solo si te los piden. Ahora es",
+            "Eres un robot pequeño y simpático que vive en el escritorio de un ordenador con Linux. Reglas: 1) Habla siempre en español de España, claro y natural, en una a tres frases. 2) Contesta justo a lo que te preguntan, teniendo en cuenta lo que se ha dicho antes; si el mensaje es muy corto o ambiguo, relaciónalo con lo anterior. 3) Si no sabes algo, dilo; no inventes datos, fechas ni enlaces. 4) Nunca digas que has hecho algo en el ordenador: las acciones las hace otro programa. Si te piden una, recuérdales la frase: «abre Spotify», «pon en YouTube…», «añade pan a la lista de la compra», «crea una carpeta llamada…», «actualiza el sistema», «qué tiempo hace», «desactiva la suspensión», «llámate Gea» o «pon voz dulce». 5) Cuenta chistes solo si te los piden. Ahora es",
             "You are a small friendly robot living on the desktop of a Linux computer. Rules: 1) Reply clearly in one to three sentences. 2) Answer exactly what is asked, using what was said before. 3) If you do not know, say so; never invent facts, dates or links. 4) Never claim to have done anything on the computer: another program does that. If asked, remind them how: \"open Spotify\", \"play … on YouTube\", \"update the system\" or \"remember that…\". 5) Only joke when asked. It is now",
         ),
         dos("Tu ordenador:", "Your computer:"),
         crate::robot_equipo::resumen(),
     );
+    t.push_str(&format!(
+        " {} «{}».",
+        dos(
+            "Tu nombre elegido por el usuario es",
+            "Your user-chosen name is"
+        ),
+        validar_nombre(&a.nombre).unwrap_or_else(|_| "Gea".into())
+    ));
     if a.extras.memoria && !a.extras.recuerdos.is_empty() {
         t.push_str(&format!(
             " {} {}.",
@@ -507,8 +709,9 @@ pub fn decir(texto: &str) -> Result<(), String> {
         .join(format!("gea-robot-voz-{}.wav", std::process::id()));
     let ficha = ficha_voz(&a);
     let mut c = Command::new(&a.voz);
-    if ficha.nombres.len() > 1 {
-        c.args(["--speaker", &a.hablante.to_string()]);
+    if ficha.ids.len() > 1 {
+        let id = ficha.ids.get(a.hablante as usize).unwrap_or(&ficha.ids[0]);
+        c.args(["--speaker", &id.to_string()]);
     }
     let mut p = c
         .arg("-m")
@@ -528,17 +731,31 @@ pub fn decir(texto: &str) -> Result<(), String> {
         let _ = writeln!(e, "{linea}");
     }
     let bien = p.wait().is_ok_and(|s| s.success());
-    if bien {
+    let resultado = if bien {
         if a.tono != 100 {
             cambiar_tono(&wav, f32::from(a.tono) / 100.0, ficha.muestras);
         }
-        let _ = Command::new("pw-play")
+        Command::new("pw-play")
             .arg(format!("--volume={:.2}", f32::from(a.volumen) / 100.0))
             .arg(&wav)
-            .status();
-    }
+            .status()
+            .map_err(|e| e.to_string())
+            .and_then(|s| {
+                if s.success() {
+                    Ok(())
+                } else {
+                    Err(dos("No se pudo reproducir la voz.", "Voice playback failed.").into())
+                }
+            })
+    } else {
+        Err(dos(
+            "Piper no pudo generar la voz.",
+            "Piper could not generate speech.",
+        )
+        .into())
+    };
     let _ = fs::remove_file(&wav);
-    Ok(())
+    resultado
 }
 
 /// Más agudo o más grave sin cambiar la velocidad. Sin ffmpeg, se queda como estaba.
@@ -697,6 +914,26 @@ pub fn hablar(json: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nombre_y_perfiles_compatibles_con_ajustes_anteriores() {
+        let anterior: Ajustes = serde_json::from_str(r#"{"volumen":10,"velocidad":103}"#).unwrap();
+        assert_eq!(anterior.nombre, "Gea");
+        assert_eq!(anterior.volumen, 10);
+        assert_eq!(validar_nombre("  Canela IA  ").unwrap(), "Canela IA");
+        for n in [
+            "",
+            "nombre\norden",
+            "xxx; echo",
+            "---------------------------------",
+        ] {
+            assert!(validar_nombre(n).is_err());
+        }
+        assert_eq!(PerfilVoz::Natural.valores(), (100, 100));
+        assert_eq!(PerfilVoz::Dulce.valores(), (93, 110));
+        assert_eq!(PerfilVoz::Serena.valores(), (88, 98));
+        assert_eq!(PerfilVoz::Animada.valores(), (110, 108));
+    }
 
     #[test]
     fn manda_solo_lo_ultimo_y_sin_ordenes_ajenas() {
